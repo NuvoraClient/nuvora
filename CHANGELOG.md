@@ -2,8 +2,10 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 53. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 54. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Server-managed M3U, media servers, shares, portals and cloud libraries can reuse unchanged entries. Jellyfin, Emby and Plex use bounded pages and slow down on provider errors. A strong M3U validator can avoid an entire download. Identical personal replacements skip publication after staging.
+- Import batches share a writer and respond to picker waits. Administrator overview counters distinguish provider work, comparison, publication and maintenance. Simultaneous exact guide counts can share a query within a profile.
 - Server-managed Xtream refreshes compare individual streams and shows. Small changes preserve unaffected groups and episodes. The next successful refresh expires only expanded shows without a reliable provider timestamp and other shows whose metadata requires revalidation. New playlists with unique entries use a shorter import path.
 - Android displays the connected guide while the server calculates exact filtered positions. Deeper programme searches use time bounds that respect per-channel clock corrections.
 - Android asks for movie and episode candidates by provider ID, title, year and episode coordinates. One 45-second source check keeps playable results and cancels pending calls on timeout, refresh or dismissal. Older servers retain the previous lookup path.

@@ -6,7 +6,7 @@ Responses include a server-generated `X-Request-Id`. Use it to correlate a failu
 
 ## Client compatibility
 
-`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 53 server returns the following values.
+`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 54 server returns the following values.
 
 ```json
 {
@@ -64,7 +64,7 @@ With `catalogVersion: 4` or later in `GET /me`, use authenticated `POST /library
 - For `kind: "episode"` include integer `season` and `episode`, for example `1` and `3`. Use episode IDs or series IDs with coordinates such as `tmdb:459:1:3`. A bare series name without a year is a candidate only within a specified playlist. Confirm the show and coordinates before offering it.
 - Movies and episodes return the version fields below. Supply `playlist` for one membership or `exclude` for up to 256 playlists already checked separately. Supply up to 200 positive media IDs in `corrected` to recheck manual links against current visibility and permissions. Page by increasing media ID with `after`. All three modes return up to 200 rows. Continue after a full page and stop on a short page.
 - A busy pool can return 503. An expired statement or episode check returns 504. Keep available choices and allow a retry. Ordinary playback authorization still applies.
-- Administrator `GET /overview` includes process counters under `sourceChecks`. See [the performance guide](catalog-performance.md#monitoring) for interpretation.
+- Administrator `GET /overview` includes process counters under `sourceChecks` and `libraryImports`. See [the performance guide](catalog-performance.md#monitoring) for interpretation.
 
 Use the existing paged endpoint for a full index refresh or an older server.
 

@@ -1,12 +1,92 @@
-# PostgreSQL and large Xtream catalogs
+# PostgreSQL and large libraries
 
 To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve a series and episode in three calls. Ready choices remain playable. One 45-second deadline covers the entire Android check, including work waiting for a worker. Closing the picker or choosing **Refresh** cancels its calls.
 
-With a million titles on a local Xtream fixture, the movie lookup took **2.22 ms p95** and the three requests for a cached episode took **3.97 ms p95**. During a movie edit, 16 concurrent viewers completed 800 mixed checks at **10.05 ms p95** and 21.90 ms maximum. The server recorded zero busy responses, timeouts or interrupted database calls in this run.
+On schema 54 with a million generated Xtream titles, a movie lookup took **2.23 ms p95** and the three requests for a cached episode took **3.99 ms p95**. During a movie edit, 16 concurrent viewers completed mixed checks at **9.94 ms p95**. These are medians of the p95 values from three local runs. The server recorded zero busy responses, timeouts or interrupted database calls in all three.
 
 If a movie or episode still shows **Checking…** after installing both builds, start with [one isolated check](#monitoring). The server logs identify database waits and the Android picker shows which sources could not finish. Importing a playlist is a separate operation and can keep the database busy for minutes.
 
+## Library imports on schema 54
+
+The server reads and validates a managed catalog once per connection. Each assigned profile keeps its own media, visibility, activity and comparison records. A new managed playlist can publish unique entries without staging. After comparison, a small change replays only the encrypted blocks containing the changed identities. Xtream still requires the full provider download. Managed M3U can skip it when a strong ETag is available.
+
+### Million-title Xtream comparison
+
+The release benchmarks used PostgreSQL 18.7 in disposable local Podman containers, default database settings, no container limits and generated catalogs. The [Xtream fixture](../tests/managed-benchmark.ts) served 900,000 movies and 100,000 shows to one profile. The table compares medians from three runs of `98df99a` and three runs of the new server. Each run used a fresh database. The CPU columns include background work in the PostgreSQL container.
+
+| Operation | Elapsed 53 → 54 | PostgreSQL CPU 53 → 54 |
+| --- | ---: | ---: |
+| Initial import | 79.21 s → 62.64 s | 69.04 s → 57.17 s |
+| Identical feed | 3.90 s → 2.78 s | 25.79 ms → 22.41 ms |
+| One series timestamp changed | 4.32 s → 2.81 s | 32.84 ms → 31.68 ms |
+| One movie renamed | 5.34 s → 2.84 s | 562.08 ms → 30.46 ms |
+
+The three new imports took 64.22, 62.64 and 61.90 seconds. Elapsed time fell 21% and database CPU fell 17%. All three met the 65-second elapsed goal. The 50-second stretch goal and 55 CPU-second target remain open. The median publication phase alone took 55.86 seconds. No temporary blocks were written during the measured imports or edits. Each edit staged one row. None of these single-title edits overlapped a sampled autovacuum worker.
+
+Median database size immediately after import fell from 1,240,176,319 to 1,186,207,423 bytes, down 4.35%. Comparison and expiry records including indexes used 6.34% of the other persistent data, within the 10% budget.
+
+A 100,000-title run with two profiles staged one row per profile for each single-title edit. Its comparison data took 6.45% of the remaining persistent database. On 900,000 entries a changed series took 2.97 s and a movie edit took 2.91 s. Both used about 27 ms of PostgreSQL CPU.
+
+### Responsiveness and memory
+
+- During a separate million-title initial import, 16 simulated viewers sent 13,072 single-request movie and episode matches against two existing entries. The p95 was **24.94 ms** and the maximum was 79.79 ms. The test recorded zero busy responses, timeouts or interruptions. It measures the authenticated HTTP picker lookup. Opening a show that needs an upstream episode fetch adds provider time and can also wait for a publication lock.
+- On 2.6 million entries across three playlists, 16 viewers checking a cached episode across all three took **24.42 ms p95**. This covers nine calls per viewer. One playlist used independent text and two used the canonical media index. Broad playlist searches for “Star” and “Movie” took 3.90 and 2.53 ms p95 respectively. A search for a missing term took 2.20 ms. A rare “Aurora” search with a movie filter reached 85.27 ms p95. A separate query plan probe showed PostgreSQL combining a three-hit text lookup with an index scan over 100,000 IDs. Rare scoped searches still need work.
+- Disk contention matters. In a separate group of three million-title runs sharing the host with other large test databases, median first import rose to 89.37 s. The slowest run of concurrent checks during a refresh reached 77.49 ms p95. Independent server processes do not share the in-process writer queue.
+- Three repeated movie edits and three series edits staged one row each. A worker sampled in PostgreSQL activity overlapped changes costing 816–1,007 ms of container CPU. The last two edits, with no worker sampled, cost 19.65 and 22.23 ms of CPU and 10 and 12 ms of tracked statement time. The sampler runs every 500 ms and can miss short tasks. Leave autovacuum enabled.
+- Median peak PostgreSQL container memory during import fell from 4,589 to 4,386 MiB. The file component fell from 4,475 to 4,266 MiB and anonymous memory rose from 38 to 46 MiB. The file counter includes shared memory. All three new imports had zero recorded memory pressure stall time and zero OOM events. The Rust server's median high-water mark over the whole run rose from 76,132 to 91,828 KiB. No container limits or database settings changed.
+
+### Other libraries
+
+Three paired runs per service used 10,000 synthetic movies and 10 ms of simulated delay per listing request. Each pair ran the schema 53 build followed by schema 54. The new paged adapters made 20 listing requests with a peak of two simultaneous reads. The earlier Plex fixture returned its whole bounded section at once. Initial import elapsed time fell by 64% for Jellyfin, 67% for Emby and 40% for Plex. The runs shared a host with other tests. Actual provider delays and rate limits will affect the result.
+
+| 10,000 movies | Initial elapsed before → after | Initial PostgreSQL CPU before → after | Identical elapsed before → after | One edit before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Jellyfin | 2.92 s → 1.05 s | 1.42 s → 0.77 s | 1.92 s → 164 ms | 1.92 s → 188 ms |
+| Emby | 3.28 s → 1.07 s | 1.43 s → 0.74 s | 1.94 s → 171 ms | 1.90 s → 193 ms |
+| Plex | 2.38 s → 1.42 s | 1.49 s → 1.08 s | 946 ms → 169 ms | 875 ms → 201 ms |
+
+A single larger run per service gave these elapsed times. For the managed M3U rows the server received HTTP 304 on the identical refresh. Without a usable validator it must still read the playlist. The personal cases include upload, staging and publication.
+
+| Library | Entries | Initial | Identical | One edit |
+| --- | ---: | ---: | ---: | ---: |
+| Jellyfin | 100,000 | 8.61 s | 1.45 s | 1.49 s |
+| Emby | 100,000 | 8.56 s | 1.43 s | 1.50 s |
+| Plex | 100,000 | 9.67 s | 1.37 s | 1.44 s |
+| Managed M3U | 100,000 | 10.69 s | 27 ms | 745 ms |
+| Managed M3U | 1,000,000 | 80.45 s | 30 ms | 2.62 s |
+| Quick upload | 100,000 | 7.53 s | 3.16 s | 2.95 s |
+| Personal named M3U | 100,000 | 12.31 s | 2.69 s | 11.20 s |
+| Personal named M3U | 1,000,000 | 105.10 s | 26.71 s | 67.06 s |
+
+The first million-entry personal test exposed 8,507,900 temporary blocks in the media writer. The new [bounded query](../server/src/sql/publish-media.sql) seeks past gaps and limits the input range before sorting. The repeat measured **zero temporary blocks in that statement**, down from about 65 GiB. Total first import fell from 332.74 s to 105.10 s. Other statements can still spill. An identical replacement skips membership rebuilding after staging. A changed personal file still goes through full reconciliation. Quick uploads preserve incremental commits and skip updates to identical memberships.
+
+On 100,000 entries the comparison tables measured 6.01% of other persistent data for managed M3U and 5.75% for Jellyfin. The 10% check uses fixture measurements and excludes transient staging. Duplicate density and row size can change the ratio. No million-entry claims are made for SMB, WebDAV, Stalker or cloud services.
+
+### Batch choice and guide
+
+A [transport comparison](../server/examples/import_transport.rs) inserted 100,000 generated rows with the same 19 fields into a temporary destination. Median milliseconds over three trials were 255, 275 and 351 using typed arrays of 1,000, 4,096 and 8,192 entries. Binary COPY into a second temporary table followed by insertion and truncation took 394, 308 and 305 ms respectively. Typed batches of 1,000 won this test. Production publication also has to maintain indexes, grants and counts.
+
+The [guide fixture](../tests/guide-benchmark.ts) held 2,016,000 programmes and hid half of 4,000 channels. A filtered grid took 7.96 ms p95. Concurrent exact counts with 16 viewers took 20.09 ms p95. Deep common searches took 35.98 ms p95. Separate assertions verified the next page over several hours and a sparse match ten days away, taking 157 and 94 ms. The server checks an hour after the cursor and widens to six hours when that density could fill a page. The full search handles sparse matches. Exact counts only share work while an identical request for the same profile is active.
+
+### Reproduce the import checks
+
+Use generated data on a development host with an available private IPv4 address. Run the commands individually to keep workloads separate. The scripts start disposable instances. Set `CONTAINER_ENGINE=podman` for Podman. For the paged test replace `jellyfin` with `emby` or `plex`. The exercise flag adds throttling, capped and repeated pages, truncation, 1% edits and 20% edits.
+
+```sh
+npm run bench:managed -- 1000000 1 --changed --viewers
+npm run bench:managed -- 1000000 1 --changed --during-import --viewers --repeat
+npm run bench:catalog -- 2600000 3 --viewers --mixed-search
+npm run bench:imports -- 10000 jellyfin --exercise
+npm run bench:imports -- 1000000 m3u
+npm run bench:imports -- 1000000 personal
+npm run bench:imports -- 100000 quick
+npm run bench:transport
+NUVORA_RUST_BINARY=target/release/nuvora-server bash infrastructure/rust-postgres.sh node tests/guide-benchmark.ts
+```
+
 ## Item-level refreshes on schema 53
+
+In the schema 53 tests with a million titles on a local Xtream fixture, the movie lookup took **2.22 ms p95** and the three requests for a cached episode took **3.97 ms p95**. During a movie edit, 16 concurrent viewers completed 800 mixed checks at **10.05 ms p95** and 21.90 ms maximum. The server recorded zero busy responses, timeouts or interrupted database calls in this run.
 
 The [managed benchmark](../tests/managed-benchmark.ts) exercised the same generated feed on the schema 52 release binary built from `bf974a3` and a schema 53 release build. Both used PostgreSQL 18.7 in an uncapped local Podman container. The feed had 900,000 movies and 100,000 shows assigned to one profile. Import and edit results are single observations. CPU is the entire database container delta, including background work. Temporary blocks are statement writes across the database during each operation.
 
@@ -18,7 +98,7 @@ The [managed benchmark](../tests/managed-benchmark.ts) exercised the same genera
 | One movie renamed | 93.79 s → 5.26 s | 87,547 ms → 884 ms | 97,251 → 0 |
 
 - **Small changes.** The [comparison](../server/src/managed/manifest.rs) staged one changed row per profile for either edit, down from 100,000 shows or 900,000 movies. Unchanged input staged zero rows. The comparison adds some overhead on that path. Eight concurrent opens of the changed series shared one provider expansion and took 30.56 ms p95. The movie edit generated 139,782 bytes of statement WAL, down from 512,351,776.
-- **First import.** [Direct publication](../server/src/sql/initial-xtream.sql) used 39.7% less PostgreSQL CPU. New playlists with unique entries skip the staging table after the entire feed validates. The database used 70,656,000 bytes for comparison and expiry records including indexes. This was 6.04% of the remaining database after excluding transient staging. The benchmark checks a 10% budget on fixtures of at least 100,000 titles. This ratio can vary with title length and duplicate frequency.
+- **First import.** [Direct publication](../server/src/sql/initial-library.sql) used 39.7% less PostgreSQL CPU. New playlists with unique entries skip the staging table after the entire feed validates. The database used 70,656,000 bytes for comparison and expiry records including indexes. This was 6.04% of the remaining database after excluding transient staging. The benchmark checks a 10% budget on fixtures of at least 100,000 titles. This ratio can vary with title length and duplicate frequency.
 - **Memory.** Peak PostgreSQL container use during import fell from 4,895 to 4,117 MiB. File peaks were 4,774 and 4,021 MiB, anonymous peaks 81 and 37 MiB. The new import measured zero memory pressure stall time and zero OOM events. The Rust server high-water mark across the new run was 70,608 KiB. Check [pressure on the deployment host](#monitoring) before drawing conclusions about a Docker memory graph.
 - **Full replacements.** On 900,000 personal entries, [bounded inserts](../server/src/sql/publish-media.sql) wrote zero temporary blocks for `playlist.publish`, down from 24,047 in the earlier test. Other publication statements can still spill. The replacement ran for 21.17 s while 16 viewers made 2,192 movie and episode checks at 3.95 ms p95. On a separate 2.6-million-entry fixture, 16 viewers checking a cached episode across three playlists took 18.07 ms p95 for all nine calls.
 - **Guide.** With 4,000 channels, half hidden, and 2,016,000 programmes, the filtered grid after position 3,200 took 3.21 ms p95. Inline counts took the page to 4.25 ms p95. The separate exact count took 2.87 ms p95. Requesting both separately adds work, so Android waits 200 ms after display and cancels the request on dismissal. Deep programme pages took 25.31 ms p95. These are 24 HTTP samples per case, excluding Android rendering.
@@ -58,7 +138,7 @@ A separate stress fixture at the old revision contained 100,000 films, 100,000 e
 
 ## Managed Xtream results
 
-The following sections record the earlier schema 52 measurements for comparison. See [schema 53](#item-level-refreshes-on-schema-53) for the current refresh and concurrency results.
+The following sections record the earlier schema 52 measurements for comparison. See [schema 54](#library-imports-on-schema-54) for the current import and concurrency results.
 
 Both fixtures used a single server-managed Xtream connection in Full proxy mode with one profile. The 900,000-title feed contained 810,000 movies and 90,000 shows. The million-title feed contained 900,000 movies and 100,000 shows. The original server rejected movie sections above 500,000 titles. The measurements use the higher limit. A separate boundary test passed a million input objects with a valid movie in the last position. It also verified that exceeding the limit by one object returns a size error and leaves the previous movie and expanded episode intact.
 
@@ -172,23 +252,26 @@ This single run was 5.04% slower to import and used 8.77% more database space th
 
 ## Remaining costs and next steps
 
-1. **Full downloads and large publications.** Xtream still supplies complete lists. Every refresh reads and hashes them. The first refresh of an upgraded playlist and a change to the connection revision require a full publication. Missing records, excessive duplicates in one partition or changes reaching 20% of the incoming section trigger a section rebuild. The legacy M3U fallback compares the entire feed. Large imports and full replacements still need CPU and disk space.
+1. **Full downloads and large publications.** Xtream still supplies complete lists. Every refresh reads and hashes them. A playlist without a comparison baseline or with a changed provider data revision requires a full publication. Missing records, excessive duplicates in one partition or changes reaching 20% of the incoming section trigger a section rebuild. The legacy M3U fallback compares the entire feed. Large imports and full replacements still need CPU and disk space.
 2. **Legacy clients and providers.** An older Android client still pages through version candidates. Upgrade both ends to use exact lookups. When a provider omits a reliable series modification time, a successful catalog refresh expires its expanded episodes. The next open fetches them again. Check provider wait separately from SQL before changing timeouts.
-3. **Filtered counts and deeper guide searches.** Filters can still require exact scans. A moved or hidden anchor, a failure or a timeout leaves the grid usable without a count. A sparse programme search may still need the full text query if an hour of corrected programme times cannot fill a page.
+3. **Filtered counts and deeper guide searches.** Filters can still require exact scans. A moved or hidden anchor, a failure or a timeout leaves the grid usable without a count. A sparse programme search may still need the full text query if the bounded probes cannot fill a page.
 4. **Memory pressure.** Check file cache, anonymous memory, pressure and OOM counters during each operation. Use those deltas to size the database and schedule heavy imports. Container memory usage alone cannot establish that a process is leaking.
+5. **Rare playlist searches.** Compare PostgreSQL buffer reads for a rare term with and without a media kind filter. Check the same queries for common words and later playlists before changing the ID bounds. Those bounds keep a broad query from scanning earlier playlists.
 
 ## Deployment
 
 1. Back up PostgreSQL, the server key, configuration and backups volume. Verify recovery on a separate installation. Stop the previous server. Keep PostgreSQL and the same Compose project. Only one binary should write to the database.
-2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
-3. Schedule the first managed refresh after upgrade away from peak use. It builds the comparison records for existing playlists. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 64 bytes of digest data per input row per assigned profile. A title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
+2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
+3. Schedule the first managed refresh after upgrade away from peak use. It builds comparison records for playlists that lack a baseline. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 68 bytes of comparison data per input row per assigned profile. An Xtream title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
 4. Install the matching Android build. Reconnect to pick up `catalogVersion: 4` and `guideCountsVersion: 1`. Check a short movie, an episode, a missing result, a restricted profile and a canceled check. Confirm the guide is usable before its count appears.
-5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. Both remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
+5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
 
 ## Monitoring
 
 Start with a single picker action outside an import. Repeat during refresh. Use the same title and a missing title. Note the request IDs, elapsed times and whether the response included a provider failure or timeout. Avoid sharing logs containing URLs, headers, credentials or SQL bind values.
 
+- Administrator `GET /api/overview` reports cumulative `libraryImports` counters since startup. Compare deltas. `providerMs` includes download and parsing, `spoolMs` covers hashing and encrypted scratch writes, and `comparisonMs` covers identity and bucket checks. `queueMs`, `encodingMs`, `stagingMs`, `publicationMs`, `maintenanceMs` and `commitMs` locate the remaining work. Staged publication can include statistics work. Timings include failed attempts and overlap when work runs concurrently. Adding them does not give elapsed time.
+- `received` counts accepted managed rows once per download. `added`, `modified`, `removed`, `unchanged` and `rebuilt` track managed publications across profiles. Rebuilt rows have no item-level diff. `notModified` counts HTTP 304 responses. `fallbacks` reports missing or invalid comparison data, high churn and concentrated duplicates. Use the library totals for inventory. They exclude provider URLs, validators, titles and account identifiers.
 - Administrator `GET /api/overview` exposes cumulative `sourceChecks` for this server process. Compare deltas across the action. `reads` counts interactive reads, `shared` counts concurrent match requests that reused one, and `appends` counts managed episode append attempts. `poolWaitMs` sums acquisition wait time. `busy` counts rejected lookups or timed-out pool waits. `timeouts` counts timed-out transactions. `interrupted` counts abandoned transactions. These reset on restart.
 - `databaseMs` measures elapsed time in interactive transactions after pool acquisition, including database waits. `expansionWaitMs` tracks waiting for the episode expansion lock. `providerMs` covers episode requests and parsing. Concurrent durations can overlap. Android debug builds log `Picker worker wait` in milliseconds under the Nuvora tag without source details.
 - Use `X-Request-Id` to correlate [slow request logs](deployment.md#debugging-requests-in-docker) with the API call. Look for `catalog.matches`, `catalog.shows`, `catalog.episodes`, `playlist.append`, `playlist.episodes` and `library.page`. Check `pickerPoolWaitMs` and `pickerCancellations` before attributing all elapsed time to query execution.
