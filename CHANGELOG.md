@@ -2,9 +2,10 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 55. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 56. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
-- Administrators can opt in to [shared managed video catalogs](docs/catalog-performance.md#shared-catalogs-on-schema-55) with `NUVORA_CATALOG_V2=1`. New profiles can use an existing video-only feed without another download. Favorites, progress and access remain separate. Use the current image and original key to expand shared catalogs before downgrading.
+- [Shared video catalogs](docs/catalog-performance.md#automatic-library-upgrades) are now automatic. After a version update, the server refreshes assigned managed libraries once in the background, even with scheduled refresh disabled. Direct sources stay on the device. The Dashboard shows progress and retries.
+- Xtream skips unchanged blocks after validation. Repeated video URLs can keep several categories in one catalog. Large named M3U uploads can use private catalogs and compare changed blocks. Unchanged managed XMLTV guides can skip database staging. Existing scheduled refresh settings remain in effect.
 - Named M3U uploads can stage encrypted blocks and compare changes before writing titles. Xtream can reuse strongly validated lists, XMLTV skips unchanged programme writes and playlist search limits the first pass for common terms.
 - Server-managed M3U, media servers, shares, portals and cloud libraries can reuse unchanged entries. Jellyfin, Emby and Plex use bounded pages and slow down on provider errors. A strong M3U validator can avoid an entire download. Identical personal replacements skip publication after staging.
 - Import batches share a writer and respond to picker waits. Administrator overview counters distinguish provider work, comparison, publication and maintenance. Simultaneous exact guide counts can share a query within a profile.

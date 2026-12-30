@@ -87,7 +87,7 @@ On TV the sidebar expands over the page and collapses to icons when you enter a 
 
 ### Performance and support
 
-Schema 55 supports [opt-in shared managed video catalogs](docs/catalog-performance.md#shared-catalogs-on-schema-55) with `NUVORA_CATALOG_V2=1`. Existing installations should allow time and disk space for conversion during the first refresh.
+Server updates enable [shared video catalogs](docs/catalog-performance.md#automatic-library-upgrades) automatically. On the first start of a new server version, Nuvora refreshes each assigned server-managed library in the background, including libraries with scheduled refresh turned off. Normal restarts resume unfinished work. Check **Overview → Library upgrade** and reserve disk space for conversion before updating.
 
 See the [library import and source picker measurements](docs/catalog-performance.md) for PostgreSQL CPU, memory, lookup times and refresh behavior. The commands use synthetic data and a disposable database.
 

@@ -4,7 +4,7 @@
 
 My goal for the Rust rewrite was to cut server memory use by 25%. In the largest import test, **peak memory fell by 85.3%**, from 347 MiB to just 51 MiB.
 
-Android beta 4 remains compatible. Connect protocol 4 and sync version 5 are unchanged. The server migrates PostgreSQL to schema 55 and adds indexed movie and episode lookups. Small managed library changes update individual entries, and connected Android guides can display channels while the exact count loads. The Android build from the same checkout uses these lookups and places a 45-second limit on the whole source check.
+Android beta 4 remains compatible. Connect protocol 4 and sync version 5 are unchanged. The server migrates PostgreSQL to schema 56 and adds indexed movie and episode lookups. On first start after an update it [refreshes assigned server-managed libraries](../catalog-performance.md#automatic-library-upgrades) once in the background, including those without timers. Small managed library changes update individual entries, and connected Android guides can display channels while the exact count loads. The Android build from the same checkout uses these lookups and places a 45-second limit on the whole source check.
 
 [Large Xtream tests](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/catalog-performance.md) measured PostgreSQL separately. The Rust comparison and playback soak below predate the schema 52 change.
 
@@ -35,7 +35,7 @@ In a separate eight-hour test, simulated viewers started 13,775 playback session
 
 The entire server now runs in Rust. A single executable serves the Dashboard and web bundle, manages playback and reads signed SMB shares. Both Linux images (amd64 and arm64) ship without Node.js or Java.
 
-Compatibility tests cover the 174 beta 4 operations and the catalog lookup and guide count extensions. The schema 55 upgrade and rollback checks preserve sessions, grants and playback activity.
+Compatibility tests cover the 174 beta 4 operations and the catalog lookup and guide count extensions. The schema 56 upgrade and rollback checks preserve sessions, grants and playback activity.
 
 ## Upgrade from server beta 4
 

@@ -2,19 +2,82 @@
 
 To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve a series and episode in three calls. Ready choices remain playable. One 45-second deadline covers the entire Android check, including work waiting for a worker. Closing the picker or choosing **Refresh** cancels its calls.
 
-On schema 54 with a million generated Xtream titles, a movie lookup took **2.23 ms p95** and the three requests for a cached episode took **3.99 ms p95**. During a movie edit, 16 concurrent viewers completed mixed checks at **9.94 ms p95**. These are medians of the p95 values from three local runs. The server recorded zero busy responses, timeouts or interrupted database calls in all three.
+On [schema 56](#schema-56-measurements) with a million generated Xtream titles, a movie lookup took **4.17 ms p95** and the three requests for a cached episode took **7.47 ms p95**. These are medians of three local runs. In a separate five-profile test, 16 concurrent viewers completed 640 mixed checks at **14.82 ms p95** during nine movie edits. The server recorded zero busy responses, timeouts or interrupted database calls in that test.
 
 If a movie or episode still shows **Checking…** after installing both builds, start with [one isolated check](#monitoring). The server logs identify database waits and the Android picker shows which sources could not finish. Importing a playlist is a separate operation and can keep the database busy for minutes.
 
+## Automatic library upgrades
+
+Schema 56 enables shared managed catalogs and private M3U storage automatically. No environment switch is required. A new server **version** takes one inventory of assigned managed and proxied libraries on first startup. The worker contacts those providers in the background even when scheduled refresh is off. Prepare for that network traffic before upgrading. Direct connections stay on the device. New connections added later follow their normal import and scheduling rules. Rebuilding an image with the same package version does not start another upgrade.
+
+**Before updating**, verify a backup and keep the same media key. Reserve temporary space for the old and new copies, encrypted downloads, comparisons, index builds and WAL. Run a single Nuvora Server against the installation. The API can serve requests while conversions run. The last committed data remains readable during preparation. Publication still needs locks, and the first full refresh can be substantially slower than later changes.
+
+**Track progress** under **Overview → Library upgrade**. Successful jobs stay complete on restart. A paused conversion can resume from the last committed batch of up to 4,096 identities. A changed playlist revision invalidates that checkpoint. An interrupted provider download or publication must start again. The scheduler retries failures after 5, 30 and 120 minutes, checking once a minute when idle. Use **Refresh now** to retry a repaired connection. A manual refresh during an update waits for the current job. Normal schedules stay configured.
+
+**Storage and isolation** apply per connection. Profiles retain separate IDs, grants, enabled categories, progress and favorites. New grants can reuse a current video-only feed. Live and radio channels keep their physical guide keys. Videos listed in several categories keep one slot and the extra memberships. Cross-section duplicates, duplicate series references and highly concentrated keys retain the original publisher. Named personal video uploads of at least 5,000 entries can use private catalogs. Older eligible named playlists convert from encrypted local data. Quick imports, mixed personal lineups, overlapping addresses and append operations can still require individual media rows.
+
+**Refresh work** depends on what the provider sends. A strong validator can avoid a list download. Otherwise the server must read the complete response. Xtream validates the account, categories and formats and compares blocks of up to 256 rows. It parses changed blocks and checks their ordered identities and groups before updating comparison buckets. A structural change, invalid comparison data or more than 16 changed blocks can require another full request if part of the feed was skipped. Repeated videos require a complete comparison. A successful refresh expires undated expanded series for revalidation when next opened. Unchanged managed XMLTV skips database staging when the lineup and guide settings still match.
+
+Jellyfin, Emby and Plex request up to 1,000 entries per page, with at most two reads at once. Short pages and recoverable failures reduce the request size or concurrency. A first private M3U upload pipelines parsing with one pending encrypted write. The server still validates every upload. A replacement with at most eight changed frames can reuse matching identities and groups. Quick uploads commit the first 250 rows and can grow to 1,000 when there is spare capacity. Large index builds respect PostgreSQL maintenance limits and disable extra workers when interactive requests are waiting. Docker settings are unchanged.
+
+**Recovery** requires the original media key. Stop Nuvora Server and follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback). Use `rollback-upgrade` for schema 55 or `rollback-storage` for schema 54. Starting a schema 56 server on the older database upgrades it again.
+
+### Schema 56 measurements
+
+These measurements use a Linux amd64 release build and PostgreSQL 18 in disposable local containers. The table shows median seconds across three fresh databases per workload during development. Other local verification work overlapped some runs. Treat these as estimates for generated data. They exclude device rendering and real provider latency.
+
+| Workload | First import | Identical refresh | One movie changed |
+| --- | ---: | ---: | ---: |
+| Xtream without validators, 900,000 movies and 100,000 shows | 21.44 | 0.317 | 0.381 |
+| Managed M3U, 1,000,000 videos, strong ETag | 18.16 | 0.034 | 2.68 |
+| Personal M3U, 1,000,000 videos | 23.60 | 3.01 | 2.94 |
+| Jellyfin, 100,000 videos with 10 ms delay per page | 2.80 | 0.914 | 0.941 |
+
+The first Xtream import ranged from 19.35 to 30.93 seconds. The median missed the 20-second target. PostgreSQL used a median 23.65 CPU-seconds on that first import, up from 20.07 in the earlier single run. With an unchanged feed it used 14.57 **milliseconds** of CPU, and with a movie edit 54.97 ms. These refresh measurements predate the final change that avoids rewriting identical encrypted validators. A series timestamp edit took 0.344 seconds. Comparison records and encrypted validators used at most 8.09% of other persistent database bytes in the table. This budget excludes temporary files, WAL and the old copy retained during conversion.
+
+The largest sampled PostgreSQL memory peak during the three initial Xtream imports was 3,138 MiB, including 2,982 MiB file memory. Peak anonymous memory across the runs was 124 MiB. File memory includes shared memory. Separate peaks need not add up. There were zero OOM kills and at most 0.02 ms of measured memory pressure during those imports.
+
+Movie and cached episode checks took 4.17 and 7.47 ms p95 respectively, using the median of three runs. With 16 concurrent viewers during one short refresh, p95 ranged from 13.51 to 20.00 ms. After sharing simultaneous cached episode reads, a five-profile run with nine consecutive movie edits served 640 checks at **14.82 ms p95**. No busy responses, timeouts or interrupted database calls were recorded. A single run cannot guarantee the 15 ms target on other hardware.
+
+With 100,000 M3U videos and 20,000 additional category memberships, the first import took 7.25 seconds and one edit took 0.39 seconds. An earlier implementation took 69.74 and 73.23 seconds because it repeatedly checked unchanged categories. A separate mixed lineup of 99,999 live channels and one movie took 10.05 seconds initially and 0.43 seconds for a single change. Quick import of 100,000 entries took 6.25 seconds. The Android HTTPS fixture with 100,000 channels and 500,000 films completed a connected live refresh in 9.30 seconds. A favorite and stream request during refresh took 22 ms. The connected movie upload took 69.00 seconds in this debug fixture, including client work.
+
+Converting an existing one-profile Xtream library with 900,000 movies and 100,000 shows took **76.70 seconds** from restart through publication in one run. PostgreSQL spent 1.91 seconds reading the 900,000 movie identities in 220 batches. The test kept scheduled refresh disabled, verified a favorite's ID and checked restart and interrupted job recovery. Separate conversions of 100,000 entries took 7.83 seconds for one profile, 11.86 seconds for two and 26.07 seconds for five. A first conversion also retires old rows, which can delay concurrent writes. We have not timed conversion of a million entries across several existing profiles.
+
+A separate search fixture kept 2.6 million entries across three playlists in the older per-profile tables. One playlist had independent search text and two shared the media text index. With 16 viewers, a movie check took 3.93 ms p95 and a cached episode check across all three playlists took 13.08 ms p95 for all nine HTTP calls. Eight first-page search cases covered common, rare and missing terms with and without the movie filter. The slowest p95 was 6.10 ms for the rare movie. Each case used 24 requests, averaged at most 221 PostgreSQL shared buffer accesses per request and wrote zero temporary blocks.
+
+### Schema 56 checks
+
+Run these locally on generated data. Each command creates a disposable PostgreSQL database. The conversion test prepares a previous layout using offline expansion, then measures restart through automatic publication. The viewer test serves prebuilt fixture files during concurrent checks to avoid delaying HTTP clients with JSON generation on the same event loop.
+
+```sh
+npm run bench:managed -- 10000 2 --changed --verify --validators
+npm run bench:managed -- 100000 5 --convert
+npm run bench:managed -- 1000000 1 --changed --viewers
+npm run bench:managed -- 1000000 5 --changed --viewers --during-import
+npm run bench:managed -- 1000000 5 --changed --viewers --sustained
+npm run bench:managed -- 1000000 1 --convert
+npm run bench:catalog -- 2600000 3 --mixed-search
+npm run bench:xtream
+npm run bench:imports -- 1000000 personal
+npm run bench:imports -- 10000 personal --exercise
+npm run bench:imports -- 1000000 m3u
+npm run bench:imports -- 100000 m3u --duplicates
+npm run bench:imports -- 100000 m3u --live
+npm run bench:imports -- 100000 quick
+npm run bench:imports -- 100000 jellyfin --exercise
+```
+
 ## Shared catalogs on schema 55
 
-Set `NUVORA_CATALOG_V2=1` in the server environment to opt in. Compose passes this setting to the server. It defaults to `0` while qualification on real providers and existing large installations is pending. The setting also enables encrypted frame staging for named M3U uploads. It does not change Docker limits, the Android API, quick imports or Direct browsing.
+These results describe the previous experimental release. Schema 56 supersedes its rollout procedure.
 
-**Rollout.** Start with a verified backup and a private copy of the installation. Keep the same media key. Schema 55 adds empty catalog tables and two indexes for foreign key checks. The next successful managed refresh converts existing video memberships. Budget space for both representations, temporary files and WAL during conversion, large replacements and offline rollback. A conversion reads old encrypted addresses and matches exact identities to preserve ids. Its cost is separate from a new import. Check both a movie and a cached episode, profile restrictions, favorites, progress and the guide before enabling it on a live system.
+To compare the original three storage strategies in isolation, run the following commands on generated data.
 
-**What gets shared.** Each managed connection can publish one copy of the video catalog. Profiles have separate id ranges, access checks, enabled groups and activity. A profile can join a current catalog without contacting the provider when it contains no live or radio channels. Live and radio retain their physical rows. Duplicate URLs with alternate memberships use the original many-to-many publisher. Small updates keep slots and write just the changed keys. A large replacement builds another generation before switching assignments in a transaction. The scheduler retries disposal of unused generations every minute.
-
-**Recovery.** Turning off the flag stops new conversions. Existing shared catalogs stay readable and continue refreshing. To return to per-profile storage, stop the server and follow [offline rollback](rust-migration.md#rollout-and-rollback) with `rollback-storage`. This expands shared catalogs using the original key, then returns the database to schema 54. Restart with the flag off to keep conventional storage. If conversion or an index build fails, check the server logs, disk and key before retrying. The last committed catalog remains available.
+```sh
+npm run bench:storage -- legacy 1000000
+npm run bench:storage -- typed 1000000
+npm run bench:storage -- copy 1000000
+```
 
 ### Synthetic results
 
@@ -40,23 +103,7 @@ At one million titles, movie and cached episode p95 were 2.74 and 5.86 ms. Durin
 
 On a separate 900,000-entry search fixture across three playlists, the movie filter took 5.87 ms p95 for a rare title, 3.74 ms for “Star”, 2.50 ms for “Movie” and 4.46 ms for a miss. Each case used 24 HTTP requests. None wrote temporary blocks. The server tries the first 1,024 ordered memberships and uses those results only if they fill a complete page including its next-page marker. Otherwise the full text indexes supply the results. Reproduce with `npm run bench:catalog -- 900000 3 --mixed-search`.
 
-**Remaining limits.** A source without reliable validators still requires a complete read. Changed Xtream feeds still exceed the two-second goal. The account and categories are checked on every refresh. A strong exact validator is scoped to the list, output formats, category data and source revision. Any changed list forces a complete validated snapshot. Undated expanded shows are revalidated on the next open. Named M3U first import still exceeds 45 seconds because independent titles must coexist with other personal playlists. Quick imports, live lineups and duplicate-heavy catalogs retain the earlier write costs. XMLTV compares the complete matched set and skips unchanged programme writes. It still stages and compares the feed. The 10% check measures persistent comparison data on the listed fixtures. It does not bound WAL or temporary peak disk usage.
-
-To reproduce, run from the repository root. Each benchmark starts a disposable database. The small verification case exercises assignment, denied cross-profile access, playback, archive merge, offline downgrade, conversion and alternate category fallback. In a 10,000-title run with three assignments, the refresh converting all three from schema 54 storage took 3.98 s. There is a ten-minute refresh deadline. Check conversion separately from a fresh import before enabling this on large existing libraries.
-
-```sh
-npm run bench:storage -- legacy 1000000
-npm run bench:storage -- typed 1000000
-npm run bench:storage -- copy 1000000
-export NUVORA_CATALOG_V2=1
-npm run bench:managed -- 10000 2 --changed --verify --validators
-npm run bench:managed -- 1000000 1 --changed --validators --repeat --viewers
-npm run bench:managed -- 1000000 5 --changed --during-import --viewers
-npm run bench:imports -- 1000000 m3u
-npm run bench:imports -- 1000000 personal
-npm run bench:imports -- 10000 personal --exercise
-npm run bench:imports -- 100000 jellyfin --exercise
-```
+The earlier release needed a full comparison on changed Xtream lists and staged all XMLTV rows. Its 10,000-title conversion with three assignments took 3.98 seconds. The schema 56 worker allows ten minutes for a provider download and can finish local publication independently.
 
 The administrator overview reports `compactAssignments` and `libraryImports.compactEnabled`. Import counters include `catalogBuildMs`, `indexMs`, `cleanupMs`, `generations` and `sharedAssignments`. Use differences between snapshots. Encoding, building and indexing can occur within publication, so avoid adding the times together.
 
@@ -310,22 +357,22 @@ This single run was 5.04% slower to import and used 8.77% more database space th
 2. **Legacy clients and providers.** An older Android client still pages through version candidates. Upgrade both ends to use exact lookups. When a provider omits a reliable series modification time, a successful catalog refresh expires its expanded episodes. The next open fetches them again. Check provider wait separately from SQL before changing timeouts.
 3. **Filtered counts and deeper guide searches.** Filters can still require exact scans. A moved or hidden anchor, a failure or a timeout leaves the grid usable without a count. A sparse programme search may still need the full text query if the bounded probes cannot fill a page.
 4. **Memory pressure.** Check file cache, anonymous memory, pressure and OOM counters during each operation. Use those deltas to size the database and schedule heavy imports. Container memory usage alone cannot establish that a process is leaking.
-5. **Rare playlist searches.** Repeat the [schema 55 checks](#shared-catalogs-on-schema-55) on the larger 2.6 million-entry fixture and with real title distributions and deep cursors.
+5. **Deep playlist searches.** The [2.6 million-entry checks](#schema-56-measurements) cover the first page. Verify deeper cursors, provider-specific titles and mixed private and shared catalogs on real installations.
 
 ## Deployment
 
 1. Back up PostgreSQL, the server key, configuration and backups volume. Verify recovery on a separate installation. Stop the previous server. Keep PostgreSQL and the same Compose project. Only one binary should write to the database.
-2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. Migration 55 adds storage for [shared catalogs](#shared-catalogs-on-schema-55), guide artwork comparisons and encrypted uploads. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
-3. Schedule the first managed refresh after upgrade away from peak use. It builds comparison records for playlists that lack a baseline. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 68 bytes of comparison data per input row per assigned profile, or one set per shared connection. An Xtream title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
+2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. Migration 55 adds shared storage, guide artwork comparisons and encrypted uploads. Migration 56 adds the [automatic upgrade queue](#automatic-library-upgrades), personal catalogs and alternate groups. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
+3. Schedule the update away from peak use. The first managed refresh starts automatically. It builds comparison records for playlists that lack a baseline. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 68 bytes of comparison data per input row per assigned profile on the legacy path, or one 68-byte record per row per shared connection. An Xtream title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
 4. Install the matching Android build. Reconnect to pick up `catalogVersion: 4` and `guideCountsVersion: 1`. Check a short movie, an episode, a missing result, a restricted profile and a canceled check. Confirm the guide is usable before its count appears.
-5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-storage` for schema 54 and `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
+5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-upgrade` for schema 55, `rollback-storage` for schema 54 and `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
 
 ## Monitoring
 
 Start with a single picker action outside an import. Repeat during refresh. Use the same title and a missing title. Note the request IDs, elapsed times and whether the response included a provider failure or timeout. Avoid sharing logs containing URLs, headers, credentials or SQL bind values.
 
 - Administrator `GET /api/overview` reports cumulative `libraryImports` counters since startup. Compare deltas. `providerMs` includes download and parsing, `spoolMs` covers hashing and encrypted scratch writes, and `comparisonMs` covers identity and bucket checks. `queueMs`, `encodingMs`, `stagingMs`, `publicationMs`, `maintenanceMs` and `commitMs` locate the remaining work. Staged publication can include statistics work. Timings include failed attempts and overlap when work runs concurrently. Adding them does not give elapsed time.
-- `received` counts accepted managed rows once per download. `added`, `modified`, `removed`, `unchanged` and `rebuilt` track managed publications across profiles. Rebuilt rows have no item-level diff. `notModified` counts HTTP 304 responses. `fallbacks` reports missing or invalid comparison data, high churn and concentrated duplicates. Use the library totals for inventory. They exclude provider URLs, validators, titles and account identifiers.
+- `received` counts managed rows processed from the final download. Unchanged blocks can skip parsing. `skippedBlocks` reports these skips and `mappedEntries` counts identities prepared for conversion. `added`, `modified`, `removed`, `unchanged` and `rebuilt` track managed publications across profiles. Rebuilt rows have no item-level diff. `notModified` counts whole feeds reused after validation, including unchanged Xtream blocks and HTTP 304 responses. `unchangedGuides` counts skipped guide publications. `fallbacks` reports missing or invalid comparison data, high churn and concentrated duplicates. Use the library totals for inventory. They exclude provider URLs, validators, titles and account identifiers.
 - Administrator `GET /api/overview` exposes cumulative `sourceChecks` for this server process. Compare deltas across the action. `reads` counts interactive reads, `shared` counts concurrent match requests that reused one, and `appends` counts managed episode append attempts. `poolWaitMs` sums acquisition wait time. `busy` counts rejected lookups or timed-out pool waits. `timeouts` counts timed-out transactions. `interrupted` counts abandoned transactions. These reset on restart.
 - `databaseMs` measures elapsed time in interactive transactions after pool acquisition, including database waits. `expansionWaitMs` tracks waiting for the episode expansion lock. `providerMs` covers episode requests and parsing. Concurrent durations can overlap. Android debug builds log `Picker worker wait` in milliseconds under the Nuvora tag without source details.
 - Use `X-Request-Id` to correlate [slow request logs](deployment.md#debugging-requests-in-docker) with the API call. Look for `catalog.matches`, `catalog.shows`, `catalog.episodes`, `playlist.append`, `playlist.episodes` and `library.page`. Check `pickerPoolWaitMs` and `pickerCancellations` before attributing all elapsed time to query execution.
