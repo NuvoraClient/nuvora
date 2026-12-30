@@ -373,6 +373,15 @@ impl Library<'_> {
             }
         }
         if self.maps.rebuild {
+            // A merge can add memberships to a previously compared playlist.
+            // Do not skip those rows when the next provider feed is identical.
+            if !self.replace {
+                let ids = self.maps.lists.values().copied().collect::<Vec<_>>();
+                sqlx::query("UPDATE playlists SET catalog_digest=NULL,refresh_revision=NULL,refresh_counts=NULL WHERE owner=$1 AND id=ANY($2) AND connection IS NOT NULL")
+                    .bind(self.owner).bind(&ids).execute(&mut *db).await?;
+                sqlx::query("DELETE FROM refresh_buckets b USING playlists p WHERE p.owner=$1 AND p.id=ANY($2) AND b.playlist=p.id")
+                    .bind(self.owner).bind(&ids).execute(&mut *db).await?;
+            }
             sqlx::query("UPDATE playlist_shows s SET series=encode(sha256(convert_to(p.owner || '|xtream/' || p.connection || '/' || s.ref,'UTF8')),'hex')
                 FROM playlists p JOIN connections c ON c.id=p.connection WHERE s.playlist=p.id AND p.owner=$1 AND c.kind='xtream' AND s.series IS NULL")
                 .bind(self.owner).execute(&mut *db).await?;

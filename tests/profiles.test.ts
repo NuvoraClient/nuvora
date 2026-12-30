@@ -250,6 +250,17 @@ test("profiles separate authentication, shared libraries, permissions and admini
       let modified: number | undefined;
       let movieName = "Harbor";
       let moviePadding = 0;
+      let mutations: Array<{
+        stream_id: number;
+        name: string;
+        category_id: number;
+        container_extension: string;
+      }> = [];
+      const categories = [
+        { category_id: 4, category_name: "Movies" },
+        { category_id: 5, category_name: "Action" },
+        { category_id: 6, category_name: "Movies" },
+      ];
       let seriesAvailable = true;
       let exports = 0;
       const leases: string[] = [];
@@ -280,9 +291,11 @@ test("profiles separate authentication, shared libraries, permissions and admini
             case null:
               return res.end(JSON.stringify({ user_info: { auth: 1 } }));
             case "get_vod_categories":
+              if (params.get("username") === "changes") return res.end(JSON.stringify(categories));
               if (params.get("username") !== "combined") return res.writeHead(500).end();
               return res.end(JSON.stringify([{ category_id: 4, category_name: "Movies" }]));
             case "get_vod_streams":
+              if (params.get("username") === "changes") return res.end(JSON.stringify(mutations));
               if (!movieName) return res.end("[]");
               // Count every input row, even those omitted for lack of an ID.
               // Only the final row needs to reach the database in this test.
@@ -1136,8 +1149,21 @@ test("profiles separate authentication, shared libraries, permissions and admini
             (await call(alice.cookie, "library?playlist=" + row.id)).items[0].title,
             "Garden S01E01 Pilot",
           );
-          // Managed refresh can evict the expanded episodes while the title remains.
+          // Missing timestamps invalidate exactly the expanded show, without restaging it.
+          const stagedBefore = await db.query("SELECT last_value FROM playlist_stage_seq_seq");
+          assert.deepEqual(
+            await db.query("SELECT ref FROM unversioned_expansions WHERE playlist=$1", [row.id]),
+            [{ ref: "12" }],
+          );
           await call(admin, path + "/refresh", {});
+          assert.deepEqual(
+            await db.query("SELECT last_value FROM playlist_stage_seq_seq"),
+            stagedBefore,
+          );
+          assert.deepEqual(
+            await db.query("SELECT ref FROM unversioned_expansions WHERE playlist=$1", [row.id]),
+            [],
+          );
           assert.deepEqual((await call(alice.cookie, match)).items, []);
           const beforeReload = episodeRequests;
           assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
@@ -1277,6 +1303,122 @@ test("profiles separate authentication, shared libraries, permissions and admini
           );
           seriesAvailable = true;
           modified = undefined;
+          await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+        },
+      );
+      await t.test(
+        "incremental Xtream changes agree with a full publication across duplicates, removals, order and missing manifests",
+        async () => {
+          const service = await call(admin, "admin/connections", {
+            label: "Mutations",
+            kind: "xtream",
+            lan: true,
+            parts: 2,
+            profiles: [id],
+            endpoint: { url: root, username: "changes", password: secret },
+          });
+          const path = "admin/connections/" + service.id;
+          const refresh = () => call(admin, path + "/refresh", {});
+          const movie = (stream_id: number, category_id = 5) => ({
+            stream_id,
+            category_id,
+            name: "Movie " + stream_id,
+            container_extension: "mp4",
+          });
+          mutations = [
+            movie(1, 4),
+            movie(2, 6),
+            movie(2, 5),
+            ...Array.from({ length: 50 }, (_, i) => movie(3 + i)),
+          ];
+          await refresh();
+          const [published] = await db.query<{ id: number }>(
+            "SELECT id FROM playlists WHERE connection=$1",
+            [service.id],
+          );
+          assert.ok(published);
+          const playlist = published.id;
+          const seq = async () =>
+            Number(
+              (
+                await db.query<{ last_value: string }>(
+                  "SELECT last_value FROM playlist_stage_seq_seq",
+                )
+              )[0]?.last_value,
+            );
+          const items = async () =>
+            db.query<{ media: number; title: string; category: string; usable: boolean }>(
+              "SELECT media,title,category,usable FROM playlist_items WHERE playlist=$1 ORDER BY media",
+              [playlist],
+            );
+          const start = await items();
+          assert.equal(start.length, 52);
+          assert.equal(start[1]?.category, "Movies");
+          let mark = await seq();
+          mutations.shift();
+          await refresh();
+          assert.equal(await seq(), mark);
+          assert.equal((await items())[0]?.category, "Action");
+          mutations.unshift(movie(70));
+          mutations.push({ ...movie(4), name: "Revised" });
+          await refresh();
+          assert.equal((await seq()) - mark, 2);
+          const revised = await items();
+          assert.equal(revised.length, 52);
+          assert.equal(revised.find((x) => x.title === "Revised")?.media, start[3]?.media);
+          const beforeError = await db.query(
+            "SELECT slot,digest FROM refresh_buckets WHERE playlist=$1 ORDER BY slot",
+            [playlist],
+          );
+          mutations = [];
+          await call(admin, path + "/refresh", {}, 422);
+          assert.deepEqual(await items(), revised);
+          assert.deepEqual(
+            await db.query(
+              "SELECT slot,digest FROM refresh_buckets WHERE playlist=$1 ORDER BY slot",
+              [playlist],
+            ),
+            beforeError,
+          );
+          mutations = [
+            movie(70),
+            movie(2, 5),
+            movie(2, 6),
+            ...Array.from({ length: 50 }, (_, i) => movie(3 + i)),
+          ];
+          mutations[1] = { ...movie(2, 5), name: "Earlier" };
+          await refresh();
+          assert.equal((await items())[0]?.title, "Movie 2");
+          const reference = await items();
+          // Simulate loss of the derived comparison cache. The next changed
+          // section must still discover the removed stream.
+          await db.query("DELETE FROM refresh_buckets WHERE playlist=$1", [playlist]);
+          mutations.shift();
+          mark = await seq();
+          await refresh();
+          assert.equal((await seq()) - mark, mutations.length);
+          assert.deepEqual(
+            await items(),
+            reference.filter((x) => x.title !== "Movie 70"),
+          );
+          mark = await seq();
+          await refresh();
+          assert.equal(await seq(), mark);
+          const [current] = await db.query<{ revision: number }>(
+            "SELECT revision FROM playlists WHERE id=$1",
+            [playlist],
+          );
+          assert.ok(current);
+          await call(
+            alice.cookie,
+            "playlists/" + playlist + "/groups",
+            { revision: current.revision, kind: "vod", code: "i:5", enabled: false },
+            200,
+            "PUT",
+          );
+          const selected = await items();
+          assert.equal(selected[0]?.category, "Movies");
+          assert.equal(selected.filter((x) => x.usable).length, 1);
           await call(admin, path + "?revision=1", undefined, 200, "DELETE");
         },
       );

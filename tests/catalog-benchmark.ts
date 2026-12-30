@@ -139,14 +139,19 @@ async function refresh() {
   const put = call("playlists/1", { revision: 1, upload }, "PUT").finally(() => {
     elapsed = performance.now() - before;
   });
+  const viewers = process.argv.includes("--viewers") ? 16 : 4;
   await Promise.all([
     put,
     measure(
-      "movie during publication",
-      async () => {
-        assert.equal((await match(movie)).items.length, lists);
+      viewers === 4 ? "movie during publication" : "movie and episode during publication",
+      async (i) => {
+        // A personal playlist already contains its episodes. Only a managed
+        // connection can call the provider expansion endpoint.
+        if (viewers === 16 && i % 2 === 1)
+          assert.equal((await match({ ...episode, playlist: 1 })).items.length, 1);
+        else assert.equal((await match(movie)).items.length, lists);
       },
-      4,
+      viewers,
       2400,
       150,
       () => elapsed > 0,

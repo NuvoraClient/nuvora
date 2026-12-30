@@ -74,7 +74,7 @@ try {
   let server: Awaited<ReturnType<typeof rustProcess>> | undefined;
   async function start() {
     await measure(
-      "Rust startup from schema 51",
+      "Rust startup from schema " + (await version()),
       async () => {
         server = await rustProcess(process.cwd(), {});
       },
@@ -88,7 +88,7 @@ try {
   try {
     const after = await sizeBytes();
     console.log(JSON.stringify({ after, growth: after - before }));
-    assert.equal(await version(), 52);
+    assert.equal(await version(), 53);
     const headers = {
       cookie: `nuvora=${cookie}`,
       "x-nuvora": "1",
@@ -112,6 +112,20 @@ try {
   } finally {
     await app.close();
   }
+  await db.query(
+    "UPDATE playlists SET catalog_digest=ARRAY['live','movies','series'],refresh_revision=1 WHERE id=1",
+  );
+  await db.query("INSERT INTO unversioned_expansions VALUES(1,'1')");
+  execFileSync(serverBinary(), ["rollback-refresh"]);
+  assert.equal(await version(), 52);
+  assert.equal(
+    (await db.query("SELECT catalog_digest FROM playlists WHERE id=1")).rows[0].catalog_digest,
+    null,
+  );
+  await (await start()).close();
+  assert.equal(await version(), 53);
+  execFileSync(serverBinary(), ["rollback-refresh"]);
+  assert.equal(await version(), 52);
   await measure(
     "offline catalog rollback",
     async () => {

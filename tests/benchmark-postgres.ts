@@ -30,9 +30,20 @@ function stats() {
       .split("\n")
       .map((line) => line.split(" ")),
   );
+  const events = read("memory.events");
+  let pressure = "";
+  try {
+    pressure = read("memory.pressure");
+  } catch {
+    // Some cgroup v2 hosts run without pressure stall accounting.
+  }
   const mib = (s: string) => Math.round(Number(s) / 1048576);
   return {
     cpu: Number(read("cpu.stat").match(/^usage_usec (\d+)/m)?.[1]) / 1000,
+    oom: Number(events.match(/^oom (\d+)/m)?.[1]),
+    kills: Number(events.match(/^oom_kill (\d+)/m)?.[1]),
+    some: Number(pressure.match(/^some .*total=(\d+)/m)?.[1]),
+    full: Number(pressure.match(/^full .*total=(\d+)/m)?.[1]),
     anon: mib(memory.anon),
     file: mib(memory.file),
     shmem: mib(memory.shmem),
@@ -99,6 +110,12 @@ export async function measure(
       ...(before && end && peak
         ? {
             pgCpuMs: ms(end.cpu - before.cpu),
+            oom: end.oom - before.oom,
+            oomKills: end.kills - before.kills,
+            pressureMs: {
+              some: ms((end.some - before.some) / 1000),
+              full: ms((end.full - before.full) / 1000),
+            },
             memoryMiB: {
               initial: before.total,
               peak: peak.total,

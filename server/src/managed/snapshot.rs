@@ -1,8 +1,12 @@
 //! Compare each ordered Xtream section with each profile's last successful
-//! publication. Buffer bounded encrypted frames only when a prior catalog
-//! could match. A changed section can be staged without a second download.
+//! publication. Buffer bounded encrypted frames so even the first import
+//! completes provider I/O before opening a publication transaction.
+use super::manifest::{Changes, Manifest, identity};
+use super::{Service, Target};
 use crate::{Shared, api::*, ingest::Batch};
 use serde_json::Value;
+use std::collections::HashMap;
+pub(crate) type Groups = HashMap<(String, String), i64>;
 use sha2::{Digest, Sha256};
 use tokio::{
     fs::File,
@@ -12,7 +16,7 @@ use tokio::{
 // The live stream contains both TV and radio. A legacy M3U fallback can
 // interleave kinds and share URLs, so it always uses one whole-feed digest.
 pub(super) type Sections = [bool; 3];
-pub(super) const ALL: Sections = [true; 3];
+pub(crate) const ALL: Sections = [true; 3];
 
 pub(super) fn changed(old: Option<&[String]>, new: Option<&[String]>) -> Sections {
     match (old, new) {
@@ -22,7 +26,7 @@ pub(super) fn changed(old: Option<&[String]>, new: Option<&[String]>) -> Section
     }
 }
 
-pub(super) fn kinds(changed: Sections) -> Vec<&'static str> {
+pub(crate) fn kinds(changed: Sections) -> Vec<&'static str> {
     let mut kinds = Vec::with_capacity(4);
     if changed[0] {
         kinds.extend(["live", "radio"]);
@@ -37,25 +41,23 @@ pub(super) fn kinds(changed: Sections) -> Vec<&'static str> {
 }
 
 pub(super) struct Snapshot {
+    pub groups: Groups,
     hashes: [Sha256; 3],
     section: usize,
     legacy: bool,
-    file: Option<File>,
+    file: File,
     data: String,
     frames: Vec<usize>,
 }
 
 impl Snapshot {
-    pub(super) fn new(app: &Shared, revision: i32, compare: bool) -> ApiResult<Self> {
+    pub(super) fn new(app: &Shared, revision: i32) -> ApiResult<Self> {
         let mut hash = Sha256::new();
         hash.update(b"xtream-sections-v1");
         hash.update(revision.to_be_bytes());
-        let file = if compare {
-            Some(File::from_std(tempfile::tempfile_in(&app.home)?))
-        } else {
-            None
-        };
+        let file = File::from_std(tempfile::tempfile_in(&app.home)?);
         Ok(Self {
+            groups: Groups::new(),
             hashes: std::array::from_fn(|_| hash.clone()),
             section: 0,
             legacy: false,
@@ -65,7 +67,14 @@ impl Snapshot {
         })
     }
 
-    pub(super) async fn record(&mut self, app: &Shared, row: &mut Value) -> ApiResult<bool> {
+    pub(super) async fn record(
+        &mut self,
+        app: &Shared,
+        row: &mut Value,
+        service: &Service,
+        targets: &[Target],
+        manifests: &mut [Manifest],
+    ) -> ApiResult<()> {
         let tag = row.as_object_mut().ok_or(INTERNAL)?.remove("xtreamSection");
         let section = match tag.as_ref().and_then(Value::as_str) {
             Some("live") => 0,
@@ -82,23 +91,35 @@ impl Snapshot {
             self.section = section;
         }
         let line = row.to_string();
+        if !self.legacy {
+            let hash = Sha256::digest(line.as_bytes()).into();
+            for (target, manifest) in targets.iter().zip(manifests) {
+                manifest
+                    .record(section, identity(target.owner, service.id, row)?, &hash)
+                    .await?;
+            }
+            let kind = row["kind"].as_str().ok_or(INTERNAL)?;
+            let group = row["group"].as_str().ok_or(INTERNAL)?;
+            let position = row["groupOrder"].as_i64().ok_or(INTERNAL)?;
+            self.groups
+                .entry((kind.into(), group.into()))
+                .and_modify(|n| *n = (*n).min(position))
+                .or_insert(position);
+        }
         self.hashes[section].update(line.as_bytes());
         self.hashes[section].update(b"\n");
-        if self.file.is_none() {
-            return Ok(false);
-        }
+
         self.data.push_str(&line);
         self.data.push('\n');
         if self.data.len() >= 512 * 1024 {
             self.flush(app).await?;
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn flush(&mut self, app: &Shared) -> ApiResult<()> {
-        if let Some(file) = &mut self.file
-            && !self.data.is_empty()
-        {
+        if !self.data.is_empty() {
+            let file = &mut self.file;
             let frame = app.vault.seal(&self.data)?;
             file.write_all(frame.as_bytes()).await?;
             file.write_all(b"\n").await?;
@@ -117,28 +138,36 @@ impl Snapshot {
     }
 
     pub(super) async fn replay(
-        mut self,
+        &mut self,
         app: &Shared,
         batches: &mut [Batch<'_>],
-        changes: &[Sections],
+        changes: &[Changes],
+        service: &Service,
+        targets: &[Target],
     ) -> ApiResult<()> {
-        if self.file.is_none() || changes.iter().all(|s| *s == [false; 3]) {
+        if changes
+            .iter()
+            .all(|s| s.full == [false; 3] && s.keys.iter().all(|keys| keys.is_empty()))
+        {
             return Ok(());
         }
         self.flush(app).await?;
-        let mut file = self.file.ok_or(INTERNAL)?;
+        let file = &mut self.file;
         file.rewind().await?;
         let mut lines = BufReader::new(file).lines();
-        for section in self.frames {
+        for &section in &self.frames {
             let frame = lines.next_line().await?.ok_or(INTERNAL)?;
-            if !changes.iter().any(|s| s[section]) {
+            if !changes
+                .iter()
+                .any(|s| s.full[section] || !s.keys[section].is_empty())
+            {
                 continue;
             }
             let plain = app.vault.open(&frame)?;
             for line in plain.lines() {
                 let row: Value = serde_json::from_str(line).map_err(|_| INTERNAL)?;
-                for (batch, changed) in batches.iter_mut().zip(changes) {
-                    if changed[section] {
+                for ((batch, changed), target) in batches.iter_mut().zip(changes).zip(targets) {
+                    if changed.includes(section, target.owner, service.id, &row)? {
                         batch.push(row.clone()).await?;
                     }
                 }

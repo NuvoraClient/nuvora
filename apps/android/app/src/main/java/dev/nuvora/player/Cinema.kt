@@ -421,6 +421,7 @@ internal class Cinema(
                 else preferred.origin == tab.origin && preferred.provider == owner
             if (selected) checkingPreferred = true
             val step = WatchStep(label, tab)
+            val queued = System.nanoTime()
             tasks += launch(Dispatchers.IO) {
                 val results = Results(fresh)
                 var announced = false
@@ -428,6 +429,10 @@ internal class Cinema(
                     val first = automatic != null && fresh && tab != null && providerOrder[tab.key] == 0
                     (if (selected || first) priority else ordinary).withPermit {
                         ensureActive()
+                        if (BuildConfig.DEBUG) {
+                            val waitMs = (System.nanoTime() - queued) / 1_000_000
+                            android.util.Log.d("Nuvora", "Picker worker wait ${waitMs}ms")
+                        }
                         val source = resolve() ?: return@withPermit "Done"
                         ensureActive()
                         announced = true

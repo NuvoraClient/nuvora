@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
-pub const SCHEMA: i32 = 52;
+pub const SCHEMA: i32 = 53;
 const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/001.sql"),
     include_str!("../../migrations/002.sql"),
@@ -55,6 +55,7 @@ const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/050.sql"),
     include_str!("../../migrations/051.sql"),
     include_str!("../../migrations/052.sql"),
+    include_str!("../../migrations/053.sql"),
 ];
 
 #[derive(PartialEq, Eq)]
@@ -97,20 +98,34 @@ pub async fn connect(url: &str, mode: Mode) -> Result<PgPool> {
     Ok(db)
 }
 
-/// Offline rollback for the last release that predates indexed catalog matching.
-pub async fn rollback_catalog(url: &str) -> Result<()> {
-    let db = connect(url, Mode::Existing).await?;
+/// Remove derived data only, with the same lock and version checks as startup.
+pub async fn rollback_catalog(url: &str, target: i32) -> Result<()> {
+    let db = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut tx = db.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(779319)")
         .execute(&mut *tx)
         .await?;
-    let version: i32 = sqlx::query_scalar("SELECT max(version) FROM migrations")
-        .fetch_one(&mut *tx)
+    let applied = sqlx::query_scalar::<_, i32>("SELECT version FROM migrations ORDER BY version")
+        .fetch_all(&mut *tx)
         .await?;
-    ensure!(version == 52, "Expected catalog schema 52");
-    sqlx::raw_sql(include_str!("../../migrations/052-down.sql"))
-        .execute(&mut *tx)
-        .await?;
+    let version = applied.len() as i32;
+    ensure!(
+        matches!(target, 51 | 52)
+            && version > target
+            && version <= SCHEMA
+            && applied.iter().copied().eq(1..=version),
+        "Unsupported catalog rollback"
+    );
+    if version == 53 {
+        sqlx::raw_sql(include_str!("../../migrations/053-down.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if target == 51 {
+        sqlx::raw_sql(include_str!("../../migrations/052-down.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

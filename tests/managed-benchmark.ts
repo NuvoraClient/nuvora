@@ -30,6 +30,7 @@ const movies = size - shows;
 const secret = token();
 let expanded = 0;
 let lists = 0;
+let rename = false;
 let revision = 1700000000;
 
 function* catalog(series: boolean) {
@@ -50,7 +51,12 @@ function* catalog(series: boolean) {
               last_modified: n === 1 ? revision : 1700000000,
             }
           : {
-              name: n === movies ? "It" : (n % 10 === 0 ? "Star " : "Movie ") + n,
+              name:
+                rename && n === 2
+                  ? "Revised"
+                  : n === movies
+                    ? "It"
+                    : (n % 10 === 0 ? "Star " : "Movie ") + n,
               year: n === movies ? 2017 : 2025,
               stream_id: n,
               category_id: 1,
@@ -142,7 +148,42 @@ try {
   });
   const refresh = () => call(`admin/connections/${service.id}/refresh`, {});
   console.log(JSON.stringify({ movies, shows, profiles }));
-  await measure("initial managed import", refresh, 1, 1);
+  await db.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
+  const counters = async () => {
+    const [stats] = await db.query<{
+      temp: string;
+      wal: string;
+      rows: string;
+      bytes: string;
+      elapsed: string;
+    }>(`SELECT sum(temp_blks_written) temp,sum(wal_bytes) wal,sum(rows) AS rows,
+        pg_database_size(current_database()) bytes,sum(total_exec_time) elapsed
+        FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())`);
+    assert.ok(stats);
+    return stats;
+  };
+  async function measuredRefresh(label: string) {
+    const previous = await counters();
+    await measure(label, refresh, 1, 1);
+    const current = await counters();
+    console.log({
+      label,
+      statementMs: Math.round(+current.elapsed - +previous.elapsed),
+      temporaryBlocks: +current.temp - +previous.temp,
+      walBytes: +current.wal - +previous.wal,
+      statementRows: +current.rows - +previous.rows,
+      databaseBytes: +current.bytes,
+    });
+  }
+  await measuredRefresh("initial managed import");
+  const [space] = await db.query<{ derived: string; catalog: string }>(`SELECT
+      pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions') AS derived,
+      pg_database_size(current_database())-pg_total_relation_size('playlist_stage') AS catalog`);
+  assert.ok(space);
+  const overhead = Number(space.derived) / (Number(space.catalog) - Number(space.derived));
+  console.log({ refreshBytes: Number(space.derived), persistentOverhead: overhead });
+  if (size >= 100000)
+    assert.ok(overhead <= 0.1, "Refresh records exceed 10% of the remaining database");
   console.log(
     JSON.stringify({
       sizes: await db.query(`SELECT relname,pg_relation_size(oid) AS bytes
@@ -180,7 +221,6 @@ try {
     assert.equal(result.items.length, 1);
     return result.items[0].id;
   };
-  await db.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
   await measure("first expansion", episode, 1, 1);
   const costs = await db.query<{
     label: string | null;
@@ -217,14 +257,66 @@ try {
   assert.equal(expanded, 1);
   if (process.argv.includes("--changed")) {
     revision++;
-    await measure("changed managed refresh", refresh, 1, 1);
+    await measuredRefresh("changed managed refresh");
     assert.equal(lists, 6);
     const staged = (await seq()) - before;
-    assert.equal(staged, shows * profiles, "Series refresh must leave the movie catalog untouched");
+    assert.equal(staged, profiles, "Only the changed series should be staged per profile");
     console.log(JSON.stringify({ staged }));
     await play(await movie());
     await measure("concurrent re-expansion", episode, 8, 8);
     assert.equal(expanded, 2);
+    const mark = await seq();
+    rename = true;
+    await measuredRefresh("single movie change");
+    console.log({ movieRows: (await seq()) - mark });
+    assert.equal((await seq()) - mark, profiles);
+    await play(await movie());
+    assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 1);
+    if (process.argv.includes("--viewers")) {
+      rename = false;
+      let done = false;
+      await Promise.all([
+        refresh().finally(() => {
+          done = true;
+        }),
+        measure(
+          "managed movie and cached episode during refresh",
+          async (i) => {
+            if (i % 2 === 0) await movie();
+            else await episode();
+          },
+          16,
+          2400,
+          100,
+          () => done,
+        ),
+      ]);
+      assert.equal(expanded, 2);
+      assert.equal((await seq()) - mark, profiles * 2);
+      assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 0);
+    }
+    // Repeat both small edits after the initial publication and its background
+    // maintenance. Keep the original observations in the output as well.
+    if (process.argv.includes("--repeat")) {
+      for (let i = 1; i <= 3; i++) {
+        const start = await seq();
+        revision++;
+        await measuredRefresh(`repeat ${i} series`);
+        assert.equal((await seq()) - start, profiles);
+        await episode();
+        assert.equal(expanded, 2 + i);
+        const prior = await seq();
+        rename = !rename;
+        await measuredRefresh(`repeat ${i} movie`);
+        assert.equal((await seq()) - prior, profiles);
+        assert.equal(
+          (await match({ kind: "vod", title: "Revised", year: 2025 })).items.length,
+          Number(rename),
+        );
+        await episode();
+        assert.equal(expanded, 2 + i);
+      }
+    }
   }
   const totals = await db.query<{ entries: number }>(
     "SELECT (items+shows)::int AS entries FROM playlist_stats ORDER BY playlist",
@@ -233,7 +325,14 @@ try {
     totals.map((t) => t.entries),
     profiles === 2 ? [size + 10, size] : [size + 10],
   );
-  console.log(JSON.stringify({ expanded, lists, peakServerKiB: await peakKiB() }));
+  console.log(
+    JSON.stringify({
+      expanded,
+      lists,
+      peakServerKiB: await peakKiB(),
+      sourceChecks: (await call("overview")).sourceChecks,
+    }),
+  );
 } finally {
   fixture.close();
   fixture.closeAllConnections();

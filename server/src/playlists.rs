@@ -3,8 +3,12 @@ use crate::{
     api::*,
     auth::scoped,
     devices::display_name,
-    ingest::{BULK_ROWS, analyze_catalog, lock, owner},
+    ingest::{BULK_ROWS, lock, owner},
     library::pattern,
+    managed::{
+        manifest::Changes,
+        snapshot::{self, Groups},
+    },
 };
 use axum::{
     Json,
@@ -139,6 +143,46 @@ async fn selection(conn: &mut PgConnection, id: i32, kinds: &[&str]) -> ApiResul
         .await?;
     Ok(())
 }
+async fn refresh_groups(
+    conn: &mut PgConnection,
+    id: i32,
+    groups: &Groups,
+    kinds: &[&str],
+) -> ApiResult<()> {
+    let mut types = vec![];
+    let mut names = vec![];
+    let mut positions = vec![];
+    for ((kind, name), pos) in groups {
+        if kinds.contains(&kind.as_str()) {
+            types.push(kind.as_str());
+            names.push(name.as_str());
+            positions.push(*pos);
+        }
+    }
+    let moved = sqlx::query_as::<_, (String, String)>(include_str!("sql/refresh-groups.sql"))
+        .bind(id)
+        .bind(types)
+        .bind(names)
+        .bind(positions)
+        .bind(kinds)
+        .fetch_all(&mut *conn)
+        .await?;
+    if !moved.is_empty() {
+        // Different category ids may share the same display name. Removing
+        // the earliest one can change another stream's winning category.
+        let (types, names): (Vec<_>, Vec<_>) = moved.into_iter().unzip();
+        sqlx::query("INSERT INTO affected SELECT l.media FROM unnest($2::text[],$3::text[]) m(kind,category)
+            JOIN lineup l USING(kind,category) WHERE l.playlist=$1 ON CONFLICT DO NOTHING")
+            .bind(id).bind(types).bind(names).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+struct Patch<'a> {
+    changes: &'a Changes,
+    groups: &'a Groups,
+    fresh: bool,
+}
+
 async fn publish(
     conn: &mut PgConnection,
     owner: i32,
@@ -146,6 +190,7 @@ async fn publish(
     upload: &str,
     append: bool,
     kinds: &[&str],
+    patch: Option<&Patch<'_>>,
 ) -> ApiResult<()> {
     sqlx::query(
         "SELECT 1 FROM playlist_uploads WHERE owner=$1 AND token=$2 AND expires>now() FOR UPDATE",
@@ -174,16 +219,37 @@ async fn publish(
             .bind(id)
             .execute(&mut *conn)
             .await?;
-    } else {
-        // A partial series catalog has shows only. Episodes are expanded on demand.
-        if kinds != ["episode"] {
-            sqlx::query(include_str!("sql/publish-media.sql"))
-                .bind(owner)
-                .bind(upload)
+    } else if kinds.is_empty() {
+        // The feed was unchanged or only reordered. In this case affected
+        // contains just cached expansions without a modification stamp.
+        sqlx::query("ANALYZE affected").execute(&mut *conn).await?;
+        for sql in [
+            "DELETE FROM lineup l USING affected a WHERE l.playlist=$1 AND l.media=a.media",
+            "DELETE FROM playlist_items i USING affected a WHERE i.playlist=$1 AND i.media=a.media",
+        ] {
+            sqlx::query(sql)
+                .bind(id)
+                .persistent(false)
                 .execute(&mut *conn)
                 .await?;
         }
-        replace_memberships(conn, owner, id, upload, kinds).await?;
+    } else {
+        // A partial series catalog has shows only. Episodes are expanded on demand.
+        if kinds != ["episode"] {
+            let mut after = 0i64;
+            while let Some(seq) =
+                sqlx::query_scalar::<_, Option<i64>>(include_str!("sql/publish-media.sql"))
+                    .bind(owner)
+                    .bind(upload)
+                    .bind(after)
+                    .bind(patch.is_some_and(|p| p.fresh))
+                    .fetch_one(&mut *conn)
+                    .await?
+            {
+                after = seq;
+            }
+        }
+        replace_memberships(conn, owner, id, upload, kinds, patch).await?;
     }
     sqlx::query("DELETE FROM playlist_uploads WHERE token=$1 AND owner=$2")
         .bind(upload)
@@ -201,6 +267,7 @@ async fn replace_memberships(
     id: i32,
     upload: &str,
     kinds: &[&str],
+    patch: Option<&Patch<'_>>,
 ) -> ApiResult<()> {
     let shows = kinds.contains(&"episode");
     let series_only = kinds == ["episode"];
@@ -223,21 +290,42 @@ async fn replace_memberships(
     sqlx::query("ANALYZE incoming_groups")
         .execute(&mut *conn)
         .await?;
-    for sql in [
-        "DELETE FROM playlist_items i WHERE i.playlist=$1 AND i.kind=ANY($2) AND NOT EXISTS(SELECT 1 FROM incoming_groups n WHERE n.media=i.media)",
-        "DELETE FROM lineup l WHERE l.playlist=$1 AND l.kind=ANY($2) AND NOT EXISTS(SELECT 1 FROM incoming_groups n WHERE (n.media,n.kind,n.code,n.category)=(l.media,l.kind,l.code,l.category))",
-        "DELETE FROM group_order WHERE playlist=$1 AND kind=ANY($2)",
-    ] {
-        sqlx::query(sql)
-            .bind(id)
-            .bind(kinds)
-            .persistent(false)
-            .execute(&mut *conn)
-            .await?;
+    let incremental = patch.is_some_and(|p| !p.fresh && p.changes.full != snapshot::ALL);
+    if incremental {
+        sqlx::query("ANALYZE affected").execute(&mut *conn).await?;
+        for sql in [
+            "DELETE FROM playlist_items i USING affected a WHERE i.playlist=$1 AND i.media=a.media AND NOT EXISTS(SELECT 1 FROM incoming_groups n WHERE n.media=i.media)",
+            "DELETE FROM lineup l USING affected a WHERE l.playlist=$1 AND l.media=a.media AND NOT EXISTS(SELECT 1 FROM incoming_groups n WHERE (n.media,n.kind,n.code,n.category)=(l.media,l.kind,l.code,l.category))",
+        ] {
+            sqlx::query(sql)
+                .bind(id)
+                .persistent(false)
+                .execute(&mut *conn)
+                .await?;
+        }
+    } else if !patch.is_some_and(|p| p.fresh) {
+        for sql in [
+            "DELETE FROM playlist_items i WHERE i.playlist=$1 AND i.kind=ANY($2) AND NOT EXISTS(SELECT 1 FROM incoming_groups n WHERE n.media=i.media)",
+            "DELETE FROM lineup l WHERE l.playlist=$1 AND l.kind=ANY($2) AND NOT EXISTS(SELECT 1 FROM incoming_groups n WHERE (n.media,n.kind,n.code,n.category)=(l.media,l.kind,l.code,l.category))",
+        ] {
+            sqlx::query(sql)
+                .bind(id)
+                .bind(kinds)
+                .persistent(false)
+                .execute(&mut *conn)
+                .await?;
+        }
     }
     if shows {
-        sqlx::query("DELETE FROM playlist_shows s WHERE s.playlist=$1 AND NOT EXISTS(SELECT 1 FROM incoming_shows n WHERE n.ref=s.ref)")
-            .bind(id).execute(&mut *conn).await?;
+        if let Some(p) = patch
+            && !p.changes.full[2]
+        {
+            sqlx::query("DELETE FROM playlist_shows s WHERE s.playlist=$1 AND s.series=ANY($2) AND NOT EXISTS(SELECT 1 FROM incoming_shows n WHERE n.ref=s.ref)")
+                .bind(id).bind(p.changes.names(2)).execute(&mut *conn).await?;
+        } else {
+            sqlx::query("DELETE FROM playlist_shows s WHERE s.playlist=$1 AND NOT EXISTS(SELECT 1 FROM incoming_shows n WHERE n.ref=s.ref)")
+                .bind(id).execute(&mut *conn).await?;
+        }
         sqlx::query(include_str!("sql/publish-shows.sql"))
             .bind(id)
             .execute(&mut *conn)
@@ -251,11 +339,20 @@ async fn replace_memberships(
     .bind(id)
     .execute(&mut *conn)
     .await?;
-    sqlx::query(include_str!("sql/group-order.sql"))
-        .bind(id)
-        .bind(upload)
-        .execute(&mut *conn)
-        .await?;
+    if let Some(p) = patch {
+        refresh_groups(conn, id, p.groups, kinds).await?;
+    } else {
+        sqlx::query("DELETE FROM group_order WHERE playlist=$1 AND kind=ANY($2)")
+            .bind(id)
+            .bind(kinds)
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query(include_str!("sql/group-order.sql"))
+            .bind(id)
+            .bind(upload)
+            .execute(&mut *conn)
+            .await?;
+    }
     if !series_only {
         sqlx::query(include_str!("sql/publish-items.sql"))
             .bind(owner)
@@ -271,21 +368,36 @@ async fn replace_memberships(
         .await?
         .is_some()
     {
-        sqlx::query(if series_only {
-            "ANALYZE playlist_shows, group_order"
+        let stats = if series_only {
+            "ANALYZE playlist_shows,group_order"
         } else {
-            "ANALYZE playlist_items, playlist_shows, lineup, group_order"
-        })
+            "ANALYZE playlist_items,playlist_shows,lineup,group_order"
+        };
+        sqlx::query(stats).execute(&mut *conn).await?;
+    }
+    if incremental {
+        sqlx::query(
+            "INSERT INTO affected SELECT media FROM incoming_groups ON CONFLICT DO NOTHING",
+        )
         .execute(&mut *conn)
         .await?;
-    }
-    selection(conn, id, kinds).await?;
-    sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=ANY($2) ON CONFLICT DO NOTHING").bind(id).bind(kinds).persistent(false).execute(&mut *conn).await?;
-    if kinds.contains(&"live") {
-        sqlx::query(include_str!("sql/prune-guide.sql"))
+        sqlx::query("ANALYZE affected").execute(&mut *conn).await?;
+        sqlx::query(include_str!("sql/changed-selection.sql"))
             .bind(id)
-            .execute(conn)
+            .persistent(false)
+            .execute(&mut *conn)
             .await?;
+    } else {
+        selection(conn, id, kinds).await?;
+        sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=ANY($2) ON CONFLICT DO NOTHING").bind(id).bind(kinds).persistent(false).execute(&mut *conn).await?;
+    }
+    if kinds.contains(&"live") {
+        let prune = if incremental {
+            "DELETE FROM guide_settings s USING affected a WHERE s.playlist=$1 AND s.media=a.media AND NOT EXISTS(SELECT 1 FROM playlist_items i WHERE i.playlist=s.playlist AND i.media=s.media AND i.kind='live')"
+        } else {
+            include_str!("sql/prune-guide.sql")
+        };
+        sqlx::query(prune).bind(id).execute(conn).await?;
     }
     Ok(())
 }
@@ -361,7 +473,7 @@ async fn replace(
             .execute(&mut *conn)
             .await?;
     }
-    publish(conn, owner, id, upload, append, ALL_KINDS).await
+    publish(conn, owner, id, upload, append, ALL_KINDS, None).await
 }
 async fn editing(
     app: &Shared,
@@ -450,7 +562,9 @@ async fn analyze_affected(db: &mut PgConnection) -> ApiResult<()> {
         .await?
         .is_some()
     {
-        analyze_catalog(db).await?;
+        sqlx::query(include_str!("sql/analyze-media.sql"))
+            .execute(db)
+            .await?;
     }
     Ok(())
 }
@@ -618,7 +732,7 @@ async fn select(
     let revision:i32=sqlx::query_scalar("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND NOT quick AND (CASE WHEN connection IS NULL THEN $4::boolean ELSE $5::boolean END) RETURNING revision")
         .bind(id).bind(owner).bind(q.revision).bind(user["canImport"]==true).bind(user["canEdit"]==true).fetch_optional(&mut *tx).await?.ok_or(RELOAD)?;
     let kind = &q.kind;
-    if let Some(code) = q.code {
+    if let Some(code) = &q.code {
         if sqlx::query("SELECT 1 FROM lineup_selection WHERE playlist=$1 AND kind=$2 AND code=''")
             .bind(id)
             .bind(kind)
@@ -658,14 +772,25 @@ async fn select(
         }
     }
     sqlx::query(AFFECTED).execute(&mut *tx).await?;
-    sqlx::query(
-        "INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=$2",
-    )
-    .bind(id)
-    .bind(kind)
-    .execute(&mut *tx)
-    .await?;
-    selection(&mut tx, id, ALL_KINDS).await?;
+    if let Some(code) = &q.code {
+        sqlx::query("INSERT INTO affected SELECT media FROM lineup WHERE playlist=$1 AND kind=$2 AND code=$3")
+            .bind(id).bind(kind).bind(code).execute(&mut *tx).await?;
+        sqlx::query("ANALYZE affected").execute(&mut *tx).await?;
+        sqlx::query(include_str!("sql/changed-selection.sql"))
+            .bind(id)
+            .persistent(false)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=$2",
+        )
+        .bind(id)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await?;
+        selection(&mut tx, id, &[kind]).await?;
+    }
     reconcile(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(json!({"revision":revision})).into_response())
@@ -732,6 +857,8 @@ async fn group_order(
 }
 
 pub struct Target {
+    pub comparable: bool,
+    pub counts: Vec<i32>,
     pub owner: i32,
     pub id: Option<i32>,
     pub revision: Option<i32>,
@@ -739,16 +866,14 @@ pub struct Target {
     pub catalog: Option<Vec<String>>,
 }
 pub enum Publication<'a> {
-    Refresh(Option<&'a [String]>, &'a [&'a str]),
+    Refresh(Option<&'a [String]>, &'a Changes, Option<&'a Groups>),
     Expand(&'a str),
 }
-pub async fn managed(
+async fn assignment(
     tx: &mut PgConnection,
     service: &crate::managed::Service,
-    target: &Target,
-    mode: Publication<'_>,
-) -> ApiResult<()> {
-    let owner = target.owner;
+    owner: i32,
+) -> ApiResult<bool> {
     sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR NO KEY UPDATE")
         .bind(owner)
         .fetch_optional(&mut *tx)
@@ -756,15 +881,85 @@ pub async fn managed(
         .ok_or(STALE)?;
     let enabled:bool=sqlx::query_scalar("SELECT x.enabled FROM profile_connections x JOIN connections c ON c.id=x.connection WHERE x.profile=$1 AND c.id=$2 AND c.revision=$3 FOR SHARE")
         .bind(owner).bind(service.id).bind(service.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+    Ok(enabled)
+}
+pub async fn initial(
+    tx: &mut PgConnection,
+    service: &crate::managed::Service,
+    owner: i32,
+    stamp: &[String],
+    groups: &Groups,
+) -> ApiResult<(i32, bool)> {
+    let enabled = assignment(tx, service, owner).await?;
+    let id=sqlx::query_scalar("INSERT INTO playlists(owner,name,connection,enabled,parts,catalog_digest) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
+        .bind(owner).bind(&service.label).bind(service.id).bind(enabled).bind(service.parts).bind(stamp).fetch_one(&mut *tx).await?;
+    refresh_groups(tx, id, groups, ALL_KINDS).await?;
+    Ok((id, enabled))
+}
+pub async fn finish_initial(
+    tx: &mut PgConnection,
+    id: i32,
+    owner: i32,
+    rows: usize,
+) -> ApiResult<()> {
+    if rows >= BULK_ROWS {
+        crate::ingest::analyze_catalog(tx).await?;
+        sqlx::query("ANALYZE lineup,group_order")
+            .execute(&mut *tx)
+            .await?;
+    }
+    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM retained_activity WHERE owner=$1)")
+        .bind(owner)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        sqlx::query(AFFECTED).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO affected SELECT m.id FROM retained_activity a JOIN media m USING(owner,content_ref) JOIN playlist_items i ON i.playlist=$1 AND i.media=m.id WHERE a.owner=$2")
+            .bind(id).bind(owner).execute(&mut *tx).await?;
+        sqlx::query(include_str!("sql/connection-reconnect.sql"))
+            .bind(owner)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+pub async fn managed(
+    tx: &mut PgConnection,
+    service: &crate::managed::Service,
+    target: &Target,
+    mode: Publication<'_>,
+) -> ApiResult<i32> {
+    let owner = target.owner;
+    let enabled = assignment(tx, service, owner).await?;
     let append = matches!(mode, Publication::Expand(_));
-    let kinds = match mode {
-        Publication::Refresh(_, kinds) => kinds,
-        Publication::Expand(_) => &["episode"],
+    let mut patch = None;
+    let mut full = vec![];
+    let update = match mode {
+        Publication::Refresh(_, change, groups) => {
+            full = snapshot::kinds(change.full);
+            patch = groups.map(|groups| Patch {
+                changes: change,
+                groups,
+                fresh: target.id.is_none(),
+            });
+            snapshot::kinds(std::array::from_fn(|n| {
+                change.full[n] || !change.keys[n].is_empty()
+            }))
+        }
+        Publication::Expand(_) => vec!["episode"],
     };
+    let kinds = update.as_slice();
     // Only reuse a published catalog after rechecking the profile grant,
     // service revision and stored digest under the same publication lock.
-    if let Publication::Refresh(Some(stamp), _) = mode
+    if let Publication::Refresh(Some(stamp), _, _) = mode
+        && kinds.is_empty()
         && target.catalog.as_deref() == Some(stamp)
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM unversioned_expansions WHERE playlist=$1)",
+        )
+        .bind(target.id)
+        .fetch_one(&mut *tx)
+        .await?
     {
         sqlx::query(
             "UPDATE playlists SET revision=revision+1,handle=gen_random_uuid()
@@ -781,7 +976,7 @@ pub async fn managed(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(STALE)?;
-        return Ok(());
+        return target.id.ok_or(STALE);
     }
     sqlx::query(AFFECTED).execute(&mut *tx).await?;
     let id = if let Some(id) = target.id {
@@ -795,9 +990,24 @@ pub async fn managed(
             sqlx::query("UPDATE playlists SET revision=revision+1,handle=gen_random_uuid(),enabled=$5,parts=$6 WHERE id=$1 AND owner=$2 AND connection=$3 AND revision=$4
                  AND ($7 OR (enabled=$5 AND parts=$6 AND catalog_digest=$8)) RETURNING id")
             .bind(id).bind(owner).bind(service.id).bind(target.revision).bind(enabled).bind(service.parts)
-            .bind(kinds==ALL_KINDS).bind(&target.catalog).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
-            sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=ANY($2)")
-                .bind(id).bind(kinds).persistent(false)
+            .bind(full==ALL_KINDS).bind(&target.catalog).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+            if !full.is_empty() {
+                sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=ANY($2)").bind(id).bind(&full).persistent(false).execute(&mut *tx).await?;
+            }
+            if let Some(p) = &patch {
+                let mut media = p.changes.names(0);
+                media.extend(p.changes.names(1));
+                sqlx::query(include_str!("sql/refresh-changes.sql"))
+                    .bind(owner)
+                    .bind(id)
+                    .bind(media)
+                    .bind(p.changes.names(2))
+                    .persistent(false)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            sqlx::query(include_str!("sql/expire-expansions.sql"))
+                .bind(id)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -806,17 +1016,13 @@ pub async fn managed(
         sqlx::query_scalar("INSERT INTO playlists(owner,name,connection,enabled,parts) VALUES($1,$2,$3,$4,$5) RETURNING id")
             .bind(owner).bind(&service.label).bind(service.id).bind(enabled).bind(service.parts).fetch_one(&mut *tx).await?
     };
-    publish(tx, owner, id, &target.upload, append, kinds).await?;
+    publish(tx, owner, id, &target.upload, append, kinds, patch.as_ref()).await?;
     match mode {
         Publication::Expand(reference) => {
-            // Without last_modified this series must be refreshed even if
-            // the next list of show titles is byte-for-byte identical.
-            sqlx::query("UPDATE playlists SET catalog_digest=CASE WHEN cardinality(catalog_digest)=3
-                THEN ARRAY[catalog_digest[1],catalog_digest[2],''] END WHERE id=$1 AND catalog_digest IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM playlist_shows WHERE playlist=$1 AND ref=$2 AND modified IS NOT NULL)")
+            sqlx::query("INSERT INTO unversioned_expansions SELECT playlist,ref FROM playlist_shows WHERE playlist=$1 AND ref=$2 AND modified IS NULL ON CONFLICT DO NOTHING")
                 .bind(id).bind(reference).execute(&mut *tx).await?;
         }
-        Publication::Refresh(stamp, _) => {
+        Publication::Refresh(stamp, _, _) => {
             sqlx::query("UPDATE playlists SET catalog_digest=$2 WHERE id=$1 AND catalog_digest IS DISTINCT FROM $2")
                 .bind(id).bind(stamp).execute(&mut *tx).await?;
         }
@@ -840,5 +1046,5 @@ pub async fn managed(
         .execute(&mut *tx)
         .await?;
     analyze_affected(tx).await?;
-    Ok(())
+    Ok(id)
 }

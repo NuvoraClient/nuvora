@@ -120,8 +120,16 @@ pub fn require_text(h: &HeaderMap) -> ApiResult<()> {
     }
     Ok(())
 }
+pub(crate) fn address(row: &Value) -> ApiResult<String> {
+    let url = row["url"].as_str().ok_or(INTERNAL)?;
+    Ok(match row.get("formats") {
+        Some(formats) => json!({"url":url,"formats":formats}).to_string(),
+        None => url.to_owned(),
+    })
+}
 pub struct Batch<'a> {
     service: Option<(i32, &'a str)>,
+    initial: Option<(i32, bool, i32)>,
     transaction: Option<&'a mut sqlx::PgConnection>,
     app: &'a Shared,
     h: &'a HeaderMap,
@@ -144,6 +152,7 @@ impl<'a> Batch<'a> {
             app,
             service: None,
             transaction: None,
+            initial: None,
             h,
             owner,
             upload,
@@ -212,6 +221,10 @@ impl<'a> Batch<'a> {
         batch.service = Some((id, kind));
         batch
     }
+    pub fn initial(mut self, id: i32, enabled: bool, revision: i32) -> Self {
+        self.initial = Some((id, enabled, revision));
+        self
+    }
     pub fn stage_on(mut self, conn: &'a mut sqlx::PgConnection) -> Self {
         self.transaction = Some(conn);
         self
@@ -234,12 +247,10 @@ impl<'a> Batch<'a> {
         if self.parts & bit == 0 {
             return Ok(());
         }
+        let address = address(&item)?;
         let object = item.as_object_mut().ok_or(INTERNAL)?;
         let url = object.remove("url").ok_or(INTERNAL)?;
-        let address = match object.remove("formats") {
-            Some(formats) => json!({"url":url,"formats":formats}).to_string(),
-            None => url.as_str().ok_or(INTERNAL)?.to_owned(),
-        };
+        object.remove("formats");
         let fp = if let Some((id, kind)) = self.service {
             item["contentRef"] = json!(source_key(kind, url.as_str().ok_or(INTERNAL)?, &item));
             digest(&format!("{}|{id}|{address}", self.owner))
@@ -280,7 +291,7 @@ impl<'a> Batch<'a> {
             self.indices.insert(key, self.entries.len());
             self.entries.push(item);
         }
-        if self.entries.len() == 250 {
+        if self.entries.len() == if self.initial.is_some() { 1000 } else { 250 } {
             self.flush().await?
         }
         Ok(())
@@ -289,11 +300,62 @@ impl<'a> Batch<'a> {
         if self.entries.is_empty() {
             return Ok(());
         }
-        let data = sqlx::types::Json(&self.entries);
-        if let Some(upload) = self.upload {
+        if let Some((id, enabled, revision)) = self.initial {
+            let connection = self.service.ok_or(INTERNAL)?.0;
+            let mut query = sqlx::query(include_str!("sql/initial-xtream.sql"))
+                .bind(self.owner)
+                .bind(id)
+                .bind(enabled)
+                .bind(connection)
+                .bind(revision);
+            for field in [
+                "fingerprint",
+                "address",
+                "contentRef",
+                "title",
+                "kind",
+                "group",
+                "categoryId",
+                "providerId",
+                "logo",
+                "artKey",
+                "showRef",
+                "modified",
+            ] {
+                query = query.bind(
+                    self.entries
+                        .iter()
+                        .map(|row| row[field].as_str())
+                        .collect::<Vec<_>>(),
+                );
+            }
+            query
+                .execute(self.transaction.as_deref_mut().ok_or(INTERNAL)?)
+                .await?;
+        } else if let Some(upload) = self.upload {
+            let mut fingerprints = Vec::with_capacity(self.entries.len());
+            let mut addresses = Vec::with_capacity(self.entries.len());
+            let mut buckets = Vec::with_capacity(self.entries.len());
+            for row in &mut self.entries {
+                let mut take =
+                    |field: &str| match row.as_object_mut().ok_or(INTERNAL)?.remove(field) {
+                        Some(Value::String(s)) => Ok(s),
+                        _ => Err(INTERNAL),
+                    };
+                fingerprints.push(take("fingerprint")?);
+                addresses.push(take("address")?);
+                let kind = row["kind"].as_str().ok_or(INTERNAL)?;
+                buckets.push(match row["categoryId"].as_str() {
+                    Some(code) => format!("{kind}:i:{code}"),
+                    None => format!("{kind}:n:{}", row["group"].as_str().ok_or(INTERNAL)?),
+                });
+            }
             let query = sqlx::query(include_str!("sql/stage.sql"))
                 .bind(upload)
-                .bind(data);
+                .bind(fingerprints)
+                .bind(addresses)
+                .bind(buckets)
+                .bind(&self.entries);
             if let Some(conn) = self.transaction.as_deref_mut() {
                 query.execute(conn).await?;
             } else {
@@ -307,7 +369,7 @@ impl<'a> Batch<'a> {
                .bind(self.owner).fetch_one(&mut *tx).await?;
             sqlx::query(include_str!("sql/quick.sql"))
                 .bind(self.owner)
-                .bind(data)
+                .bind(sqlx::types::Json(&self.entries))
                 .bind(quick)
                 .execute(&mut *tx)
                 .await?;

@@ -1,4 +1,5 @@
-mod snapshot;
+pub(crate) mod manifest;
+pub(crate) mod snapshot;
 use crate::{
     Shared,
     api::*,
@@ -16,6 +17,7 @@ use axum::{
     routing::post,
 };
 use futures_util::StreamExt;
+use manifest::{Changes, Manifest};
 use nuvora_providers::{feeds, transport::Provider};
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -209,12 +211,12 @@ async fn refresh(
     playlist: bool,
     guide: bool,
 ) -> ApiResult<()> {
-    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
+    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>,Option<i32>,Option<Vec<i32>>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest,p.refresh_revision,p.refresh_counts FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
         .bind(service.id).fetch_all(&app.db).await?;
     if rows.is_empty() {
         return Err(Error(409, "Assign a profile first"));
     }
-    for (owner, id, revision, catalog) in rows {
+    for (owner, id, revision, catalog, stamp, counts) in rows {
         if guide || id.is_none() {
             guides.push(owner);
         }
@@ -228,6 +230,9 @@ async fn refresh(
             .execute(&app.db)
             .await?;
         targets.push(Target {
+            counts: counts.unwrap_or_default(),
+            comparable: stamp == Some(service.revision)
+                && catalog.as_ref().is_some_and(|a| a.len() == 3),
             owner,
             id,
             revision,
@@ -240,14 +245,16 @@ async fn refresh(
     }
     let h = HeaderMap::new();
     let mut snapshot = if service.kind == "xtream" {
-        Some(snapshot::Snapshot::new(
-            app,
-            service.revision,
-            targets.iter().any(|t| t.catalog.is_some()),
-        )?)
+        Some(snapshot::Snapshot::new(app, service.revision)?)
     } else {
         None
     };
+    let mut manifests = Vec::new();
+    if snapshot.is_some() {
+        for _ in targets.iter() {
+            manifests.push(Manifest::new(app)?);
+        }
+    }
     let mut batches = targets
         .iter()
         .map(|target| {
@@ -270,9 +277,9 @@ async fn refresh(
     while let Some(row) = stream.next().await {
         let mut row = row.map_err(|err| upstream_error(service, &err, FAILED))?;
         received = true;
-        if let Some(feed) = &mut snapshot
-            && feed.record(app, &mut row).await?
-        {
+        if let Some(feed) = &mut snapshot {
+            feed.record(app, &mut row, service, targets, &mut manifests)
+                .await?;
             continue;
         }
         for batch in &mut batches {
@@ -280,32 +287,103 @@ async fn refresh(
         }
     }
     let stamp = snapshot.as_ref().map(snapshot::Snapshot::digest);
-    let changes = targets
-        .iter()
-        .map(|target| snapshot::changed(target.catalog.as_deref(), stamp.as_deref()))
-        .collect::<Vec<_>>();
-    if let Some(feed) = snapshot {
-        feed.replay(app, &mut batches, &changes).await?;
+    let xtream = stamp.as_ref().is_some_and(|s| s.len() == 3);
+    let mut changes = vec![];
+    for (index, target) in targets.iter().enumerate() {
+        let changed = snapshot::changed(target.catalog.as_deref(), stamp.as_deref());
+        changes.push(if xtream {
+            manifests[index].compare(app, target, changed).await?
+        } else {
+            Changes {
+                full: changed,
+                ..Default::default()
+            }
+        });
+    }
+    // Publication can skip the staging tables for a brand new, unambiguous
+    // feed. Assigned profiles still commit independently and recheck grants.
+    if xtream && received && targets.iter().all(|t| t.id.is_none()) && manifests[0].unique().await?
+    {
+        let feed = snapshot.as_mut().ok_or(INTERNAL)?;
+        for (index, target) in targets.iter().enumerate() {
+            let mut tx = app.db.begin().await?;
+            let (id, enabled) = playlists::initial(
+                &mut tx,
+                service,
+                target.owner,
+                stamp.as_deref().ok_or(INTERNAL)?,
+                &feed.groups,
+            )
+            .await?;
+            let mut batch = Batch::managed(
+                app,
+                &h,
+                target.owner,
+                &target.upload,
+                service.parts as u8,
+                service.id,
+                "xtream",
+            )
+            .stage_on(&mut tx)
+            .initial(id, enabled, service.revision);
+            feed.replay(
+                app,
+                std::slice::from_mut(&mut batch),
+                &changes[index..=index],
+                service,
+                std::slice::from_ref(target),
+            )
+            .await?;
+            let rows = batch.finish().await?;
+            if rows == 0 {
+                return Err(FAILED);
+            }
+            playlists::finish_initial(&mut tx, id, target.owner, rows).await?;
+            manifests[index]
+                .publish(&mut tx, id, service.revision, &changes[index])
+                .await?;
+            tx.commit().await?;
+        }
+        return Ok(());
+    }
+    if let Some(feed) = &mut snapshot {
+        feed.replay(app, &mut batches, &changes, service, targets)
+            .await?;
     }
     for (batch, changed) in batches.into_iter().zip(&changes) {
-        // A deleted section can legitimately leave an empty staged batch.
-        // A completely empty provider response must never clear the catalog.
         if batch.finish().await? == 0
-            && (!received || *changed == snapshot::ALL)
+            && (!received || changed.full == snapshot::ALL)
             && !nuvora_providers::cloud::kind(&service.kind)
         {
             return Err(Error(422, "No titles found for the selected content types"));
         }
     }
-    for (target, changed) in targets.iter().zip(changes) {
+    for (index, (target, change)) in targets.iter().zip(&changes).enumerate() {
         let mut tx = app.db.begin().await?;
-        playlists::managed(
+        let groups = snapshot.as_ref().filter(|_| xtream).map(|s| &s.groups);
+        let id = playlists::managed(
             &mut tx,
             service,
             target,
-            Publication::Refresh(stamp.as_deref(), &snapshot::kinds(changed)),
+            Publication::Refresh(stamp.as_deref(), change, groups),
         )
         .await?;
+        if xtream {
+            manifests[index]
+                .publish(&mut tx, id, service.revision, change)
+                .await?;
+        } else if target.comparable {
+            sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "UPDATE playlists SET refresh_revision=NULL,refresh_counts=NULL WHERE id=$1",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
     }
     Ok(())
@@ -389,7 +467,9 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
         [const { tokio::sync::Mutex::const_new(()) }; 128];
     let index =
         (list as usize ^ key.parse::<u64>().map_err(|_| UNAVAILABLE)? as usize) % LOCKS.len();
+    let wait = app.lookups.expansion_wait();
     let _lock = LOCKS[index].lock().await;
+    drop(wait);
     let row=crate::catalog::interactive(app,async |conn| {
         sqlx::query("SELECT p.revision AS version,c.*,(SELECT count(*)::int FROM playlist_items WHERE playlist=p.id AND series=t.series) AS cached,json_build_object('ref',t.ref,'title',t.title,'code',t.code,'category',t.category,'provider',t.provider) AS show FROM playlist_shows t JOIN playlists p ON t.playlist=p.id JOIN connections c ON c.id=p.connection JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
         WHERE p.id=$1 AND p.owner=$2 AND p.enabled AND x.enabled AND c.kind='xtream' AND c.mode<>'direct' AND t.ref=$3
@@ -417,12 +497,16 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
     let series = format!("xtream/{}/{key}", service.id);
     let bad = || Error(502, "Could not load episodes");
     let show: Value = row.try_get("show")?;
+    let provider = app.lookups.provider();
     let rows = nuvora_providers::xtream::episodes(&service.provider(), &show, &series)
         .await
         .map_err(|_| bad())?;
+    drop(provider);
     let count = rows.len();
     if count > 0 {
         let target = Target {
+            counts: vec![],
+            comparable: false,
             owner,
             id: Some(list),
             catalog: None,
@@ -443,7 +527,9 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
                 batch.push(row).await?;
             }
             batch.finish().await?;
-            playlists::managed(conn, &service, &target, Publication::Expand(&key)).await
+            playlists::managed(conn, &service, &target, Publication::Expand(&key))
+                .await
+                .map(|_| ())
         })
         .await?;
     }

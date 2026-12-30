@@ -1,0 +1,335 @@
+//! The provider does not offer a change feed. Partition fixed-width digests
+//! while parsing, then compare only the buckets whose ordered input changed.
+//! The scratch file contains only SHA-256 values, never provider data.
+use super::{
+    Target,
+    snapshot::{ALL, Sections},
+};
+use crate::{Shared, api::*, ingest};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use std::collections::{HashMap, HashSet};
+use tokio::{
+    fs::File,
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
+};
+
+type Key = [u8; 32];
+const PARTS: usize = 64;
+const SLOTS: usize = PARTS * PARTS;
+const BLOCK: usize = 32 * 1024;
+
+pub(crate) fn identity(owner: i32, connection: i32, row: &Value) -> ApiResult<Key> {
+    let input = if let Some(reference) = row["showRef"].as_str() {
+        format!("{owner}|xtream/{connection}/{reference}")
+    } else {
+        format!("{owner}|{connection}|{}", ingest::address(row)?)
+    };
+    Ok(Sha256::digest(input.as_bytes()).into())
+}
+fn slot(key: &[u8]) -> usize {
+    u16::from_be_bytes([key[0], key[1]]) as usize % SLOTS
+}
+
+#[derive(Default)]
+struct Partition {
+    buffer: Vec<u8>,
+    blocks: Vec<(u64, usize)>,
+}
+#[derive(Default)]
+struct Section {
+    parts: Vec<Partition>,
+    rows: usize,
+    oversized: bool,
+    present: Vec<bool>,
+    dirty: Vec<i16>,
+}
+pub(super) struct Manifest {
+    file: File,
+    offset: u64,
+    sections: [Section; 3],
+}
+#[derive(Default)]
+pub(crate) struct Changes {
+    pub full: Sections,
+    pub keys: [HashSet<Key>; 3],
+}
+impl Changes {
+    pub fn includes(&self, section: usize, owner: i32, id: i32, row: &Value) -> ApiResult<bool> {
+        Ok(self.full[section]
+            || (!self.keys[section].is_empty()
+                && self.keys[section].contains(&identity(owner, id, row)?)))
+    }
+    pub fn names(&self, section: usize) -> Vec<String> {
+        self.keys[section].iter().map(hex::encode).collect()
+    }
+}
+impl Manifest {
+    pub fn new(app: &Shared) -> ApiResult<Self> {
+        Ok(Self {
+            file: File::from_std(tempfile::tempfile_in(&app.home)?),
+            offset: 0,
+            sections: Default::default(),
+        })
+    }
+    pub async fn record(&mut self, section: usize, key: Key, value: &Key) -> ApiResult<()> {
+        let part = slot(&key) / PARTS;
+        let state = &mut self.sections[section];
+        state.rows += 1;
+        if state.oversized {
+            return Ok(());
+        }
+        state.parts.resize_with(PARTS, Partition::default);
+        state.present.resize(SLOTS, false);
+        state.present[slot(&key)] = true;
+        let p = &mut state.parts[part];
+        p.buffer.extend_from_slice(&key);
+        p.buffer.extend_from_slice(value);
+        if p.buffer.len() >= BLOCK {
+            // A provider may repeat the same item a million times. Keep
+            // working sets below 4 MiB per partition in that case.
+            if p.blocks.len() >= 128 {
+                state.oversized = true;
+                state.parts.clear();
+                return Ok(());
+            }
+            self.file.write_all(&p.buffer).await?;
+            p.blocks.push((self.offset, p.buffer.len()));
+            self.offset += p.buffer.len() as u64;
+            p.buffer.clear();
+        }
+        Ok(())
+    }
+    async fn buckets(&mut self, section: usize, part: usize) -> ApiResult<Vec<Vec<u8>>> {
+        let mut rows = vec![Vec::new(); PARTS];
+        let mut block = vec![0; BLOCK];
+        let mut unpack = |data: &[u8]| {
+            for entry in data.as_chunks::<64>().0 {
+                rows[slot(entry) % PARTS].extend_from_slice(entry);
+            }
+        };
+        if let Some(p) = self.sections[section].parts.get(part) {
+            for &(offset, len) in &p.blocks {
+                self.file.seek(std::io::SeekFrom::Start(offset)).await?;
+                self.file.read_exact(&mut block[..len]).await?;
+                unpack(&block[..len]);
+            }
+            unpack(&p.buffer);
+        }
+        Ok(rows)
+    }
+    // Duplicates, including alternate groups, require the normal staging
+    // rules. Detect them before entering the publication transaction.
+    pub async fn unique(&mut self) -> ApiResult<bool> {
+        for section in 0..3 {
+            if self.sections[section].oversized {
+                return Ok(false);
+            }
+            if self.sections[section].rows == 0 {
+                continue;
+            }
+            for part in 0..PARTS {
+                for bucket in self.buckets(section, part).await? {
+                    let mut seen = HashSet::new();
+                    if bucket
+                        .as_chunks::<64>()
+                        .0
+                        .iter()
+                        .any(|r| !seen.insert(&r[..32]))
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+    pub async fn compare(
+        &mut self,
+        app: &Shared,
+        target: &Target,
+        changed: Sections,
+    ) -> ApiResult<Changes> {
+        if !target.comparable {
+            return Ok(Changes {
+                full: ALL,
+                ..Default::default()
+            });
+        }
+        let id = target.id.ok_or(INTERNAL)?;
+        let mut result = Changes::default();
+        for (index, modified) in changed.into_iter().enumerate() {
+            if !modified {
+                continue;
+            }
+            let hashes = sqlx::query_as::<_, (i16, Vec<u8>)>(
+                "SELECT slot,digest FROM refresh_buckets WHERE playlist=$1 AND section=$2",
+            )
+            .bind(id)
+            .bind(index as i16)
+            .fetch_all(&app.db)
+            .await?
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+            if self.sections[index].oversized
+                || target.counts.get(index) != Some(&(hashes.len() as i32))
+            {
+                result.full[index] = true;
+                continue;
+            }
+            let keys = &mut result.keys[index];
+            for part in 0..PARTS {
+                let new = self.buckets(index, part).await?;
+                let mut dirty = vec![];
+                for (pos, data) in new.iter().enumerate() {
+                    let slot = (part * PARTS + pos) as i16;
+                    if hashes.get(&slot).map_or(!data.is_empty(), |hash| {
+                        Sha256::digest(data)[..] != hash[..]
+                    }) {
+                        dirty.push(slot);
+                    }
+                }
+                if dirty.is_empty() {
+                    continue;
+                }
+                let old=sqlx::query_as::<_,(i16,Vec<u8>)>("SELECT slot,entries FROM refresh_buckets WHERE playlist=$1 AND section=$2 AND slot=ANY($3)")
+                  .bind(id).bind(index as i16).bind(&dirty).fetch_all(&app.db).await?.into_iter().collect::<HashMap<_,_>>();
+                for &slot in &dirty {
+                    let previous = old.get(&slot).map(Vec::as_slice).unwrap_or_default();
+                    if previous.len() % 64 != 0
+                        || hashes
+                            .get(&slot)
+                            .is_some_and(|h| Sha256::digest(previous)[..] != h[..])
+                    {
+                        result.full[index] = true;
+                        break;
+                    }
+                    differences(previous, &new[slot as usize % PARTS], keys);
+                }
+                self.sections[index].dirty.extend(dirty);
+                if result.full[index] || keys.len() * 5 >= self.sections[index].rows.max(1) {
+                    keys.clear();
+                    result.full[index] = true;
+                    break;
+                }
+            }
+        }
+
+        Ok(result)
+    }
+
+    pub async fn publish(
+        &mut self,
+        db: &mut PgConnection,
+        id: i32,
+        revision: i32,
+        changes: &Changes,
+    ) -> ApiResult<()> {
+        if changes.full == [false; 3] && self.sections.iter().all(|s| s.dirty.is_empty()) {
+            return Ok(());
+        }
+        for index in 0..3 {
+            let full = changes.full[index];
+            if full {
+                sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1 AND section=$2")
+                    .bind(id)
+                    .bind(index as i16)
+                    .execute(&mut *db)
+                    .await?;
+            }
+            for part in 0..PARTS {
+                if !full
+                    && !self.sections[index]
+                        .dirty
+                        .iter()
+                        .any(|&s| s as usize / PARTS == part)
+                {
+                    continue;
+                }
+                let rows = self.buckets(index, part).await?;
+                let mut removed = vec![];
+                let mut slots = vec![];
+                let mut digests: Vec<Vec<u8>> = vec![];
+                let mut entries = vec![];
+                for (pos, data) in rows.into_iter().enumerate() {
+                    let slot = (part * PARTS + pos) as i16;
+                    if !full && !self.sections[index].dirty.contains(&slot) {
+                        continue;
+                    }
+                    if data.is_empty() {
+                        if !full {
+                            removed.push(slot);
+                        }
+                    } else {
+                        slots.push(slot);
+                        digests.push(Sha256::digest(&data).to_vec());
+                        entries.push(data);
+                    }
+                }
+                if !removed.is_empty() {
+                    sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1 AND section=$2 AND slot=ANY($3)")
+                        .bind(id).bind(index as i16).bind(removed).execute(&mut *db).await?;
+                }
+                if !slots.is_empty() {
+                    sqlx::query("INSERT INTO refresh_buckets SELECT $1,$2,x.* FROM unnest($3::smallint[],$4::bytea[],$5::bytea[]) x
+                        ON CONFLICT(playlist,section,slot) DO UPDATE SET digest=excluded.digest,entries=excluded.entries")
+                        .bind(id).bind(index as i16).bind(slots).bind(digests).bind(entries).execute(&mut *db).await?;
+                }
+            }
+        }
+        // Missing buckets must never turn removals into invisible changes.
+        let counts = self
+            .sections
+            .iter()
+            .map(|s| {
+                if s.oversized {
+                    -1
+                } else {
+                    s.present.iter().filter(|&&v| v).count() as i32
+                }
+            })
+            .collect::<Vec<_>>();
+        sqlx::query("UPDATE playlists SET refresh_revision=$2,refresh_counts=$3 WHERE id=$1 AND (refresh_revision,refresh_counts) IS DISTINCT FROM ($2,$3)")
+            .bind(id).bind(revision).bind(counts).execute(db).await?;
+        Ok(())
+    }
+}
+
+// Ordering matters within an identity (one stream can have many categories).
+// Reordering unrelated identities must not cause membership rewrites.
+fn differences(old: &[u8], new: &[u8], keys: &mut HashSet<Key>) {
+    fn grouped(input: &[u8]) -> HashMap<Key, Vec<&[u8]>> {
+        let mut map = HashMap::<Key, Vec<_>>::new();
+        for record in input.as_chunks::<64>().0 {
+            let (key, hash) = record.split_at(32);
+            map.entry(key.try_into().unwrap()).or_default().push(hash);
+        }
+        map
+    }
+    let mut previous = grouped(old);
+    for (key, hashes) in grouped(new) {
+        if previous.remove(&key).as_ref() != Some(&hashes) {
+            keys.insert(key);
+        }
+    }
+    keys.extend(previous.into_keys());
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn compare_duplicates_in_order_and_detect_deletions() {
+        let old = [[1; 32], [2; 32], [3; 32], [4; 32], [1; 32], [5; 32]].concat();
+        let new = [[3; 32], [4; 32], [1; 32], [2; 32], [1; 32], [5; 32]].concat();
+        let mut keys = HashSet::new();
+        differences(&old, &new, &mut keys);
+        assert!(keys.is_empty());
+        differences(
+            &old,
+            &[[1; 32], [5; 32], [1; 32], [2; 32], [6; 32], [7; 32]].concat(),
+            &mut keys,
+        );
+        assert_eq!(keys, HashSet::from([[1; 32], [3; 32], [6; 32]]));
+    }
+}

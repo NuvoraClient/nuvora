@@ -79,11 +79,16 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-catalog"] {
-        nuvora_database::rollback_catalog(&url).await.map_err(|_| {
-            anyhow::anyhow!("Catalog rollback failed. Check database permissions and schema 52.")
-        })?;
-        println!("Catalog indexes removed. Database schema 51 is ready for the previous server.");
+    if args == ["rollback-catalog"] || args == ["rollback-refresh"] {
+        let target = if args == ["rollback-refresh"] { 52 } else { 51 };
+        nuvora_database::rollback_catalog(&url, target)
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "Catalog rollback failed. Check database permissions and schema version."
+                )
+            })?;
+        println!("Database schema {target} is ready for the previous server.");
         return Ok(());
     }
     if !args.is_empty() {

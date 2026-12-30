@@ -127,13 +127,32 @@ pub struct Lookups {
     appends: AtomicU64,
     shared: AtomicU64,
     wait_us: AtomicU64,
+    database_us: AtomicU64,
+    provider_us: AtomicU64,
+    expansion_wait_us: AtomicU64,
     busy: AtomicU64,
     timeouts: AtomicU64,
     interrupted: AtomicU64,
 }
+pub struct Measurement<'a>(&'a AtomicU64, Instant);
+impl Drop for Measurement<'_> {
+    fn drop(&mut self) {
+        self.0
+            .fetch_add(self.1.elapsed().as_micros() as u64, Relaxed);
+    }
+}
 impl Lookups {
+    pub fn provider(&self) -> Measurement<'_> {
+        Measurement(&self.provider_us, Instant::now())
+    }
+    pub fn expansion_wait(&self) -> Measurement<'_> {
+        Measurement(&self.expansion_wait_us, Instant::now())
+    }
+
     pub fn counters(&self) -> Value {
         json!({"reads":self.reads.load(Relaxed),"appends":self.appends.load(Relaxed),"shared":self.shared.load(Relaxed),
+            "databaseMs":self.database_us.load(Relaxed)/1000,"providerMs":self.provider_us.load(Relaxed)/1000,
+            "expansionWaitMs":self.expansion_wait_us.load(Relaxed)/1000,
             "poolWaitMs":self.wait_us.load(Relaxed)/1000,"busy":self.busy.load(Relaxed),
             "timeouts":self.timeouts.load(Relaxed),"interrupted":self.interrupted.load(Relaxed)})
     }
@@ -230,6 +249,7 @@ async fn transaction<T>(
         connection,
         pending: true,
     };
+    let _elapsed = Measurement(&counters.database_us, Instant::now());
     let mut tx = read.connection.begin().await?;
     sqlx::query("SELECT set_config('statement_timeout',
         CASE WHEN current_setting('statement_timeout')::interval > interval '0 seconds' AND current_setting('statement_timeout')::interval < interval '3 seconds'
