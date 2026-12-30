@@ -445,19 +445,37 @@ async fn channels(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
-    let source = |seek| {
-        if q.playlist.is_some() {
-            crate::library::source(true, seek)
-        } else {
-            "(SELECT * FROM media WHERE $3::int IS NULL) all_media".into()
-        }
+    let all = "(SELECT * FROM media WHERE $3::int IS NULL) all_media";
+    let named;
+    let sources: &[&str] = if q.playlist.is_some() {
+        named = crate::library::playlist_search("");
+        &[&named, crate::library::QUICK_SEARCH]
+    } else {
+        &[all]
+    };
+    let edited = if q.playlist.is_some() {
+        crate::library::source(true, false)
+    } else {
+        all.into()
     };
     let filter = format!("owner=$1 AND visible AND kind='live' AND id>$7 AND {}
         AND (NOT $4::boolean OR favorite) AND ($5::text IS NULL OR category=$5)
         AND ($6::int IS NULL OR id IN (SELECT cm.media FROM channel_group_members cm JOIN channel_groups cg ON cg.id=cm.group_id WHERE cg.owner=$1 AND cg.id=$6))",crate::library::SHOWN);
+    let originals = sources
+        .iter()
+        .map(|s| {
+            format!(
+                "(SELECT id,{title} AS channel FROM {s}
+         WHERE {filter} AND lower(title) LIKE lower($2) ESCAPE '!'
+         ORDER BY id LIMIT (SELECT 51))",
+                title = crate::library::TITLE
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
     let sql = include_str!("sql/guide-channels.sql")
-        .replace("{source}", &source(true))
-        .replace("{edited}", &source(false))
+        .replace("{originals}", &originals)
+        .replace("{edited}", &edited)
         .replace("{title}", crate::library::TITLE)
         .replace("{filter}", &filter);
     results(

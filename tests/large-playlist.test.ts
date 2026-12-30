@@ -60,6 +60,11 @@ test("bulk import and restore merge pending search entries before autovacuum", a
   assert.equal(rare.items.length, 1);
   assert.equal(rare.items[0].title, "News 4999");
   assert.equal((await api(cookie, "library?q=News")).next, 50);
+  assert.equal((await api(cookie, "library?playlist=1&q=4999")).items[0].title, "News 4999");
+  assert.equal(
+    (await api(cookie, "guide/channels?playlist=1&q=4999")).items[0].channel,
+    "News 4999",
+  );
   assert.deepEqual(await db.query(pending), [{ pages: 0 }]);
 
   const password = token();
@@ -68,7 +73,54 @@ test("bulk import and restore merge pending search entries before autovacuum", a
   const { review } = await api(cookie, "backups/preview", { name, password });
   await api(cookie, "backups/restore", { name, password, review, sections, replace: true });
   assert.equal((await api(cookie, "library?q=4999")).items[0].title, "News 4999");
+  const list = (await api(cookie, "playlists"))[0].id;
+  assert.equal(
+    (await api(cookie, "library?playlist=" + list + "&q=4999")).items[0].title,
+    "News 4999",
+  );
   assert.deepEqual(await db.query(pending), [{ pages: 0 }]);
+});
+
+test("quick imports reuse global text until a named playlist needs independent titles", async (t) => {
+  const { db, api } = await rustInstallation(t);
+  const account = { username: "admin", password: token() };
+  await api("", "setup", account, 201);
+  const cookie = await api("", "login", account);
+  const source = (name: string) =>
+    `#EXTINF:-1 group-title="${name} Group",${name} Channel\nhttps://media.invalid/live/1\n`;
+  const hits = async (list: number, term: string, expected: number) => {
+    for (const route of ["library", "guide/channels"]) {
+      const result = await api(cookie, route + "?playlist=" + list + "&q=" + term);
+      assert.equal(result.items.length, expected, route + " " + term);
+    }
+  };
+  await api(cookie, "playlist", source("West"));
+  const first = (await api(cookie, "playlists"))[0];
+  assert.deepEqual(await db.query("SELECT uses_media_text FROM playlist_items"), [
+    { uses_media_text: true },
+  ]);
+  const { upload } = await api(cookie, "playlist-uploads", source("East"));
+  const second = await api(cookie, "playlists", { name: "Alternate", upload });
+  await hits(first.id, "West", 1);
+  await hits(first.id, "East", 0);
+  await hits(second.id, "East", 1);
+  await hits(second.id, "West", 0);
+  await api(
+    cookie,
+    "playlists/" + first.id,
+    { revision: first.revision, name: "Saved", enabled: true },
+    200,
+    "PUT",
+  );
+  assert.deepEqual(await db.query("SELECT media FROM playlist_items WHERE uses_media_text"), []);
+  await api(cookie, "playlist", source("South"));
+  assert.deepEqual(await db.query("SELECT count(*)::int AS files FROM media"), [{ files: 1 }]);
+  await hits(first.id, "West", 1);
+  await hits(first.id, "South", 0);
+  await hits(second.id, "East", 1);
+  const third = (await api(cookie, "playlists")).find((row: { quick: boolean }) => row.quick);
+  await hits(third.id, "South", 1);
+  await hits(third.id, "West", 0);
 });
 
 test("delegated PostgreSQL maintenance can analyze media without owning the index", async (t) => {

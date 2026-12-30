@@ -25,6 +25,8 @@ DECLARE
   suffix text := '';
   words text;
 BEGIN
+  -- Expression statistics sample all kinds, including live channels.
+  IF kind NOT IN ('vod','episode') THEN RETURN NULL; END IF;
   FOR attempt IN 1..2 LOOP
     external_id := regexp_replace(external_id, '^imdb:', '');
     IF external_id ~ '^(tt[0-9]{7,10}|tvdb:[1-9][0-9]{0,8})$'
@@ -64,14 +66,28 @@ END $$;
 CREATE INDEX catalog_matches ON playlist_items(catalog_key(title,provider,kind,season,episode),media,playlist)
   WHERE usable AND kind IN ('vod','episode');
 CREATE INDEX catalog_shows ON playlist_shows(playlist,catalog_show(title),ref);
+-- Quick imports supply the canonical title and category until the playlist
+-- becomes a regular one. Reuse the media indexes for these rows. Existing
+-- and restored memberships keep their own text without a migration rewrite.
+ALTER TABLE playlist_items ADD COLUMN uses_media_text boolean NOT NULL DEFAULT false;
+CREATE FUNCTION separate_playlist_text() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.playlist_items SET uses_media_text=false
+    WHERE playlist=NEW.id AND uses_media_text;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER separate_playlist_text AFTER UPDATE OF quick ON playlists
+  FOR EACH ROW WHEN (OLD.quick AND NOT NEW.quick) EXECUTE FUNCTION separate_playlist_text();
 CREATE INDEX playlist_text ON playlist_items USING gin(to_tsvector('simple',title || ' ' || category))
-  WHERE usable;
+  WHERE usable AND NOT uses_media_text;
 
 -- Partial indexes alone do not provide the selectivity of expressions
 -- across the whole table. Without these statistics a rare name can cost
 -- a full ordered scan, even when only one index entry matches.
 CREATE STATISTICS playlist_words ON (to_tsvector('simple',title || ' ' || category)) FROM playlist_items;
 CREATE STATISTICS playlist_keys ON (catalog_key(title,provider,kind,season,episode)) FROM playlist_items;
+CREATE STATISTICS channel_names ON (lower(title)) FROM media;
+CREATE STATISTICS playlist_channel_names ON (lower(title)) FROM playlist_items;
 
 -- Exact show lookup for track metadata, including pre-upgrade Xtream episodes.
 ALTER TABLE playlists ADD COLUMN catalog_digest text[];
@@ -177,11 +193,12 @@ BEGIN
     CREATE INDEX channel_titles ON media USING gin(lower(title) gin_trgm_ops)
       WHERE visible AND kind='live';
     CREATE INDEX playlist_channel_titles ON playlist_items USING gin(lower(title) gin_trgm_ops)
-      WHERE usable AND kind='live';
+      WHERE usable AND kind='live' AND NOT uses_media_text;
   END IF;
 EXCEPTION WHEN insufficient_privilege OR undefined_object THEN
   RAISE NOTICE 'Channel title indexing unavailable';
 END $channels$;
 
+ANALYZE media;
 ANALYZE playlist_items;
 ANALYZE playlist_shows;

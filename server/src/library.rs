@@ -384,6 +384,12 @@ pub(super) fn source(scoped: bool, seek: bool) -> String {
         FROM active_items i JOIN playlists p ON p.id=i.playlist
         {join} WHERE p.enabled AND p.owner=$1 AND p.id=$3) scoped")
 }
+// Limit each source before merging. A union inside the FROM clause can
+// sort every matching channel before serving the first page.
+pub(super) const QUICK_SEARCH: &str = include_str!("sql/quick-search.sql");
+pub(super) fn playlist_search(candidates: &str) -> String {
+    include_str!("sql/playlist-search.sql").replace("{candidates}", candidates)
+}
 async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     let guide = w.start.is_some();
     let limit = if guide { 12 } else { 50 };
@@ -424,13 +430,15 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         param!(id);
     }
     let mut filter = format!("owner=$1 AND visible AND {SHOWN}");
+    let mut kind = String::new();
     match f.kind.as_deref() {
         Some("favorites") => filter.push_str(" AND favorite"),
         Some("continue") => filter.push_str(" AND seconds>0"),
         Some("liveHistory") => filter.push_str(" AND kind='live' AND live_watched IS NOT NULL"),
-        Some(k) => filter.push_str(&format!(" AND kind=${}", param!(k))),
+        Some(k) => kind = format!(" AND kind=${}", param!(k)),
         None => (),
     }
+    filter.push_str(&kind);
     if let Some(id) = w.media {
         filter.push_str(&format!(" AND id=${}", param!(id)))
     }
@@ -484,14 +492,26 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     let sql = if let Some(q) = &query {
         // Search the supplying table directly. Mixing playlist and media
         // columns in one OR makes PostgreSQL visit every membership. The
-        // second branch handles edited live names, including original names
+        // last branch handles edited live names, including original names
         // which have already matched, without returning a channel twice.
         let term = format!("plainto_tsquery('simple',${})", param!(q));
         let original = format!("to_tsvector('simple',title || ' ' || category) @@ {term}");
-        let mut branches = vec![format!(
-            "{} AND {original}",
-            select(&source(f.playlist.is_some(), true))
-        )];
+        let mut branches = if f.playlist.is_some() {
+            // Plan the membership search before joining playback details.
+            // Otherwise the cost of testing visibility can favor a parallel
+            // walk through every title for even a single rare match.
+            let candidates = if order == "id" {
+                format!("AND media>$2{kind} AND {original} ORDER BY media OFFSET 0")
+            } else {
+                format!("AND {original}")
+            };
+            vec![
+                select(&playlist_search(&candidates)),
+                format!("{} AND {original}", select(QUICK_SEARCH)),
+            ]
+        } else {
+            vec![format!("{} AND {original}", select("media"))]
+        };
         if !matches!(f.kind.as_deref(), Some("vod" | "episode" | "radio")) {
             branches.push(format!("{} AND kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
                 AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term} AND NOT ({original})",
