@@ -18,11 +18,16 @@ use tokio::{
 type Key = [u8; 32];
 const PARTS: usize = 64;
 const SLOTS: usize = PARTS * PARTS;
-const BLOCK: usize = 32 * 1024;
+// The frame number is local to a single encrypted download. Persist only
+// the original 64-byte identity and metadata pairs.
+const BLOCK: usize = 68 * 512;
 
 pub(crate) fn identity(owner: i32, connection: i32, row: &Value) -> ApiResult<Key> {
     let input = if let Some(reference) = row["showRef"].as_str() {
         format!("{owner}|xtream/{connection}/{reference}")
+    } else if row.get("formats").is_none() {
+        let url = row["url"].as_str().ok_or(INTERNAL)?;
+        format!("{owner}|{connection}|{url}")
     } else {
         format!("{owner}|{connection}|{}", ingest::address(row)?)
     };
@@ -54,6 +59,11 @@ pub(super) struct Manifest {
 pub(crate) struct Changes {
     pub full: Sections,
     pub keys: [HashSet<Key>; 3],
+    pub mixed: bool,
+    pub frames: HashSet<u32>,
+    pub added: u64,
+    pub modified: u64,
+    pub removed: u64,
 }
 impl Changes {
     pub fn includes(&self, section: usize, owner: i32, id: i32, row: &Value) -> ApiResult<bool> {
@@ -66,6 +76,14 @@ impl Changes {
     }
 }
 impl Manifest {
+    pub fn total(&self, sections: Sections) -> usize {
+        self.sections
+            .iter()
+            .zip(sections)
+            .filter(|(_, enabled)| *enabled)
+            .map(|(s, _)| s.rows)
+            .sum()
+    }
     pub fn new(app: &Shared) -> ApiResult<Self> {
         Ok(Self {
             file: File::from_std(tempfile::tempfile_in(&app.home)?),
@@ -73,23 +91,32 @@ impl Manifest {
             sections: Default::default(),
         })
     }
-    pub async fn record(&mut self, section: usize, key: Key, value: &Key) -> ApiResult<()> {
+    pub async fn record(
+        &mut self,
+        section: usize,
+        key: Key,
+        value: &Key,
+        frame: u32,
+    ) -> ApiResult<()> {
         let part = slot(&key) / PARTS;
         let state = &mut self.sections[section];
         state.rows += 1;
         if state.oversized {
             return Ok(());
         }
-        state.parts.resize_with(PARTS, Partition::default);
-        state.present.resize(SLOTS, false);
+        if state.parts.is_empty() {
+            state.parts.resize_with(PARTS, Partition::default);
+            state.present.resize(SLOTS, false);
+        }
         state.present[slot(&key)] = true;
         let p = &mut state.parts[part];
         p.buffer.extend_from_slice(&key);
         p.buffer.extend_from_slice(value);
+        p.buffer.extend_from_slice(&frame.to_be_bytes());
         if p.buffer.len() >= BLOCK {
             // A provider may repeat the same item a million times. Keep
             // working sets below 4 MiB per partition in that case.
-            if p.blocks.len() >= 128 {
+            if p.blocks.len() >= 119 {
                 state.oversized = true;
                 state.parts.clear();
                 return Ok(());
@@ -101,12 +128,21 @@ impl Manifest {
         }
         Ok(())
     }
-    async fn buckets(&mut self, section: usize, part: usize) -> ApiResult<Vec<Vec<u8>>> {
+    async fn buckets(
+        &mut self,
+        section: usize,
+        part: usize,
+        mut frames: Option<&mut [Vec<u32>]>,
+    ) -> ApiResult<Vec<Vec<u8>>> {
         let mut rows = vec![Vec::new(); PARTS];
         let mut block = vec![0; BLOCK];
         let mut unpack = |data: &[u8]| {
-            for entry in data.as_chunks::<64>().0 {
-                rows[slot(entry) % PARTS].extend_from_slice(entry);
+            for entry in data.as_chunks::<68>().0 {
+                let pos = slot(entry) % PARTS;
+                rows[pos].extend_from_slice(&entry[..64]);
+                if let Some(f) = frames.as_deref_mut() {
+                    f[pos].push(u32::from_be_bytes(entry[64..].try_into().unwrap()));
+                }
             }
         };
         if let Some(p) = self.sections[section].parts.get(part) {
@@ -130,7 +166,7 @@ impl Manifest {
                 continue;
             }
             for part in 0..PARTS {
-                for bucket in self.buckets(section, part).await? {
+                for bucket in self.buckets(section, part, None).await? {
                     let mut seen = HashSet::new();
                     if bucket
                         .as_chunks::<64>()
@@ -151,7 +187,11 @@ impl Manifest {
         target: &Target,
         changed: Sections,
     ) -> ApiResult<Changes> {
+        use std::sync::atomic::Ordering::Relaxed;
         if !target.comparable {
+            if target.id.is_some() {
+                app.imports.missing.fetch_add(1, Relaxed);
+            }
             return Ok(Changes {
                 full: ALL,
                 ..Default::default()
@@ -175,12 +215,21 @@ impl Manifest {
             if self.sections[index].oversized
                 || target.counts.get(index) != Some(&(hashes.len() as i32))
             {
+                if self.sections[index].oversized {
+                    app.imports.skew.fetch_add(1, Relaxed);
+                } else {
+                    app.imports.missing.fetch_add(1, Relaxed);
+                }
                 result.full[index] = true;
                 continue;
             }
             let keys = &mut result.keys[index];
+            let mut added = 0;
+            let mut modified = 0;
+            let mut removed = 0;
             for part in 0..PARTS {
-                let new = self.buckets(index, part).await?;
+                let mut frames = vec![Vec::new(); PARTS];
+                let new = self.buckets(index, part, Some(&mut frames)).await?;
                 let mut dirty = vec![];
                 for (pos, data) in new.iter().enumerate() {
                     let slot = (part * PARTS + pos) as i16;
@@ -205,17 +254,36 @@ impl Manifest {
                         result.full[index] = true;
                         break;
                     }
-                    differences(previous, &new[slot as usize % PARTS], keys);
+                    let position = slot as usize % PARTS;
+                    let current = &new[position];
+                    let (a, m, r) = differences(previous, current, keys);
+                    added += a;
+                    modified += m;
+                    removed += r;
+                    for (pair, frame) in current.as_chunks::<64>().0.iter().zip(&frames[position]) {
+                        if keys.contains(&pair[..32]) {
+                            result.frames.insert(*frame);
+                        }
+                    }
                 }
                 self.sections[index].dirty.extend(dirty);
                 if result.full[index] || keys.len() * 5 >= self.sections[index].rows.max(1) {
+                    if result.full[index] {
+                        app.imports.missing.fetch_add(1, Relaxed);
+                    } else {
+                        app.imports.churn.fetch_add(1, Relaxed);
+                    }
                     keys.clear();
                     result.full[index] = true;
                     break;
                 }
             }
+            if !result.full[index] {
+                result.added += added;
+                result.modified += modified;
+                result.removed += removed;
+            }
         }
-
         Ok(result)
     }
 
@@ -238,6 +306,9 @@ impl Manifest {
                     .execute(&mut *db)
                     .await?;
             }
+            if self.sections[index].parts.is_empty() {
+                continue;
+            }
             for part in 0..PARTS {
                 if !full
                     && !self.sections[index]
@@ -247,7 +318,7 @@ impl Manifest {
                 {
                     continue;
                 }
-                let rows = self.buckets(index, part).await?;
+                let rows = self.buckets(index, part, None).await?;
                 let mut removed = vec![];
                 let mut slots = vec![];
                 let mut digests: Vec<Vec<u8>> = vec![];
@@ -298,7 +369,7 @@ impl Manifest {
 
 // Ordering matters within an identity (one stream can have many categories).
 // Reordering unrelated identities must not cause membership rewrites.
-fn differences(old: &[u8], new: &[u8], keys: &mut HashSet<Key>) {
+fn differences(old: &[u8], new: &[u8], keys: &mut HashSet<Key>) -> (u64, u64, u64) {
     fn grouped(input: &[u8]) -> HashMap<Key, Vec<&[u8]>> {
         let mut map = HashMap::<Key, Vec<_>>::new();
         for record in input.as_chunks::<64>().0 {
@@ -308,12 +379,19 @@ fn differences(old: &[u8], new: &[u8], keys: &mut HashSet<Key>) {
         map
     }
     let mut previous = grouped(old);
+    let mut added = 0;
+    let mut modified = 0;
     for (key, hashes) in grouped(new) {
-        if previous.remove(&key).as_ref() != Some(&hashes) {
-            keys.insert(key);
+        match previous.remove(&key) {
+            Some(old) if old == hashes => continue,
+            Some(_) => modified += 1,
+            None => added += 1,
         }
+        keys.insert(key);
     }
+    let removed = previous.len() as u64;
     keys.extend(previous.into_keys());
+    (added, modified, removed)
 }
 #[cfg(test)]
 mod tests {

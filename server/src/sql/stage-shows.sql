@@ -3,7 +3,7 @@ CREATE TEMP TABLE incoming_shows ON COMMIT DROP AS
     metadata->>'title' AS title,
     coalesce('i:'||(metadata->>'categoryId'),'n:'||(metadata->>'group')) AS code,
     metadata->>'group' AS category,metadata->>'logo' AS poster,metadata->>'providerId' AS provider,
-    metadata->>'artKey' AS art_key,metadata->>'modified' AS modified,c.revision AS source_revision,
+    metadata->>'artKey' AS art_key,metadata->>'modified' AS modified,coalesce(c.catalog_revision,c.revision) AS source_revision,
     CASE WHEN c.kind='xtream' THEN
       encode(sha256(convert_to(p.owner || '|xtream/' || p.connection || '/' || (metadata->>'showRef'), 'UTF8')),'hex')
     END AS series

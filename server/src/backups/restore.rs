@@ -377,7 +377,9 @@ impl Library<'_> {
             // Do not skip those rows when the next provider feed is identical.
             if !self.replace {
                 let ids = self.maps.lists.values().copied().collect::<Vec<_>>();
-                sqlx::query("UPDATE playlists SET catalog_digest=NULL,refresh_revision=NULL,refresh_counts=NULL WHERE owner=$1 AND id=ANY($2) AND connection IS NOT NULL")
+                sqlx::query("UPDATE playlists SET catalog_digest=NULL,refresh_revision=NULL,refresh_counts=NULL,feed_validator=NULL,canonical_search=false WHERE owner=$1 AND id=ANY($2)")
+                    .bind(self.owner).bind(&ids).execute(&mut *db).await?;
+                sqlx::query("UPDATE playlist_items i SET uses_media_text=false FROM playlists p WHERE p.owner=$1 AND p.id=ANY($2) AND p.id=i.playlist AND NOT p.quick AND i.uses_media_text")
                     .bind(self.owner).bind(&ids).execute(&mut *db).await?;
                 sqlx::query("DELETE FROM refresh_buckets b USING playlists p WHERE p.owner=$1 AND p.id=ANY($2) AND b.playlist=p.id")
                     .bind(self.owner).bind(&ids).execute(&mut *db).await?;

@@ -235,6 +235,7 @@ async fn transaction<T>(
     let acquired = tokio::time::timeout(Duration::from_secs(2), app.db.acquire()).await;
     let elapsed = start.elapsed();
     diagnostics::pool_wait(elapsed);
+    app.imports.feedback(elapsed);
     let counters = &app.lookups;
     counters
         .wait_us

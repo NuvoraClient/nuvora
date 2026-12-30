@@ -1,4 +1,4 @@
-//! Compare each ordered Xtream section with each profile's last successful
+//! Compare each ordered catalog section with each profile's last successful
 //! publication. Buffer bounded encrypted frames so even the first import
 //! completes provider I/O before opening a publication transaction.
 use super::manifest::{Changes, Manifest, identity};
@@ -10,7 +10,7 @@ pub(crate) type Groups = HashMap<(String, String), i64>;
 use sha2::{Digest, Sha256};
 use tokio::{
     fs::File,
-    io::{AsyncBufReadExt, AsyncSeekExt, AsyncWriteExt, BufReader},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
 };
 
 // The live stream contains both TV and radio. A legacy M3U fallback can
@@ -46,14 +46,22 @@ pub(super) struct Snapshot {
     section: usize,
     legacy: bool,
     file: File,
-    data: String,
-    frames: Vec<usize>,
+    data: Vec<u8>,
+    prior_group: Option<(String, String, i64)>,
+    frames: Vec<(usize, u64, usize)>,
+    offset: u64,
+    pub mixed: bool,
+    pub received: usize,
 }
 
 impl Snapshot {
-    pub(super) fn new(app: &Shared, revision: i32) -> ApiResult<Self> {
+    pub(super) fn new(app: &Shared, revision: i32, mixed: bool) -> ApiResult<Self> {
         let mut hash = Sha256::new();
-        hash.update(b"xtream-sections-v1");
+        if mixed {
+            hash.update(b"managed-library-v1");
+        } else {
+            hash.update(b"xtream-sections-v1");
+        }
         hash.update(revision.to_be_bytes());
         let file = File::from_std(tempfile::tempfile_in(&app.home)?);
         Ok(Self {
@@ -62,8 +70,12 @@ impl Snapshot {
             section: 0,
             legacy: false,
             file,
-            data: String::new(),
+            data: Vec::with_capacity(544 * 1024),
+            prior_group: None,
             frames: Vec::new(),
+            offset: 0,
+            mixed,
+            received: 0,
         })
     }
 
@@ -75,11 +87,16 @@ impl Snapshot {
         targets: &[Target],
         manifests: &mut [Manifest],
     ) -> ApiResult<()> {
+        self.received += 1;
+        if row["showRef"].is_string() && self.mixed {
+            self.legacy = true;
+        }
         let tag = row.as_object_mut().ok_or(INTERNAL)?.remove("xtreamSection");
         let section = match tag.as_ref().and_then(Value::as_str) {
             Some("live") => 0,
             Some("vod") => 1,
             Some("series") => 2,
+            None if self.mixed => 0,
             None => {
                 self.legacy = true;
                 0
@@ -90,27 +107,42 @@ impl Snapshot {
             self.flush(app).await?;
             self.section = section;
         }
-        let line = row.to_string();
+        let start = self.data.len();
+        serde_json::to_writer(&mut self.data, &row).map_err(|_| INTERNAL)?;
+        let line = &self.data[start..];
+        let frame = u32::try_from(self.frames.len()).map_err(|_| INTERNAL)?;
         if !self.legacy {
-            let hash = Sha256::digest(line.as_bytes()).into();
+            let hash = Sha256::digest(line).into();
             for (target, manifest) in targets.iter().zip(manifests) {
                 manifest
-                    .record(section, identity(target.owner, service.id, row)?, &hash)
+                    .record(
+                        section,
+                        identity(target.owner, service.id, row)?,
+                        &hash,
+                        frame,
+                    )
                     .await?;
             }
             let kind = row["kind"].as_str().ok_or(INTERNAL)?;
             let group = row["group"].as_str().ok_or(INTERNAL)?;
-            let position = row["groupOrder"].as_i64().ok_or(INTERNAL)?;
-            self.groups
-                .entry((kind.into(), group.into()))
-                .and_modify(|n| *n = (*n).min(position))
-                .or_insert(position);
+            let position = row["groupOrder"]
+                .as_i64()
+                .unwrap_or(10001 + self.received as i64);
+            if self
+                .prior_group
+                .as_ref()
+                .is_none_or(|(k, g, pos)| k != kind || g != group || position < *pos)
+            {
+                self.groups
+                    .entry((kind.into(), group.into()))
+                    .and_modify(|n| *n = (*n).min(position))
+                    .or_insert(position);
+                self.prior_group = Some((kind.into(), group.into(), position));
+            }
         }
-        self.hashes[section].update(line.as_bytes());
+        self.hashes[section].update(line);
         self.hashes[section].update(b"\n");
-
-        self.data.push_str(&line);
-        self.data.push('\n');
+        self.data.push(b'\n');
         if self.data.len() >= 512 * 1024 {
             self.flush(app).await?;
         }
@@ -120,11 +152,14 @@ impl Snapshot {
     async fn flush(&mut self, app: &Shared) -> ApiResult<()> {
         if !self.data.is_empty() {
             let file = &mut self.file;
-            let frame = app.vault.seal(&self.data)?;
+            let frame = app
+                .vault
+                .seal(std::str::from_utf8(&self.data).map_err(|_| INTERNAL)?)?;
             file.write_all(frame.as_bytes()).await?;
             file.write_all(b"\n").await?;
             self.data.clear();
-            self.frames.push(self.section);
+            self.frames.push((self.section, self.offset, frame.len()));
+            self.offset += frame.len() as u64 + 1;
         }
         Ok(())
     }
@@ -141,9 +176,9 @@ impl Snapshot {
         &mut self,
         app: &Shared,
         batches: &mut [Batch<'_>],
-        changes: &[Changes],
+        changes: &[&Changes],
         service: &Service,
-        targets: &[Target],
+        targets: &[&Target],
     ) -> ApiResult<()> {
         if changes
             .iter()
@@ -153,19 +188,31 @@ impl Snapshot {
         }
         self.flush(app).await?;
         let file = &mut self.file;
-        file.rewind().await?;
-        let mut lines = BufReader::new(file).lines();
-        for &section in &self.frames {
-            let frame = lines.next_line().await?.ok_or(INTERNAL)?;
+        let mut cursor = None;
+        for (index, &(section, offset, size)) in self.frames.iter().enumerate() {
             if !changes
                 .iter()
-                .any(|s| s.full[section] || !s.keys[section].is_empty())
+                .any(|s| s.full[section] || s.frames.contains(&(index as u32)))
             {
                 continue;
             }
+            if cursor != Some(offset) {
+                file.seek(std::io::SeekFrom::Start(offset)).await?;
+            }
+            let mut frame = vec![0; size + 1];
+            file.read_exact(&mut frame).await?;
+            cursor = Some(offset + size as u64 + 1);
+            frame.pop();
+            let frame = String::from_utf8(frame).map_err(|_| INTERNAL)?;
             let plain = app.vault.open(&frame)?;
             for line in plain.lines() {
                 let row: Value = serde_json::from_str(line).map_err(|_| INTERNAL)?;
+                if let [batch] = batches
+                    && changes[0].full[section]
+                {
+                    batch.push(row).await?;
+                    continue;
+                }
                 for ((batch, changed), target) in batches.iter_mut().zip(changes).zip(targets) {
                     if changed.includes(section, target.owner, service.id, &row)? {
                         batch.push(row.clone()).await?;

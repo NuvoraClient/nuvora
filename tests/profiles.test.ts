@@ -264,7 +264,25 @@ test("profiles separate authentication, shared libraries, permissions and admini
       let seriesAvailable = true;
       let exports = 0;
       const leases: string[] = [];
+      let etag = "one";
+      const conditional: string[] = [];
+      let feedRows = Array.from({ length: 20 }, (_, i) => i);
+      let interrupted = false;
       const server = createServer((req, res) => {
+        if (req.url?.startsWith("/conditional")) {
+          const prior = req.headers["if-none-match"] ?? "";
+          conditional.push(prior);
+          const tag = JSON.stringify(etag);
+          res.setHeader("etag", tag);
+          if (prior === tag) return res.writeHead(304).end();
+          const rows = feedRows
+            .map(
+              (n) =>
+                `#EXTINF:60 group-title="Films",Film ${n} (2025)\nhttps://movie.invalid/movie/${n}.mp4\n`,
+            )
+            .join("");
+          return res.end(rows + (interrupted ? "#EXTINF:60,Truncated\n" : ""));
+        }
         if (portalFixture(req, res, true)) return;
         if (req.url === "/Sessions/Playing/Progress" && req.method === "POST") {
           reports++;
@@ -1420,6 +1438,59 @@ test("profiles separate authentication, shared libraries, permissions and admini
           assert.equal(selected[0]?.category, "Movies");
           assert.equal(selected.filter((x) => x.usable).length, 1);
           await call(admin, path + "?revision=1", undefined, 200, "DELETE");
+        },
+      );
+      await t.test(
+        "conditional managed playlists preserve edits, validate grants and reject partial replacements",
+        async () => {
+          const input = { label: "Conditional", kind: "m3u", lan: true, profiles: [id], parts: 2 };
+          const endpoint = { url: root + "/conditional" };
+          const connection = await call(admin, "admin/connections", { ...input, endpoint });
+          const path = "admin/connections/" + connection.id;
+          const refresh = (status = 200) => call(admin, path + "/refresh", {}, status);
+          const rows = () =>
+            db.query<{ title: string; media: number; version: string }>(
+              "SELECT i.title,i.media,i.xmin::text AS version FROM playlist_items i JOIN playlists p ON p.id=i.playlist WHERE p.connection=$1 AND p.owner=$2 ORDER BY media",
+              [connection.id, id],
+            );
+          await refresh();
+          const original = await rows();
+          assert.equal(original.length, 20);
+          const [list] = await db.query<{ id: number }>(
+            "SELECT id FROM playlists WHERE connection=$1",
+            [connection.id],
+          );
+          assert.ok(list);
+          assert.equal(
+            (await call(alice.cookie, "library?q=Film&playlist=" + list.id)).items.length,
+            20,
+          );
+          await call(admin, path, { ...input, label: "Renamed", revision: 1 }, 200, "PUT");
+          await refresh();
+          assert.deepEqual(conditional, ["", '"one"']);
+          assert.deepEqual(await rows(), original);
+          etag = "two";
+          feedRows = [40, ...feedRows.slice(1)];
+          interrupted = true;
+          await refresh(502);
+          assert.deepEqual(await rows(), original);
+          interrupted = false;
+          await refresh();
+          const changed = await rows();
+          assert.deepEqual(changed.slice(0, -1), original.slice(1));
+          assert.equal(changed.at(-1)?.title, "Film 40 (2025)");
+          assert.equal(conditional.at(-1), '"one"');
+          await call(
+            admin,
+            path,
+            { ...input, revision: 2, endpoint: { url: root + "/conditional-new" } },
+            200,
+            "PUT",
+          );
+          await refresh();
+          assert.equal(conditional.at(-1), "");
+          assert.equal((await rows()).length, 20);
+          await call(admin, path + "?revision=3", undefined, 200, "DELETE");
         },
       );
       await t.test("a failed guide keeps the published playlist and its refresh time", async () => {

@@ -11,10 +11,10 @@ WITH incoming AS MATERIALIZED (
   SELECT $3,media,'episode',coalesce('i:'||(data->>'categoryId'),'n:'||(data->>'group')),data->>'group'
   FROM incoming ON CONFLICT DO NOTHING RETURNING media
 ), inserted AS (
-  INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,art_key)
+  INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,art_key,uses_media_text)
   SELECT DISTINCT ON (media) $3::int,media,data->>'title','episode',data->>'group',data->>'providerId',
     (data->>'duration')::int,data->>'logo',(data->>'archiveDays')::int,data->>'archiveZone',data->>'series',(data->>'season')::int,
-    (data->>'episode')::int,(data->>'connections')::int,data->>'artKey'
+    (data->>'episode')::int,(data->>'connections')::int,data->>'artKey',(SELECT canonical_search FROM playlists WHERE id=$3)
   FROM incoming ORDER BY media,seq DESC ON CONFLICT DO NOTHING RETURNING media
 )
 INSERT /* playlist.append */ INTO affected

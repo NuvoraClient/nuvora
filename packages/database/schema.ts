@@ -402,4 +402,5 @@ export const postgresMigrations = [
   ...migrations,
   readFileSync(new URL("./migrations/052.sql", import.meta.url), "utf8"),
   readFileSync(new URL("./migrations/053.sql", import.meta.url), "utf8"),
+  readFileSync(new URL("./migrations/054.sql", import.meta.url), "utf8"),
 ];

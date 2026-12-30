@@ -7,8 +7,8 @@ WITH incoming AS (
   FROM playlist_stage s JOIN media m ON m.owner=$1 AND m.fingerprint=s.fingerprint
   WHERE s.upload=$2 AND NOT (s.metadata ? 'showRef') ORDER BY m.id,s.seq DESC
 )
-INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,art_key)
-SELECT $3::int,n.* FROM incoming n LEFT JOIN playlist_items i ON i.playlist=$3 AND i.media=n.media
+INSERT INTO playlist_items(playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,art_key,uses_media_text)
+SELECT $3::int,n.*,(SELECT canonical_search FROM playlists WHERE id=$3) FROM incoming n LEFT JOIN playlist_items i ON i.playlist=$3 AND i.media=n.media
 WHERE i.media IS NULL OR
     (i.title,i.kind,i.category,i.provider,i.duration,i.archive_days,i.archive_zone,i.series,i.season,i.episode,i.connections,i.art_key,i.logo IS NULL)
     IS DISTINCT FROM

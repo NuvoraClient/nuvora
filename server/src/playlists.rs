@@ -3,6 +3,7 @@ use crate::{
     api::*,
     auth::scoped,
     devices::display_name,
+    imports::timer,
     ingest::{BULK_ROWS, lock, owner},
     library::pattern,
     managed::{
@@ -437,6 +438,7 @@ async fn create(State(app): State<Shared>, h: HeaderMap, Body(input): Body<Creat
         return Err(INVALID);
     }
     let owner = owner(&app, &h).await?;
+    let _bulk = app.imports.bulk().await;
     let mut tx = app.db.begin().await?;
     lock(&mut tx, owner, &h).await?;
     sqlx::query(AFFECTED).execute(&mut *tx).await?;
@@ -445,8 +447,11 @@ async fn create(State(app): State<Shared>, h: HeaderMap, Body(input): Body<Creat
         .bind(input.name)
         .fetch_one(&mut *tx)
         .await?;
-    replace(&mut tx, owner, id, &input.upload, input.parts, false).await?;
-    finish(tx, id, true, false).await
+    {
+        let _write = timer(&app.imports.publish);
+        replace(&mut tx, owner, id, &input.upload, input.parts, false).await?;
+    }
+    finish(&app, tx, id, true, false).await
 }
 async fn replace(
     conn: &mut PgConnection,
@@ -473,6 +478,39 @@ async fn replace(
             .execute(&mut *conn)
             .await?;
     }
+    let digest=sqlx::query_scalar::<_,Option<String>>("SELECT upload_digest FROM playlist_uploads WHERE token=$1 AND owner=$2 AND expires>now() FOR UPDATE")
+        .bind(upload).bind(owner).fetch_optional(&mut *conn).await?.ok_or(Error(409,"Choose the playlist again"))?;
+    if !append
+        && let Some(hash) = &digest
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT catalog_digest IS NOT DISTINCT FROM ARRAY[$2::text] FROM playlists WHERE id=$1",
+        )
+        .bind(id)
+        .bind(hash)
+        .fetch_one(&mut *conn)
+        .await?
+    {
+        sqlx::query("DELETE FROM playlist_uploads WHERE token=$1")
+            .bind(upload)
+            .execute(conn)
+            .await?;
+        return Ok(());
+    }
+    if !append {
+        sqlx::query("INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1")
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    sqlx::query("UPDATE playlists SET catalog_digest=$2 WHERE id=$1")
+        .bind(id)
+        .bind(if append {
+            None
+        } else {
+            digest.map(|d| vec![d])
+        })
+        .execute(&mut *conn)
+        .await?;
     publish(conn, owner, id, upload, append, ALL_KINDS, None).await
 }
 async fn editing(
@@ -517,7 +555,20 @@ async fn update(
         Edit::Rename { revision, .. } | Edit::Replace { revision, .. } => *revision,
     };
     let append = matches!(&edit, Edit::Replace { append: true, .. });
-    let mut tx = editing(&app, &h, owner, id, rev, append).await?;
+    let _bulk = if matches!(edit, Edit::Replace { append: false, .. }) {
+        Some(app.imports.bulk().await)
+    } else {
+        None
+    };
+    let mut tx = editing(
+        &app,
+        &h,
+        owner,
+        id,
+        rev,
+        matches!(edit, Edit::Replace { .. }),
+    )
+    .await?;
     let upload = matches!(&edit, Edit::Replace { .. });
     match edit {
         Edit::Rename { name, enabled, .. } => {
@@ -536,10 +587,11 @@ async fn update(
             if !append {
                 sqlx::query("UPDATE playlists SET revision=revision+1,quick=false,handle=gen_random_uuid() WHERE id=$1").bind(id).execute(&mut *tx).await?;
             }
+            let _write = timer(&app.imports.publish);
             replace(&mut tx, owner, id, &upload, parts, append).await?;
         }
     }
-    finish(tx, id, upload, append).await
+    finish(&app, tx, id, upload, append).await
 }
 async fn remove(
     State(app): State<Shared>,
@@ -553,7 +605,7 @@ async fn remove(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    finish(tx, id, false, false).await
+    finish(&app, tx, id, false, false).await
 }
 async fn analyze_affected(db: &mut PgConnection) -> ApiResult<()> {
     if sqlx::query("SELECT 1 FROM affected LIMIT 1 OFFSET $1")
@@ -569,11 +621,13 @@ async fn analyze_affected(db: &mut PgConnection) -> ApiResult<()> {
     Ok(())
 }
 async fn finish(
+    app: &Shared,
     mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
     id: i32,
     upload: bool,
     append: bool,
 ) -> ApiResult {
+    let write = upload.then(|| timer(&app.imports.publish));
     if append {
         sqlx::query(include_str!("sql/append-reconcile.sql"))
             .execute(&mut *tx)
@@ -581,7 +635,9 @@ async fn finish(
     } else {
         reconcile(&mut tx).await?;
     }
+    drop(write);
     if upload {
+        let _maintenance = timer(&app.imports.maintenance);
         analyze_affected(&mut tx).await?;
     }
     let result = sqlx::query_scalar::<_, Value>(
@@ -591,6 +647,7 @@ async fn finish(
     .fetch_optional(&mut *tx)
     .await?
     .unwrap_or_else(|| json!({}));
+    let _commit = upload.then(|| timer(&app.imports.commit));
     tx.commit().await?;
     Ok(Json(result).into_response())
 }
@@ -857,6 +914,7 @@ async fn group_order(
 }
 
 pub struct Target {
+    pub validator: Option<String>,
     pub comparable: bool,
     pub counts: Vec<i32>,
     pub owner: i32,
@@ -891,7 +949,7 @@ pub async fn initial(
     groups: &Groups,
 ) -> ApiResult<(i32, bool)> {
     let enabled = assignment(tx, service, owner).await?;
-    let id=sqlx::query_scalar("INSERT INTO playlists(owner,name,connection,enabled,parts,catalog_digest) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
+    let id=sqlx::query_scalar("INSERT INTO playlists(owner,name,connection,enabled,parts,catalog_digest,canonical_search) VALUES($1,$2,$3,$4,$5,$6,true) RETURNING id")
         .bind(owner).bind(&service.label).bind(service.id).bind(enabled).bind(service.parts).bind(stamp).fetch_one(&mut *tx).await?;
     refresh_groups(tx, id, groups, ALL_KINDS).await?;
     Ok((id, enabled))
@@ -943,7 +1001,7 @@ pub async fn managed(
                 fresh: target.id.is_none(),
             });
             snapshot::kinds(std::array::from_fn(|n| {
-                change.full[n] || !change.keys[n].is_empty()
+                change.mixed || change.full[n] || !change.keys[n].is_empty()
             }))
         }
         Publication::Expand(_) => vec!["episode"],

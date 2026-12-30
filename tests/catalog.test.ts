@@ -239,6 +239,30 @@ test("restricted schema upgrades backfill counts and searchable identities witho
       series: 64,
       optional: null,
     });
+    const keys = async () =>
+      (
+        await db.query(
+          `SELECT title,provider,catalog_key(title,provider,'vod',null,null) AS key
+      FROM unnest($1::text[]) title CROSS JOIN unnest(ARRAY['','tmdb:123']) provider ORDER BY title,provider`,
+          [
+            [
+              "It (2017)",
+              "FOO 2 (1880)",
+              "Film (1879)",
+              "Fílm (2024)",
+              "映画 (2025)",
+              "Straße (2000)",
+              "Movie [tt1234567] (2025)",
+              "Film (2025) 4K",
+              "Film   (2025)",
+              "I".repeat(270) + " (2025)",
+            ],
+          ],
+        )
+      ).rows;
+    const before = await keys();
+    for (const migration of postgresMigrations.slice(52)) await db.query(migration);
+    assert.deepEqual(await keys(), before);
     await db.query("DELETE FROM profiles WHERE id=1");
     for (const name of ["media_stats", "playlist_stats"])
       assert.deepEqual((await db.query("SELECT * FROM " + name)).rows, []);

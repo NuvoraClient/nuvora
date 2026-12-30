@@ -13,6 +13,7 @@ mod diagnostics;
 mod direct;
 mod events;
 mod guide;
+mod imports;
 mod ingest;
 mod library;
 mod managed;
@@ -51,6 +52,7 @@ struct App {
     vault: security::Vault,
     backups: backups::Storage,
     lookups: catalog::Lookups,
+    imports: imports::Imports,
     home: std::path::PathBuf,
     metrics: diagnostics::Metrics,
     signals: Arc<events::Events>,
@@ -79,8 +81,15 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-catalog"] || args == ["rollback-refresh"] {
-        let target = if args == ["rollback-refresh"] { 52 } else { 51 };
+    if args == ["rollback-catalog"] || args == ["rollback-refresh"] || args == ["rollback-imports"]
+    {
+        let target = if args == ["rollback-imports"] {
+            53
+        } else if args == ["rollback-refresh"] {
+            52
+        } else {
+            51
+        };
         nuvora_database::rollback_catalog(&url, target)
             .await
             .map_err(|_| {
@@ -182,6 +191,7 @@ async fn main() -> Result<()> {
         vault,
         backups: backups::Storage::new(home.join("backups"))?,
         lookups: catalog::Lookups::default(),
+        imports: imports::Imports::default(),
         home: home.clone(),
         metrics: diagnostics::Metrics::new(home),
         signals: signals.clone(),

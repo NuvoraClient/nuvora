@@ -2,6 +2,7 @@ use crate::{
     Shared,
     api::*,
     auth::{access, scoped},
+    imports::timer,
     security::{digest, token},
 };
 use axum::{
@@ -15,7 +16,9 @@ use futures_util::StreamExt;
 use nuvora_iptv::Playlist;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use tokio::sync::mpsc;
 
 pub fn register(r: &mut Routes) {
     r.add("/api/playlist", "post", post(quick));
@@ -127,9 +130,19 @@ pub(crate) fn address(row: &Value) -> ApiResult<String> {
         None => url.to_owned(),
     })
 }
+pub(crate) fn included(item: &Value, parts: u8) -> ApiResult<bool> {
+    let bit = match item["kind"].as_str() {
+        Some("live") => 1,
+        Some("vod") => 2,
+        Some("episode") => 4,
+        Some("radio") => 8,
+        _ => return Err(INTERNAL),
+    };
+    Ok(parts & bit != 0)
+}
 pub struct Batch<'a> {
     service: Option<(i32, &'a str)>,
-    initial: Option<(i32, bool, i32)>,
+    initial: Option<mpsc::Sender<Vec<Value>>>,
     transaction: Option<&'a mut sqlx::PgConnection>,
     app: &'a Shared,
     h: &'a HeaderMap,
@@ -139,6 +152,7 @@ pub struct Batch<'a> {
     indices: HashMap<String, usize>,
     entries: Vec<Value>,
     processed: usize,
+    written: u64,
 }
 impl<'a> Batch<'a> {
     fn new(
@@ -160,17 +174,23 @@ impl<'a> Batch<'a> {
             indices: HashMap::new(),
             entries: Vec::with_capacity(250),
             processed: 0,
+            written: 0,
         }
     }
     async fn ingest(mut self, body: axum::body::Body, portal: bool) -> ApiResult<Value> {
         require_text(self.h)?;
         let mut stream = body.into_data_stream();
         let mut size = 0;
+        let mut hash = Sha256::new();
+        hash.update([self.parts, portal as u8]);
         let mut pending = Vec::new();
         let mut parser = Playlist::new(portal, false);
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| Error(400, "Upload interrupted"))?;
             size += chunk.len();
+            if self.upload.is_some() {
+                hash.update(&chunk);
+            }
             if size > 512 * 1024 * 1024 {
                 return Err(Error(413, "Playlist exceeds 512 MiB"));
             }
@@ -197,7 +217,15 @@ impl<'a> Batch<'a> {
         if self.processed == 0 {
             return Err(invalid_playlist("No supported HTTP or HTTPS entries found"));
         }
-        if self.upload.is_none() && self.processed >= BULK_ROWS {
+        if let Some(upload) = self.upload {
+            sqlx::query("UPDATE playlist_uploads SET upload_digest=$2 WHERE token=$1")
+                .bind(upload)
+                .bind(hex::encode(hash.finalize()))
+                .execute(&self.app.db)
+                .await?;
+        } else if self.written >= BULK_ROWS as u64 {
+            let _bulk = self.app.imports.bulk().await;
+            let _maintenance = timer(&self.app.imports.maintenance);
             sqlx::query(ANALYZE_MEDIA).execute(&self.app.db).await?;
             // Quick uploads reuse media text and never publish show rows.
             // Refresh the membership estimates without resampling all named
@@ -221,8 +249,8 @@ impl<'a> Batch<'a> {
         batch.service = Some((id, kind));
         batch
     }
-    pub fn initial(mut self, id: i32, enabled: bool, revision: i32) -> Self {
-        self.initial = Some((id, enabled, revision));
+    pub fn initial(mut self, channel: mpsc::Sender<Vec<Value>>) -> Self {
+        self.initial = Some(channel);
         self
     }
     pub fn stage_on(mut self, conn: &'a mut sqlx::PgConnection) -> Self {
@@ -237,14 +265,8 @@ impl<'a> Batch<'a> {
         if !item["showRef"].is_null() && self.upload.is_none() {
             return Err(invalid_playlist("Use a named playlist"));
         }
-        let bit = match item["kind"].as_str() {
-            Some("live") => 1,
-            Some("vod") => 2,
-            Some("episode") => 4,
-            Some("radio") => 8,
-            _ => return Err(INTERNAL),
-        };
-        if self.parts & bit == 0 {
+        let _encode = timer(&self.app.imports.encode);
+        if !included(&item, self.parts)? {
             return Ok(());
         }
         let address = address(&item)?;
@@ -268,30 +290,39 @@ impl<'a> Batch<'a> {
             };
             // Ciphertexts use random nonces. Compare a stable digest on refresh.
             let encrypted = self.app.vault.seal(&format!("{prefix}:{logo}"))?;
-            if self.upload.is_some() {
-                item["artKey"] = json!(digest(&format!("{}|{prefix}:{logo}", self.owner)));
-            }
+            item["artKey"] = json!(digest(&format!("{}|{prefix}:{logo}", self.owner)));
             item["logo"] = json!(encrypted)
         }
         item["address"] = json!(self.app.vault.seal(&address)?);
         item["fingerprint"] = json!(fp);
-        let key = if self.upload.is_some() {
-            json!([
-                fp,
-                item["kind"],
-                item.get("categoryId").unwrap_or(&item["group"])
-            ])
-            .to_string()
-        } else {
-            fp
-        };
-        if let Some(i) = self.indices.get(&key) {
-            self.entries[*i] = item
-        } else {
-            self.indices.insert(key, self.entries.len());
+        if self.initial.is_some() {
             self.entries.push(item);
+        } else {
+            let key = if self.upload.is_some() {
+                json!([
+                    fp,
+                    item["kind"],
+                    item.get("categoryId").unwrap_or(&item["group"])
+                ])
+                .to_string()
+            } else {
+                fp
+            };
+            if let Some(i) = self.indices.get(&key) {
+                self.entries[*i] = item
+            } else {
+                self.indices.insert(key, self.entries.len());
+                self.entries.push(item);
+            }
         }
-        if self.entries.len() == if self.initial.is_some() { 1000 } else { 250 } {
+        drop(_encode);
+        if self.entries.len()
+            == if self.initial.is_some() {
+                INITIAL_ROWS
+            } else {
+                250
+            }
+        {
             self.flush().await?
         }
         Ok(())
@@ -300,39 +331,20 @@ impl<'a> Batch<'a> {
         if self.entries.is_empty() {
             return Ok(());
         }
-        if let Some((id, enabled, revision)) = self.initial {
-            let connection = self.service.ok_or(INTERNAL)?.0;
-            let mut query = sqlx::query(include_str!("sql/initial-xtream.sql"))
-                .bind(self.owner)
-                .bind(id)
-                .bind(enabled)
-                .bind(connection)
-                .bind(revision);
-            for field in [
-                "fingerprint",
-                "address",
-                "contentRef",
-                "title",
-                "kind",
-                "group",
-                "categoryId",
-                "providerId",
-                "logo",
-                "artKey",
-                "showRef",
-                "modified",
-            ] {
-                query = query.bind(
-                    self.entries
-                        .iter()
-                        .map(|row| row[field].as_str())
-                        .collect::<Vec<_>>(),
-                );
-            }
-            query
-                .execute(self.transaction.as_deref_mut().ok_or(INTERNAL)?)
-                .await?;
+        let n = self.entries.len();
+        if let Some(sender) = &self.initial {
+            sender
+                .send(std::mem::take(&mut self.entries))
+                .await
+                .map_err(|_| INTERNAL)?;
+            // Wait for the consumer to take this vector before building
+            // another one. At most one batch can accompany the SQL write.
+            drop(sender.reserve().await.map_err(|_| INTERNAL)?);
         } else if let Some(upload) = self.upload {
+            if self.transaction.is_none() && self.processed >= BULK_ROWS {
+                self.app.imports.pace(self.app).await;
+            }
+            let _stage = timer(&self.app.imports.stage);
             let mut fingerprints = Vec::with_capacity(self.entries.len());
             let mut addresses = Vec::with_capacity(self.entries.len());
             let mut buckets = Vec::with_capacity(self.entries.len());
@@ -362,24 +374,99 @@ impl<'a> Batch<'a> {
                 query.execute(&self.app.db).await?;
             }
         } else {
+            let _bulk = self.app.imports.bulk().await;
+            self.app.imports.pace(self.app).await;
+            let _write = timer(&self.app.imports.publish);
             let mut tx = self.app.db.begin().await?;
             lock(&mut tx, self.owner, self.h).await?;
             let quick:i32=sqlx::query_scalar("INSERT INTO playlists(owner,name,quick) VALUES($1,'Imported files',true)
                ON CONFLICT(owner) WHERE quick DO UPDATE SET revision=playlists.revision+1 RETURNING id")
                .bind(self.owner).fetch_one(&mut *tx).await?;
-            sqlx::query(include_str!("sql/quick.sql"))
+            let query = sqlx::query(include_str!("sql/quick.sql"))
                 .bind(self.owner)
-                .bind(sqlx::types::Json(&self.entries))
-                .bind(quick)
+                .bind(quick);
+            self.written += typed(query, &self.entries, false)?
                 .execute(&mut *tx)
-                .await?;
+                .await?
+                .rows_affected();
+            drop(_write);
+            let _commit = timer(&self.app.imports.commit);
             tx.commit().await?;
         }
-        self.processed += self.entries.len();
+        self.processed += n;
         self.indices.clear();
         self.entries.clear();
         Ok(())
     }
+}
+
+const INITIAL_ROWS: usize = 1000;
+type Insert<'a> = sqlx::query::Query<'a, sqlx::Postgres, sqlx::postgres::PgArguments>;
+fn typed<'a>(mut query: Insert<'a>, entries: &'a [Value], managed: bool) -> ApiResult<Insert<'a>> {
+    for field in [
+        "fingerprint",
+        "address",
+        "contentRef",
+        "title",
+        "kind",
+        "group",
+        "categoryId",
+        "providerId",
+        "logo",
+        "artKey",
+        "showRef",
+        "modified",
+        "archiveZone",
+        "series",
+    ] {
+        if !managed && matches!(field, "contentRef" | "categoryId" | "showRef" | "modified") {
+            continue;
+        }
+        query = query.bind(
+            entries
+                .iter()
+                .map(|v| v[field].as_str())
+                .collect::<Vec<_>>(),
+        );
+    }
+    for field in [
+        "duration",
+        "archiveDays",
+        "season",
+        "episode",
+        "connections",
+    ] {
+        let values = entries
+            .iter()
+            .map(|v| v[field].as_i64().map(i32::try_from).transpose())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| INVALID)?;
+        query = query.bind(values);
+    }
+    Ok(query)
+}
+
+pub async fn initial_batches(
+    app: &Shared,
+    tx: &mut sqlx::PgConnection,
+    service: &crate::managed::Service,
+    owner: i32,
+    id: i32,
+    enabled: bool,
+    mut channel: mpsc::Receiver<Vec<Value>>,
+) -> ApiResult<()> {
+    while let Some(rows) = channel.recv().await {
+        app.imports.pace(app).await;
+        let _write = timer(&app.imports.publish);
+        let sql = sqlx::query(include_str!("sql/initial-library.sql"))
+            .bind(owner)
+            .bind(id)
+            .bind(enabled)
+            .bind(service.id)
+            .bind(service.catalog_revision);
+        typed(sql, &rows, true)?.execute(&mut *tx).await?;
+    }
+    Ok(())
 }
 
 fn source_key(provider: &str, link: &str, item: &Value) -> String {

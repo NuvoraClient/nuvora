@@ -1,8 +1,15 @@
--- Bound transition tables and avoid sorting wide encrypted rows. Preserve
--- first-seen order and avoid consuming media ids on repeated publications.
-WITH batch AS MATERIALIZED (
-  SELECT seq,fingerprint,address,metadata FROM playlist_stage
-  WHERE upload=$2 AND seq>$3 ORDER BY seq LIMIT 4096
+-- The planner can underestimate an upload before its first ANALYZE.
+-- Seek to the next occupied sequence, then bound the input to the sort,
+-- even for a plan using a bitmap scan. Concurrent uploads can leave gaps.
+WITH next_batch AS (
+  SELECT seq FROM playlist_stage
+  WHERE upload=$2 AND seq>$3 ORDER BY seq LIMIT 1
+), batch AS MATERIALIZED (
+  SELECT x.* FROM next_batch b CROSS JOIN LATERAL (
+    SELECT seq,fingerprint,address,metadata FROM playlist_stage
+    WHERE upload=$2 AND seq>=b.seq AND seq<b.seq+4096
+    ORDER BY seq LIMIT 4096
+  ) x
 ), written AS (
   INSERT /* playlist.publish */ INTO media(owner,fingerprint,address,content_ref,title,kind,category,provider,duration)
     SELECT $1,fingerprint,address,metadata->>'contentRef',metadata->>'title',metadata->>'kind',metadata->>'group',

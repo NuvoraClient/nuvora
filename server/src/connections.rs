@@ -254,6 +254,7 @@ async fn save(
 
     let mut owner = personal;
     let mut old_parts = None;
+    let mut same_source = false;
     if let Some(id) = id {
         let (previous,revision,service,cipher,parts)=sqlx::query_as::<_,(Option<i32>,i32,String,String,i32)>("SELECT owner,revision,kind,secret,parts FROM connections WHERE id=$1 AND (lease IS NULL OR lease<now() OR last_error IS NOT NULL) FOR UPDATE")
             .bind(id).fetch_optional(&mut *tx).await?.ok_or(UNAVAILABLE)?;
@@ -265,8 +266,10 @@ async fn save(
         }
         owner = previous;
         old_parts = Some(parts);
+        let old = decrypt(app, &cipher)?;
+        same_source = data.is_null() || data == old;
         if data.is_null() {
-            data = decrypt(app, &cipher)?
+            data = old;
         }
     }
     if data.is_null() {
@@ -368,7 +371,7 @@ async fn save(
         .bind(due(plan)?)
         .bind(due(guide)?);
     if let Some(id) = id {
-        query = query.bind(id)
+        query = query.bind(id).bind(same_source)
     }
     let (id, revision) = query.fetch_one(&mut *tx).await?;
     if kind == "addon"

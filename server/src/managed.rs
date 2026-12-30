@@ -16,7 +16,7 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use futures_util::StreamExt;
+use futures_util::TryStreamExt;
 use manifest::{Changes, Manifest};
 use nuvora_providers::{feeds, transport::Provider};
 use serde_json::{Value, json};
@@ -50,6 +50,7 @@ pub struct Service {
     pub identity: String,
     pub id: i32,
     pub revision: i32,
+    pub catalog_revision: i32,
     pub label: String,
     pub parts: i32,
     pub kind: String,
@@ -127,6 +128,9 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
             .to_string(),
         id,
         revision: row.try_get("revision")?,
+        catalog_revision: row
+            .try_get::<Option<i32>, _>("catalog_revision")?
+            .unwrap_or(row.try_get("revision")?),
         label: row.try_get("label")?,
         kind: row.try_get("kind")?,
         parts: row.try_get("parts")?,
@@ -211,12 +215,12 @@ async fn refresh(
     playlist: bool,
     guide: bool,
 ) -> ApiResult<()> {
-    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>,Option<i32>,Option<Vec<i32>>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest,p.refresh_revision,p.refresh_counts FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
+    let rows=sqlx::query_as::<_,(i32,Option<i32>,Option<i32>,Option<Vec<String>>,Option<i32>,Option<Vec<i32>>,Option<String>)>("SELECT x.profile,p.id,p.revision,p.catalog_digest,p.refresh_revision,p.refresh_counts,p.feed_validator FROM profile_connections x LEFT JOIN playlists p ON x.connection=p.connection AND p.owner=x.profile WHERE x.connection=$1 ORDER BY x.profile")
         .bind(service.id).fetch_all(&app.db).await?;
     if rows.is_empty() {
         return Err(Error(409, "Assign a profile first"));
     }
-    for (owner, id, revision, catalog, stamp, counts) in rows {
+    for (owner, id, revision, catalog, stamp, counts, validator) in rows {
         if guide || id.is_none() {
             guides.push(owner);
         }
@@ -230,8 +234,9 @@ async fn refresh(
             .execute(&app.db)
             .await?;
         targets.push(Target {
+            validator,
             counts: counts.unwrap_or_default(),
-            comparable: stamp == Some(service.revision)
+            comparable: stamp == Some(service.catalog_revision)
                 && catalog.as_ref().is_some_and(|a| a.len() == 3),
             owner,
             id,
@@ -243,22 +248,168 @@ async fn refresh(
     if targets.is_empty() {
         return Ok(());
     }
-    let h = HeaderMap::new();
-    let mut snapshot = if service.kind == "xtream" {
-        Some(snapshot::Snapshot::new(app, service.revision)?)
+    use crate::imports::timer;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let provider = service.provider();
+    let version = service.catalog_revision;
+    let mixed = service.kind != "xtream";
+    let mut feed = snapshot::Snapshot::new(app, version, mixed)?;
+    let mut manifests = targets
+        .iter()
+        .map(|_| Manifest::new(app))
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    let validator = if service.kind == "m3u"
+        && targets.iter().all(|t| {
+            t.comparable && t.validator == targets[0].validator && t.catalog == targets[0].catalog
+        }) {
+        targets[0]
+            .validator
+            .as_ref()
+            .and_then(|v| app.vault.open(v).ok())
     } else {
         None
     };
-    let mut manifests = Vec::new();
-    if snapshot.is_some() {
-        for _ in targets.iter() {
-            manifests.push(Manifest::new(app)?);
+    // The provider parser and the encrypted spool can use separate workers.
+    // Dropping the set cancels outstanding reads on timeout or parse failure.
+    let mut readers = tokio::task::JoinSet::new();
+    let (send, mut receive) = tokio::sync::mpsc::channel(1);
+    let parts = service.parts as u8;
+    let identity = service.identity.clone();
+    let prior = validator.clone();
+    let metrics = app.clone();
+    readers.spawn(nuvora_providers::transport::with_pool(async move {
+        let setup = timer(&metrics.imports.download);
+        let (stream, tag) = if provider.kind == "m3u" {
+            feeds::conditional(&provider, prior.as_deref()).await?
+        } else {
+            (Some(feeds::files(&provider, parts, &identity).await?), None)
+        };
+        drop(setup);
+        let Some(stream) = stream else {
+            return anyhow::Ok((true, tag));
+        };
+        let mut chunks = stream.try_chunks(512);
+        loop {
+            let permit = send
+                .reserve()
+                .await
+                .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
+            let batch = {
+                let _read = timer(&metrics.imports.download);
+                chunks.try_next().await.map_err(|err| err.1)?
+            };
+            let Some(rows) = batch else { break };
+            permit.send(rows);
+        }
+        Ok((false, tag))
+    }));
+    while let Some(rows) = receive.recv().await {
+        let _spool = timer(&app.imports.spool);
+        for mut row in rows {
+            if crate::ingest::included(&row, parts)? {
+                feed.record(app, &mut row, service, targets, &mut manifests)
+                    .await?;
+            }
         }
     }
-    let mut batches = targets
-        .iter()
-        .map(|target| {
-            Batch::managed(
+    let (skipped, next_validator) = readers
+        .join_next()
+        .await
+        .ok_or(INTERNAL)?
+        .map_err(|_| FAILED)?
+        .map_err(|err| upstream_error(service, &err, FAILED))?;
+    let next_validator = if skipped || next_validator.is_some() && next_validator == validator {
+        targets[0].validator.clone()
+    } else {
+        next_validator.map(|v| app.vault.seal(&v)).transpose()?
+    };
+    if !skipped {
+        if feed.received == 0 && !nuvora_providers::cloud::kind(&service.kind) {
+            return Err(Error(422, "No titles found for the selected content types"));
+        }
+    } else {
+        app.imports.conditional.fetch_add(1, Relaxed);
+    }
+
+    app.imports
+        .received
+        .fetch_add(feed.received as u64, Relaxed);
+    let stamp = if skipped {
+        targets[0].catalog.clone().ok_or(INTERNAL)?
+    } else {
+        feed.digest()
+    };
+    let measured = stamp.len() == 3;
+    let compare = timer(&app.imports.compare);
+    let unique =
+        measured && targets.iter().any(|t| t.id.is_none()) && manifests[0].unique().await?;
+    let mut changes = Vec::with_capacity(targets.len());
+    for (index, target) in targets.iter().enumerate() {
+        let changed = snapshot::changed(target.catalog.as_deref(), Some(&stamp));
+        let mut change = if measured {
+            manifests[index].compare(app, target, changed).await?
+        } else {
+            Changes {
+                full: changed,
+                ..Default::default()
+            }
+        };
+        if mixed && measured {
+            if change.full[0] {
+                change.full = snapshot::ALL;
+            }
+            // Mixed streams can change kind or reorder implicit categories.
+            change.mixed = changed[0];
+        }
+        changes.push(change);
+    }
+    drop(compare);
+    let h = HeaderMap::new();
+    let mut batches = vec![];
+    let mut staged_changes = vec![];
+    let mut staged_targets = vec![];
+    for (target, change) in targets.iter().zip(&changes) {
+        if unique && target.id.is_none() {
+            continue;
+        }
+        batches.push(Batch::managed(
+            app,
+            &h,
+            target.owner,
+            &target.upload,
+            service.parts as u8,
+            service.id,
+            &service.kind,
+        ));
+        staged_changes.push(change);
+        staged_targets.push(target);
+    }
+    if !batches.is_empty() {
+        feed.replay(app, &mut batches, &staged_changes, service, &staged_targets)
+            .await?;
+        for batch in batches {
+            batch.finish().await?;
+        }
+    }
+    for (index, (target, change)) in targets.iter().zip(&changes).enumerate() {
+        let direct = unique && target.id.is_none();
+        let rebuilt = manifests[index].total(change.full);
+        let heavy = rebuilt + change.keys.iter().map(|s| s.len()).sum::<usize>()
+            >= crate::ingest::BULK_ROWS
+            || (target.id.is_some() && change.full.contains(&true));
+        let _bulk = if heavy {
+            Some(app.imports.bulk().await)
+        } else {
+            None
+        };
+        let mut tx = app.db.begin().await?;
+        let id = if direct {
+            let (id, enabled) =
+                playlists::initial(&mut tx, service, target.owner, &stamp, &feed.groups).await?;
+            let (sender, receiver) = tokio::sync::mpsc::channel(1);
+            let mut batch = Batch::managed(
                 app,
                 &h,
                 target.owner,
@@ -267,124 +418,89 @@ async fn refresh(
                 service.id,
                 &service.kind,
             )
-        })
-        .collect::<Vec<_>>();
-    let provider = service.provider();
-    let mut stream = feeds::files(&provider, service.parts as u8, &service.identity)
-        .await
-        .map_err(|_| FAILED)?;
-    let mut received = false;
-    while let Some(row) = stream.next().await {
-        let mut row = row.map_err(|err| upstream_error(service, &err, FAILED))?;
-        received = true;
-        if let Some(feed) = &mut snapshot {
-            feed.record(app, &mut row, service, targets, &mut manifests)
+            .initial(sender);
+            let produce = async {
+                feed.replay(
+                    app,
+                    std::slice::from_mut(&mut batch),
+                    &[change],
+                    service,
+                    &[target],
+                )
                 .await?;
-            continue;
-        }
-        for batch in &mut batches {
-            batch.push(row.clone()).await?;
-        }
-    }
-    let stamp = snapshot.as_ref().map(snapshot::Snapshot::digest);
-    let xtream = stamp.as_ref().is_some_and(|s| s.len() == 3);
-    let mut changes = vec![];
-    for (index, target) in targets.iter().enumerate() {
-        let changed = snapshot::changed(target.catalog.as_deref(), stamp.as_deref());
-        changes.push(if xtream {
-            manifests[index].compare(app, target, changed).await?
+                batch.finish().await
+            };
+            tokio::try_join!(
+                produce,
+                crate::ingest::initial_batches(
+                    app,
+                    &mut tx,
+                    service,
+                    target.owner,
+                    id,
+                    enabled,
+                    receiver
+                )
+            )?;
+            let _maintenance = timer(&app.imports.maintenance);
+            playlists::finish_initial(&mut tx, id, target.owner, feed.received).await?;
+            id
         } else {
-            Changes {
-                full: changed,
-                ..Default::default()
-            }
-        });
-    }
-    // Publication can skip the staging tables for a brand new, unambiguous
-    // feed. Assigned profiles still commit independently and recheck grants.
-    if xtream && received && targets.iter().all(|t| t.id.is_none()) && manifests[0].unique().await?
-    {
-        let feed = snapshot.as_mut().ok_or(INTERNAL)?;
-        for (index, target) in targets.iter().enumerate() {
-            let mut tx = app.db.begin().await?;
-            let (id, enabled) = playlists::initial(
+            let _write = timer(&app.imports.publish);
+            playlists::managed(
                 &mut tx,
                 service,
-                target.owner,
-                stamp.as_deref().ok_or(INTERNAL)?,
-                &feed.groups,
+                target,
+                Publication::Refresh(Some(&stamp), change, measured.then_some(&feed.groups)),
             )
-            .await?;
-            let mut batch = Batch::managed(
-                app,
-                &h,
-                target.owner,
-                &target.upload,
-                service.parts as u8,
-                service.id,
-                "xtream",
-            )
-            .stage_on(&mut tx)
-            .initial(id, enabled, service.revision);
-            feed.replay(
-                app,
-                std::slice::from_mut(&mut batch),
-                &changes[index..=index],
-                service,
-                std::slice::from_ref(target),
-            )
-            .await?;
-            let rows = batch.finish().await?;
-            if rows == 0 {
-                return Err(FAILED);
-            }
-            playlists::finish_initial(&mut tx, id, target.owner, rows).await?;
-            manifests[index]
-                .publish(&mut tx, id, service.revision, &changes[index])
-                .await?;
-            tx.commit().await?;
-        }
-        return Ok(());
-    }
-    if let Some(feed) = &mut snapshot {
-        feed.replay(app, &mut batches, &changes, service, targets)
-            .await?;
-    }
-    for (batch, changed) in batches.into_iter().zip(&changes) {
-        if batch.finish().await? == 0
-            && (!received || changed.full == snapshot::ALL)
-            && !nuvora_providers::cloud::kind(&service.kind)
+            .await?
+        };
         {
-            return Err(Error(422, "No titles found for the selected content types"));
-        }
-    }
-    for (index, (target, change)) in targets.iter().zip(&changes).enumerate() {
-        let mut tx = app.db.begin().await?;
-        let groups = snapshot.as_ref().filter(|_| xtream).map(|s| &s.groups);
-        let id = playlists::managed(
-            &mut tx,
-            service,
-            target,
-            Publication::Refresh(stamp.as_deref(), change, groups),
-        )
-        .await?;
-        if xtream {
-            manifests[index]
-                .publish(&mut tx, id, service.revision, change)
-                .await?;
-        } else if target.comparable {
-            sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1")
+            let _write = timer(&app.imports.publish);
+            if measured && !skipped {
+                manifests[index]
+                    .publish(&mut tx, id, version, change)
+                    .await?;
+            } else if !measured && target.comparable {
+                sqlx::query("DELETE FROM refresh_buckets WHERE playlist=$1")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "UPDATE playlists SET refresh_revision=NULL,refresh_counts=NULL WHERE id=$1",
+                )
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query(
-                "UPDATE playlists SET refresh_revision=NULL,refresh_counts=NULL WHERE id=$1",
-            )
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+            }
+            if target.validator != next_validator {
+                sqlx::query("UPDATE playlists SET feed_validator=$2 WHERE id=$1")
+                    .bind(id)
+                    .bind(&next_validator)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
+        let commit = timer(&app.imports.commit);
         tx.commit().await?;
+        drop(commit);
+        let initial = if target.id.is_none() {
+            feed.received as u64
+        } else {
+            0
+        };
+        app.imports.added.fetch_add(change.added + initial, Relaxed);
+        app.imports.modified.fetch_add(change.modified, Relaxed);
+        app.imports.removed.fetch_add(change.removed, Relaxed);
+        if measured {
+            if target.id.is_some() {
+                app.imports.rebuilt.fetch_add(rebuilt as u64, Relaxed);
+            }
+            app.imports.unchanged.fetch_add(
+                ((feed.received - rebuilt) as u64).saturating_sub(change.added + change.modified),
+                Relaxed,
+            );
+        }
     }
     Ok(())
 }
@@ -489,6 +605,9 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
         id: row.try_get("id")?,
         kind: "xtream".into(),
         revision: row.try_get("revision")?,
+        catalog_revision: row
+            .try_get::<Option<i32>, _>("catalog_revision")?
+            .unwrap_or(row.try_get("revision")?),
         label: row.try_get("label")?,
         parts: row.try_get("parts")?,
         lan: row.try_get("lan")?,
@@ -505,6 +624,7 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
     let count = rows.len();
     if count > 0 {
         let target = Target {
+            validator: None,
             counts: vec![],
             comparable: false,
             owner,
