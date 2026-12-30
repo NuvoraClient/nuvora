@@ -14,6 +14,8 @@ nuvora-iptv = { path = "../../iptv/rust" }
 serde_json.workspace = true
 jsonschema.workspace = true
 regex = "1"
+sha2 = "0.10"
+hex = "0.4"
 url = "2"
 percent-encoding = "2"
 smb = { version = "0.13", default-features = false, features = ["async","sign","encrypt"] }

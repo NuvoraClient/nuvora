@@ -44,7 +44,7 @@ fn valid(ok: bool) -> Result<()> {
     ensure!(ok, "Invalid Xtream catalog");
     Ok(())
 }
-async fn request(p: &Provider, action: &str, series: Option<&str>) -> Result<Response> {
+fn target(p: &Provider, action: &str, series: Option<&str>) -> Result<url::Url> {
     let mut target = p.root()?.join("/player_api.php")?;
     target
         .query_pairs_mut()
@@ -56,6 +56,10 @@ async fn request(p: &Provider, action: &str, series: Option<&str>) -> Result<Res
     if let Some(series) = series {
         target.query_pairs_mut().append_pair("series_id", series);
     }
+    Ok(target)
+}
+async fn request(p: &Provider, action: &str, series: Option<&str>) -> Result<Response> {
+    let target = target(p, action, series)?;
     let response = p.get(target.as_str(), None).await?;
     ensure!(response.status() == 200, "Invalid Xtream catalog");
     Ok(response)
@@ -121,28 +125,81 @@ pub async fn account(p: &Provider) -> Result<Option<Value>> {
     );
     Ok(Some(info.clone()))
 }
+// Validators are useful only for complete, successful player API downloads.
+// Always check account status, output formats and category names/order first.
+#[derive(Default)]
+pub struct Validation {
+    prior: Value,
+    tags: Value,
+    unchanged: bool,
+}
+impl Validation {
+    pub fn new(prior: Option<&str>) -> Self {
+        Self {
+            prior: prior
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+    pub fn finish(self) -> (bool, Option<String>) {
+        (
+            self.unchanged,
+            self.tags.is_object().then(|| self.tags.to_string()),
+        )
+    }
+}
 fn catalog<'a>(
     p: &'a Provider,
     parts: u8,
     profile: Value,
+    validation: &'a mut Validation,
 ) -> impl Stream<Item = Result<Value>> + 'a {
     async_stream::try_stream! {
         let formats=["m3u8","ts","mpd"].into_iter().filter(|f|profile["allowed_output_formats"].as_array().is_some_and(|list|list.iter().any(|v|v==f))).collect::<Vec<_>>();
-        for (section,mask) in [("live",9),("vod",2),("series",4)]{
+        use sha2::{Digest,Sha256};
+        let mut pending=std::collections::VecDeque::from([("live",9),("vod",2),("series",4)]);
+        let mut skipped=Vec::new();
+        let mut modified=false;
+        while let Some((section,mask))=pending.pop_front(){
             if parts&mask==0{continue}
             let live=section=="live";
             let base=prefix(p,if live{"live"}else{"movie"})?;
             let series=section=="series";
             let mut groups=HashMap::new();
+            let mut dependency=Sha256::new();
+            dependency.update(serde_json::to_vec(&formats)?);
             let response=request(p,&format!("get_{section}_categories"),None).await?;
             let mut rows=std::pin::pin!(catalog::rows(response,Catalog::Categories));
             while let Some(row)=rows.next().await{
                 let row=row?;
+                dependency.update(serde_json::to_vec(&row)?);
                 let code=id(&row["category_id"]);
                 if !code.is_empty(){groups.insert(code,(text(&row["category_name"],250),groups.len()));}
             }
             let action=if series{"get_series".to_owned()}else{format!("get_{section}_streams")};
-            let response=request(p,&action,None).await?;
+            let url=target(p,&action,None)?;
+            let key=hex::encode(dependency.finalize());
+            let previous=&validation.prior[section];
+            let tag=previous["etag"].as_str().filter(|tag|!modified&&previous["dependencies"]==key&&crate::feeds::strong_tag(tag));
+            let mut response=p.conditional(url.as_str(),tag).await?;
+            if response.status()==304{
+                let current=response.headers().get("etag");
+                if tag.is_some() && response.url()==&url && (current.is_none() || current.and_then(|s|s.to_str().ok())==tag){
+                    skipped.push((section,mask));
+                    continue;
+                }
+                response=request(p,&action,None).await?;
+            }
+            valid(response.status()==200)?;
+            // If any section changed, replay earlier 304s unconditionally. A
+            // complete snapshot is required even for a high-churn rebuild.
+            modified=true;
+            pending.extend(skipped.drain(..));
+            if let Some(etag)=response.headers().get("etag").and_then(|s|s.to_str().ok())
+                .filter(|s|response.url()==&url&&crate::feeds::strong_tag(s)){
+                validation.tags[section]=json!({"etag":etag,"dependencies":key});
+            }
             let mut rows=std::pin::pin!(catalog::rows(response,Catalog::Titles));
             while let Some(row)=rows.next().await{
                 let row=row?;
@@ -181,15 +238,27 @@ fn catalog<'a>(
                 yield item
             }
         }
+        validation.unchanged=!modified&&!skipped.is_empty();
     }
 }
 pub fn files(p: &Provider, parts: u8) -> impl Stream<Item = Result<Value>> + '_ {
+    async_stream::try_stream! {
+        let mut validation=Validation::default();
+        let mut stream=std::pin::pin!(validated(p,parts,&mut validation));
+        while let Some(row)=stream.next().await{yield row?}
+    }
+}
+pub fn validated<'a>(
+    p: &'a Provider,
+    parts: u8,
+    validation: &'a mut Validation,
+) -> impl Stream<Item = Result<Value>> + 'a {
     async_stream::try_stream! {
         let mut started=false;
         let mut fallback=true;
         if let Some(info)=account(p).await?{
             fallback=false;
-            let mut stream=std::pin::pin!(catalog(p,parts,info));
+            let mut stream=std::pin::pin!(catalog(p,parts,info,validation));
             while let Some(row)=stream.next().await{
                 if let Err(e)=&row && !started&&e.downcast_ref::<Status>().is_some_and(|s|!matches!(s.0,401|403|429)){
                     fallback=true;break
@@ -199,6 +268,7 @@ pub fn files(p: &Provider, parts: u8) -> impl Stream<Item = Result<Value>> + '_ 
             }
         }
         if fallback{
+            validation.tags=Value::Null;
             let mut stream=std::pin::pin!(crate::feeds::m3u(p));
             while let Some(row)=stream.next().await{started=true;yield row?}
             if !started{Err(anyhow!("Invalid Xtream playlist"))?;}

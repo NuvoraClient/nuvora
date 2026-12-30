@@ -144,7 +144,7 @@ fn parse_feed(p: &Provider, url: Result<Url>) -> impl Stream<Item = Result<Value
         while let Some(row)=rows.next().await{yield row?;}
     }
 }
-fn strong_tag(tag: &str) -> bool {
+pub(crate) fn strong_tag(tag: &str) -> bool {
     (2..=256).contains(&tag.len())
         && tag.starts_with('"')
         && tag.ends_with('"')
