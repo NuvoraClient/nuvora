@@ -13,6 +13,11 @@ use std::{
 
 fn text(v: &Value, n: usize) -> String {
     match v {
+        Value::String(s)
+            if s.len() <= n && s.is_ascii() && !s.bytes().any(|b| b.is_ascii_control()) =>
+        {
+            s.trim().to_owned()
+        }
         Value::String(s) => s
             .replace(char::is_control, " ")
             .trim()
@@ -51,14 +56,19 @@ async fn request(p: &Provider, action: &str, series: Option<&str>) -> Result<Res
     if let Some(series) = series {
         target.query_pairs_mut().append_pair("series_id", series);
     }
-    p.get(target.as_str(), None).await
+    let response = p.get(target.as_str(), None).await?;
+    ensure!(response.status() == 200, "Invalid Xtream catalog");
+    Ok(response)
 }
-fn link(p: &Provider, section: &str, key: &str, ext: &str) -> Result<String> {
+fn link(prefix: &str, key: &str, ext: &str) -> String {
     let ext = if (2..=6).contains(&ext.len()) && ext.bytes().all(|c| c.is_ascii_alphanumeric()) {
         ext
     } else {
         "mp4"
     };
+    format!("{prefix}{key}.{ext}")
+}
+fn prefix(p: &Provider, section: &str) -> Result<String> {
     const ESCAPE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
         .remove(b'_')
@@ -73,7 +83,7 @@ fn link(p: &Provider, section: &str, key: &str, ext: &str) -> Result<String> {
         |field: &str| percent_encoding::utf8_percent_encode(p.field(field), ESCAPE).to_string();
     Ok(p.root()?
         .join(&format!(
-            "/{section}/{}/{}/{key}.{ext}",
+            "/{section}/{}/{}/",
             enc("username"),
             enc("password")
         ))?
@@ -121,6 +131,7 @@ fn catalog<'a>(
         for (section,mask) in [("live",9),("vod",2),("series",4)]{
             if parts&mask==0{continue}
             let live=section=="live";
+            let base=prefix(p,if live{"live"}else{"movie"})?;
             let series=section=="series";
             let mut groups=HashMap::new();
             let response=request(p,&format!("get_{section}_categories"),None).await?;
@@ -159,13 +170,13 @@ fn catalog<'a>(
                     item["kind"]=json!("episode");item["showRef"]=json!(key);item["url"]=json!(format!("nuvora-show:{key}"));
                 }else if live{
                     item["kind"]=json!(if radio{"radio"}else{"live"});
-                    item["url"]=Value::String(link(p,"live",&key,formats.first().copied().unwrap_or("ts"))?);
+                    item["url"]=Value::String(link(&base,&key,formats.first().copied().unwrap_or("ts")));
                     let mut variants=json!({"dash":formats.first()==Some(&"mpd")});
-                    for &format in &formats{variants[format]=Value::String(link(p,"live",&key,format)?);}
+                    for &format in &formats{variants[format]=Value::String(link(&base,&key,format));}
                     item["formats"]=variants;
                 }else{
                     item["kind"]=json!("vod");
-                    item["url"]=Value::String(link(p,"movie",&key,&text(&row["container_extension"],250))?);
+                    item["url"]=Value::String(link(&base,&key,&text(&row["container_extension"],250)));
                 }
                 yield item
             }
@@ -195,6 +206,7 @@ pub fn files(p: &Provider, parts: u8) -> impl Stream<Item = Result<Value>> + '_ 
     }
 }
 pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<Value>> {
+    let base = prefix(p, "series")?;
     let response = request(
         p,
         "get_series_info",
@@ -243,7 +255,7 @@ pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<Va
                 .filter(|s| s.starts_with("tmdb:"))
                 .map(|s| format!("{s}:{season}:{episode}"))
                 .unwrap_or_default();
-            entries.push(json!({"title":title.chars().take(512).collect::<String>(),"providerId":provider,"group":show["category"],"categoryId":show["code"].as_str().and_then(|s|s.get(2..)).unwrap_or(""),"series":series,"season":season,"episode":episode,"kind":"episode","url":link(p,"series",&key,&text(&row["container_extension"],250))?}));
+            entries.push(json!({"title":title.chars().take(512).collect::<String>(),"providerId":provider,"group":show["category"],"categoryId":show["code"].as_str().and_then(|s|s.get(2..)).unwrap_or(""),"series":series,"season":season,"episode":episode,"kind":"episode","url":link(&base,&key,&text(&row["container_extension"],250))}));
             valid(entries.len() <= 25000)?;
         }
     }

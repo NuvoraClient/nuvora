@@ -241,6 +241,32 @@ impl Info {
     }
 }
 
+/// Use exactly the same validation and classification for structured catalog
+/// rows as for parsed extended M3U metadata, without synthesizing a text feed.
+pub fn library_entry(
+    raw: &str,
+    title: &str,
+    group: &str,
+    duration: i64,
+    provider: &str,
+    coordinates: Option<(&str, i64, i64)>,
+) -> Result<Option<Value>, &'static str> {
+    let mut info = Info {
+        title: title.trim().to_owned(),
+        duration: duration.max(1) as f64,
+        ..Default::default()
+    };
+    if !provider.is_empty() {
+        info.tags.insert("tvg-id".into(), provider.into());
+    }
+    if let Some((series, season, episode)) = coordinates {
+        info.tags.insert("series-id".into(), series.into());
+        info.tags.insert("season".into(), season.to_string());
+        info.tags.insert("episode".into(), episode.to_string());
+    }
+    info.source(raw, group, false, true)
+}
+
 #[derive(Default)]
 pub struct Playlist {
     pub skipped: usize,

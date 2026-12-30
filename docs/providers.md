@@ -2,6 +2,14 @@
 
 See [managed provider routing](family.md#managed-connections) for shared and profile-only connections. The Android adapters below describe Offline integrations. A connected profile can also use supported Android adapters with administrator-approved Direct connections. Configure these under Server connections.
 
+## Managed refreshes
+
+On a server-managed library, a refresh validates a complete listing before publishing changes. New, unique catalogs can skip staging. Small edits can update individual entries. Each profile retains its own permissions, selection, playback state and comparison records. Existing libraries need one successful comparison baseline. A server that returns a strong M3U ETag can answer subsequent checks without sending the file. Xtream still sends its full selected sections.
+
+Jellyfin, Emby and Plex request pages of up to 500 items. Once a total is known the importer can read two pages at a time. It follows smaller advertised page sizes sequentially. On a recoverable error it retries sequentially at 100 entries per page. A retry delay above 60 seconds fails this refresh. Failed authentication, changing totals, repeated pages and incomplete transfers leave the prior publication in place. A bounded Plex endpoint can still send a complete section in one response. Missing totals limit the server's ability to distinguish a final short page from a provider silently cutting off its listing.
+
+See [library import measurements and diagnostics](catalog-performance.md#library-imports-on-schema-54) for storage, timing and monitoring.
+
 ## Managed downloads
 
 Use [Dashboard Connections or Android Server connections](family.md#managed-connections) to index cloud downloads for a profile. Choose AllDebrid, Premiumize or TorBox and enter an API key. In Full proxy and Server-managed the server reads supported video files and classifies names containing a season and episode such as Harbour.2024.S02E03.mkv as episodes. Each refresh reads up to 100,000 videos per connection, with limits of 500 Premiumize folders and 10,000 TorBox downloads. A failed read leaves the existing index in place. A successful empty listing clears the connection’s indexed titles. The server asks for a fresh file URL when starting playback. Refresh the connection if a file has moved or changed. Server-managed returns that URL to the device and requires explicit administrator approval.

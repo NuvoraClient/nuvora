@@ -21,6 +21,10 @@ use url::Url;
 pub type Input = Pin<Box<dyn AsyncBufRead + Send>>;
 pub async fn feed(p: &Provider, url: &Url) -> Result<Input> {
     let response = p.get(url.as_str(), None).await?;
+    decode(response, url)
+}
+fn decode(response: reqwest::Response, url: &Url) -> Result<Input> {
+    ensure!(response.status().as_u16() == 200, "Incomplete feed");
     let gzip = url.path().ends_with(".gz")
         || response
             .headers()
@@ -135,7 +139,45 @@ pub(crate) fn m3u(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
 }
 fn parse_feed(p: &Provider, url: Result<Url>) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
-        let mut input=feed(p,&url?).await?;
+        let input=feed(p,&url?).await?;
+        let mut rows=std::pin::pin!(parse_input(input));
+        while let Some(row)=rows.next().await{yield row?;}
+    }
+}
+fn strong_tag(tag: &str) -> bool {
+    (2..=256).contains(&tag.len())
+        && tag.starts_with('"')
+        && tag.ends_with('"')
+        && tag.as_bytes()[1..tag.len() - 1]
+            .iter()
+            .all(|&b| b.is_ascii_graphic() && b != b'"')
+}
+
+pub async fn conditional(
+    p: &Provider,
+    prior: Option<&str>,
+) -> Result<(Option<Catalog<'static>>, Option<String>)> {
+    let url = p.root()?;
+    let tag = prior.filter(|s| strong_tag(s));
+    let mut response = p.conditional(url.as_str(), tag).await?;
+    if response.status().as_u16() == 304 {
+        let current = response.headers().get("etag");
+        if tag.is_some() && (current.is_none() || current.and_then(|h| h.to_str().ok()) == tag) {
+            return Ok((None, None));
+        }
+        response = p.get(url.as_str(), None).await?;
+    }
+    let next = response
+        .headers()
+        .get("etag")
+        .and_then(|h| h.to_str().ok())
+        .filter(|s| response.url() == &url && strong_tag(s))
+        .map(str::to_owned);
+    let input = decode(response, &url)?;
+    Ok((Some(Box::pin(parse_input(input))), next))
+}
+fn parse_input(mut input: Input) -> impl Stream<Item = Result<Value>> {
+    async_stream::try_stream! {
         let mut parser=Playlist::new(false,true);
         let mut size=0;
         let mut line=vec![];
@@ -148,7 +190,8 @@ fn parse_feed(p: &Provider, url: Result<Url>) -> impl Stream<Item = Result<Value
             if line.last()==Some(&b'\n'){line.pop();}
             if let Some(item)=parser.line(&line).map_err(anyhow::Error::msg)?{yield item}
         }
-        parser.finish().map_err(anyhow::Error::msg)?;
+        let skipped=parser.skipped;
+        if parser.finish().map_err(anyhow::Error::msg)?!=skipped {Err(anyhow!("Incomplete playlist"))?;}
     }
 }
 struct Episode<'a> {
@@ -173,34 +216,17 @@ fn entry(
             .take(250)
             .collect::<String>()
     };
-    let mut tags = String::new();
-    if let Some(Episode {
-        series,
-        season,
-        episode,
-    }) = episode
-        && (1..=128).contains(&series.len())
-        && series
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    {
-        tags = format!(r#" series-id="{series}" season="{season}" episode="{episode}""#);
-    }
-    if ID.is_match(id) {
-        tags.push_str(&format!(r#" tvg-id="{id}""#));
-    }
-    let line = format!(
-        r#"#EXTINF:{}{tags} group-title="{}",{}"#,
-        seconds.max(1),
-        clean(group),
-        clean(name)
-    );
-    let mut parser = Playlist::new(false, true);
-    parser.line(line.as_bytes()).map_err(anyhow::Error::msg)?;
-    parser
-        .line(url.as_str().as_bytes())
-        .map_err(anyhow::Error::msg)?
-        .context("Invalid entry")
+    let coordinates = episode.map(|e| (e.series, e.season, e.episode));
+    nuvora_iptv::library_entry(
+        url.as_str(),
+        &clean(name),
+        &clean(group),
+        seconds,
+        if ID.is_match(id) { id } else { "" },
+        coordinates,
+    )
+    .map_err(anyhow::Error::msg)?
+    .context("Invalid entry")
 }
 fn webdav(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
@@ -212,7 +238,10 @@ fn webdav(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
             let xml=String::from_utf8(bounded(p.list(dir.as_str()).await?,4<<20).await?)?;
             let doc=Document::parse(&xml)?;
             for row in doc.descendants().filter(|n|n.has_tag_name(("DAV:","response"))){
-                let Some(href)=row.descendants().find(|n|n.has_tag_name(("DAV:","href"))).and_then(|n|n.text())else{continue};
+                if row.children().filter(|n|n.has_tag_name(("DAV:","status"))).any(|n|
+                    !n.text().and_then(|s|s.split_whitespace().nth(1)).is_some_and(|code|code.starts_with('2'))
+                ){Err(anyhow!("Incomplete directory"))?;}
+                let href=row.descendants().find(|n|n.has_tag_name(("DAV:","href"))).and_then(|n|n.text()).context("Missing file path")?;
                 let url=dir.join(href)?;
                 let path=url.path().to_ascii_lowercase();
                 if url.origin()!=root.origin()||!url.path().starts_with(&prefix)||path.contains("%2f")||path.contains("%5c")||!url.username().is_empty()||url.password().is_some(){continue}
@@ -232,22 +261,17 @@ fn webdav(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
 fn plex(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
         let root=p.root()?;
-        let sections=String::from_utf8(bounded(p.get(root.join("/library/sections")?.as_str(),None).await?,16<<20).await?)?;
+        let response=p.get(root.join("/library/sections")?.as_str(),None).await?;
+        if response.status()!=200 {Err(anyhow!("Incomplete directory"))?;}
+        let sections=String::from_utf8(bounded(response,16<<20).await?)?;
         let doc=Document::parse(&sections)?;
         for dir in doc.descendants().filter(|n|n.has_tag_name("Directory")){
             let key=dir.attribute("key").unwrap_or("");
             if key.is_empty()||!key.bytes().all(|c|c.is_ascii_digit()){continue}
             let kind=if dir.attribute("type")==Some("show"){4}else{1};
             let target=root.join(&format!("/library/sections/{key}/all?type={kind}"))?;
-            let xml=String::from_utf8(bounded(p.get(target.as_str(),None).await?,16<<20).await?)?;
-            let videos=Document::parse(&xml)?;
-            for video in videos.descendants().filter(|n|n.has_tag_name("Video")){
-                let Some(path)=video.descendants().find(|n|n.has_tag_name("Part")).and_then(|n|n.attribute("key")).filter(|s|s.starts_with("/library/parts/"))else{continue};
-                let url=root.join(path)?;
-                if url.origin()!=root.origin(){continue}
-                let episode=video.attribute("grandparentRatingKey").map(|series|Episode{series,season:video.attribute("parentIndex").and_then(|s|s.parse().ok()).unwrap_or(0),episode:video.attribute("index").and_then(|s|s.parse().ok()).unwrap_or(0)});
-                yield entry(video.attribute("title").unwrap_or("Video"),&url,dir.attribute("title").unwrap_or("Plex"),video.attribute("duration").and_then(|s|s.parse::<i64>().ok()).unwrap_or(1000)/1000,episode,video.attribute("ratingKey").unwrap_or(""))?;
-            }
+            let mut stream=std::pin::pin!(pages(p,Listing::Plex(&target,dir.attribute("title").unwrap_or("Plex"))));
+            while let Some(rows)=stream.try_next().await?{for row in rows{yield row;}}
         }
     }
 }
@@ -266,51 +290,232 @@ fn numeric(v: &Value) -> Option<&str> {
         (1..=9).contains(&s.len()) && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
     })
 }
-async fn items(p: &Provider, start: usize, types: &str) -> Result<(Vec<Value>, bool)> {
-    let data = bounded(
-        p.get(page(p, start, 100, types)?.as_str(), None).await?,
-        4 << 20,
-    )
-    .await?;
-    let mut data: Value = serde_json::from_slice(&data)?;
-    let more = data["TotalRecordCount"]
-        .as_u64()
-        .is_none_or(|n| n > (start + 100) as u64);
-    let items = data["Items"].as_array_mut().context("Expected items")?;
-    ensure!(items.len() <= 100);
-    for item in &*items {
-        ensure!(
-            item["Name"].is_string()
-                && item["Id"].as_str().is_some_and(|s| !s.is_empty()
-                    && s.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)))
-        );
-    }
-    Ok((std::mem::take(items), more))
+#[derive(Clone, Copy)]
+enum Listing<'a> {
+    Library(&'a str),
+    Plex(&'a Url, &'a str),
 }
-async fn shows(p: &Provider) -> HashMap<String, String> {
+struct Page {
+    rows: Vec<Value>,
+    count: usize,
+    total: Option<usize>,
+    first: Option<String>,
+}
+async fn fetch_page(
+    p: &Provider,
+    listing: Listing<'_>,
+    start: usize,
+    limit: usize,
+) -> Result<Page> {
+    match listing {
+        Listing::Library(types) => {
+            let url = page(p, start, limit, types)?;
+            let res = p.get(url.as_str(), None).await?;
+            ensure!(res.status() == 200, "Incomplete page");
+            let mut data: Value = serde_json::from_slice(&bounded(res, 4 << 20).await?)?;
+            let total = data
+                .get("TotalRecordCount")
+                .map(|n| n.as_u64().context("Invalid count"))
+                .transpose()?
+                .map(|n| n as usize);
+            if let Some(n) = data.get("StartIndex") {
+                ensure!(n.as_u64() == Some(start as u64), "Unexpected offset");
+            }
+            let items = data["Items"].as_array_mut().context("Expected items")?;
+            ensure!(items.len() <= limit);
+            for item in &*items {
+                ensure!(
+                    item["Name"].is_string()
+                        && item["Id"].as_str().is_some_and(|s| !s.is_empty()
+                            && s.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)))
+                );
+            }
+            Ok(Page {
+                first: items
+                    .first()
+                    .and_then(|i| i["Id"].as_str())
+                    .map(str::to_owned),
+                total,
+                count: items.len(),
+                rows: std::mem::take(items),
+            })
+        }
+        Listing::Plex(base, group) => {
+            let mut target = base.clone();
+            target
+                .query_pairs_mut()
+                .append_pair("X-Plex-Container-Start", &start.to_string())
+                .append_pair("X-Plex-Container-Size", &limit.to_string());
+            let res = p.get(target.as_str(), None).await?;
+            ensure!(res.status() == 200, "Incomplete page");
+            let xml = String::from_utf8(bounded(res, 16 << 20).await?)?;
+            let doc = Document::parse(&xml)?;
+            let container = doc.root_element();
+            ensure!(
+                container.has_tag_name("MediaContainer"),
+                "Missing container"
+            );
+            let number = |key: &str| {
+                container
+                    .attribute(key)
+                    .map(str::parse::<usize>)
+                    .transpose()
+            };
+            if let Some(offset) = number("offset")? {
+                ensure!(offset == start, "Unexpected offset");
+            }
+            let mut total = number("totalSize")?;
+            let mut count = 0;
+            let mut first = None;
+            let mut rows = vec![];
+            for video in container.children().filter(|n| n.is_element()) {
+                count += 1;
+                if !video.has_tag_name("Video") {
+                    continue;
+                }
+                let Some(path) = video
+                    .descendants()
+                    .find(|n| n.has_tag_name("Part"))
+                    .and_then(|n| n.attribute("key"))
+                    .filter(|s| s.starts_with("/library/parts/"))
+                else {
+                    continue;
+                };
+                let url = base.join(path)?;
+                if url.origin() != base.origin() {
+                    continue;
+                }
+                if first.is_none() {
+                    first = Some(video.attribute("ratingKey").unwrap_or(path).to_owned());
+                }
+                let episode = video
+                    .attribute("grandparentRatingKey")
+                    .map(|series| Episode {
+                        series,
+                        season: video
+                            .attribute("parentIndex")
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0),
+                        episode: video
+                            .attribute("index")
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0),
+                    });
+                rows.push(entry(
+                    video.attribute("title").unwrap_or("Video"),
+                    &url,
+                    group,
+                    video
+                        .attribute("duration")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(1000)
+                        / 1000,
+                    episode,
+                    video.attribute("ratingKey").unwrap_or(""),
+                )?);
+            }
+            if let Some(size) = number("size")? {
+                ensure!(size == count, "Incomplete container");
+            }
+            // Some older endpoints ignore both pagination parameters and return
+            // a complete, bounded section. Never accept this after page zero.
+            if count > limit {
+                ensure!(start == 0 && total.is_none_or(|n| n == count));
+                total = Some(count);
+            }
+            Ok(Page {
+                rows,
+                count,
+                first,
+                total,
+            })
+        }
+    }
+}
+
+fn pages<'a>(p: &'a Provider, listing: Listing<'a>) -> impl Stream<Item = Result<Vec<Value>>> + 'a {
+    async_stream::try_stream! {
+        let mut offset=0usize;
+        let mut total=None;
+        let mut limit=500;
+        let mut sequential=false;
+        let mut seen=HashSet::new();
+        loop{
+            // Only speculate when the last page proved the offset and size.
+            let ahead=!sequential && total.is_some_and(|n|offset+limit<n);
+            let (first,next)=tokio::join!(fetch_page(p,listing,offset,limit),async{
+                if ahead{Some(fetch_page(p,listing,offset+limit,limit).await)}else{None}
+            });
+            let mut batch=vec![first];
+            batch.extend(next);
+            let mut done=false;
+            for result in batch {
+                let response=match result{
+                    Ok(page)=>page,
+                    Err(err)=>{
+                        use crate::transport::{Status,RetryAfter};
+                        let status=err.downcast_ref::<Status>().map(|s|s.0);
+                        let wait=err.downcast_ref::<RetryAfter>().map_or(1,|d|d.0);
+                        if sequential || matches!(status,Some(401|403|404)) || wait>60{Err(err)?;}
+                        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                        limit=100;
+                        sequential=true;
+                        break;
+                    }
+                };
+                if let Some(size)=response.total {
+                    if size>1_000_000 || total.is_some_and(|n|n!=size){Err(anyhow!("Catalog changed during paging"))?;}
+                    total=Some(size);
+                }
+                let end=offset+response.count;
+                if end>1_000_000 || total.is_some_and(|n|end>n || (end<n && response.count==0)){
+                    Err(anyhow!("Incomplete library"))?;
+                }
+                if let Some(first)=response.first && (seen.len()>=10000 || first.len()>2048 || !seen.insert(first)){Err(anyhow!("Repeated library page"))?;}
+                offset=end;
+                // Older servers can cap a 500-row request at their previous
+                // 100-row limit and omit the total. Continue from the real
+                // offset with conservative sequential requests in that case.
+                if total.is_none() && response.count>=100 && response.count<limit {
+                    sequential=true;
+                    limit=100;
+                }
+                done=total.map_or(response.count<limit,|n|offset==n);
+                yield response.rows;
+                if done{break;}
+                if response.count<limit{
+                    // Server capped the page. Discard any speculative successor.
+                    limit=response.count;
+                    sequential=true;
+                    break;
+                }
+            }
+            if done{break;}
+        }
+    }
+}
+
+async fn shows(p: &Provider) -> Result<HashMap<String, String>> {
     let mut ids = HashMap::new();
-    for start in (0..1000000).step_by(100) {
-        let Ok((rows, more)) = items(p, start, "Series").await else {
-            break;
-        };
-        for row in &rows {
-            if let Some(id) = catalog(row) {
+    let pages = pages(p, Listing::Library("Series"));
+    futures_util::pin_mut!(pages);
+    while let Some(rows) = pages.try_next().await? {
+        for row in rows {
+            if let Some(id) = catalog(&row) {
                 ids.insert(row["Id"].as_str().unwrap().to_owned(), id);
             }
         }
-        if rows.len() < 100 || !more {
-            break;
-        }
     }
-    ids
+    Ok(ids)
 }
 fn media(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
         let mut index=None;
         let prefix=if p.kind=="emby"{"/emby"}else{""};
-        for start in (0..1000000).step_by(100){
-            let (rows,more)=items(p,start,"Movie,Episode").await?;
+        let root=p.root()?;
+        let mut stream=std::pin::pin!(pages(p,Listing::Library("Movie,Episode")));
+        while let Some(rows)=stream.try_next().await?{
             for row in &rows{
                 let name=row["Name"].as_str().unwrap();
                 let series=row["SeriesId"].as_str();
@@ -320,21 +525,23 @@ fn media(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
                 let id=if group.is_none()&&series.is_none(){catalog(row)}
                 else if let Some(id)=numeric(&row["ProviderIds"]["Tvdb"]){Some(format!("tvdb:{id}"))}
                 else if let (Some(series),Some(a),Some(b))=(series,season,number){
-                    if index.is_none(){index=Some(shows(p).await);}
+                    if index.is_none(){index=Some(shows(p).await?);}
                     index.as_ref().and_then(|i|i.get(series)).map(|id|format!("{id}:{a}:{b}"))
                 }else{None};
                 let title=if let Some(group)=group{format!("{group} S{:02}E{:02} {name}",season.unwrap_or(1),number.unwrap_or(1))}else{name.to_owned()};
                 let episode=series.zip(season).zip(number).map(|((series,season),episode)|Episode{series,season,episode});
-                let url=p.root()?.join(&format!("{prefix}/Videos/{}/stream?Static=true",row["Id"].as_str().unwrap()))?;
+                let url=root.join(&format!("{prefix}/Videos/{}/stream?Static=true",row["Id"].as_str().unwrap()))?;
                 yield entry(&title,&url,group.unwrap_or("Movies"),row["RunTimeTicks"].as_i64().unwrap_or(10000000)/10000000,episode,id.as_deref().unwrap_or(""))?;
             }
-            if rows.len()<100||!more{break}
+
         }
     }
 }
 fn debrid(p: &Provider) -> impl Stream<Item = Result<Value>> + '_ {
     async_stream::try_stream! {
-        let data=bounded(p.get(downloads(p)?.as_str(),None).await?,4<<20).await?;
+        let response=p.get(downloads(p)?.as_str(),None).await?;
+        if response.status()!=200 {Err(anyhow!("Incomplete downloads"))?;}
+        let data=bounded(response,4<<20).await?;
         let rows:Vec<Value>=serde_json::from_slice(&data)?;
         if rows.len()>10000{Err(anyhow!("Too many files"))?;}
         for row in rows{

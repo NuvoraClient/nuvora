@@ -5,8 +5,23 @@ use serde_json::{Value, json};
 use std::{net::IpAddr, sync::LazyLock, time::Duration};
 use url::Url;
 
+// One cache per catalog download. Each request still validates every DNS
+// answer and reuses the pool only for the exact validated destination.
+type Pinned = (url::Origin, std::net::SocketAddr, Client);
+tokio::task_local! {static POOL:std::cell::RefCell<Option<Pinned>>;}
+pub async fn with_pool<T>(work: impl Future<Output = T>) -> T {
+    POOL.scope(Default::default(), work).await
+}
+
 #[derive(Debug)]
 pub struct Status(pub u16);
+#[derive(Debug)]
+pub(crate) struct RetryAfter(pub u64);
+impl std::fmt::Display for RetryAfter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Provider requested backoff")
+    }
+}
 impl std::fmt::Display for Status {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Provider rejected request")
@@ -241,6 +256,20 @@ impl Provider {
         headers: Option<HeaderMap>,
         body: Option<String>,
     ) -> Result<Response> {
+        self.request(link, method, range, headers, body, None).await
+    }
+    pub(crate) async fn conditional(&self, link: &str, tag: Option<&str>) -> Result<Response> {
+        self.request(link, Method::GET, None, None, None, tag).await
+    }
+    async fn request(
+        &self,
+        link: &str,
+        method: Method,
+        range: Option<&str>,
+        headers: Option<HeaderMap>,
+        body: Option<String>,
+        tag: Option<&str>,
+    ) -> Result<Response> {
         let mut current = link.to_owned();
         let mut anonymous = false;
         for hop in 0..=3 {
@@ -260,17 +289,39 @@ impl Provider {
                 permitted(first.ip(), local) && answers.all(|a| permitted(a.ip(), local)),
                 "Address unavailable"
             );
-            let client = Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(12))
-                .read_timeout(Duration::from_secs(20))
-                .resolve(host, first)
-                .build()?;
+            let client = if let Some(client) = POOL
+                .try_with(|p| {
+                    p.borrow()
+                        .as_ref()
+                        .filter(|(origin, addr, _)| *origin == target.origin() && *addr == first)
+                        .map(|(_, _, c)| c.clone())
+                })
+                .ok()
+                .flatten()
+            {
+                client
+            } else {
+                let client = Client::builder()
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .connect_timeout(Duration::from_secs(12))
+                    .read_timeout(Duration::from_secs(20))
+                    .resolve(host, first)
+                    .pool_max_idle_per_host(2)
+                    .build()?;
+                let _ =
+                    POOL.try_with(|p| p.replace(Some((target.origin(), first, client.clone()))));
+                client
+            };
             let mut req = client
                 .request(method.clone(), target.clone())
                 .header("accept-encoding", "identity")
                 .header("user-agent", "Nuvora/1");
+            if hop == 0
+                && let Some(tag) = tag
+            {
+                req = req.header("if-none-match", tag);
+            }
             if !anonymous {
                 req = self.authorize(req, &target)?;
                 if let Some(h) = &self.media
@@ -313,6 +364,29 @@ impl Provider {
             }
             let response = req.send().await?;
             let status = response.status().as_u16();
+            if matches!(status, 429 | 503)
+                && let Some(retry) = response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|h| h.to_str().ok())
+            {
+                let seconds = retry
+                    .parse()
+                    .ok()
+                    .or_else(|| {
+                        httpdate::parse_http_date(retry).ok().map(|t| {
+                            t.duration_since(std::time::SystemTime::now())
+                                .unwrap_or_default()
+                                .as_secs()
+                                + 1
+                        })
+                    })
+                    .unwrap_or(1);
+                return Err(anyhow::Error::new(Status(status)).context(RetryAfter(seconds)));
+            }
+            if status == 304 && hop == 0 && tag.is_some() {
+                return Ok(response);
+            }
             if hop < 3
                 && method == Method::GET
                 && headers.is_none()
