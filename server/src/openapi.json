@@ -4850,6 +4850,94 @@
           }
         }
       }
+    },
+    "/api/guide/counts": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "playlist",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "favorites",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "customGroup",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^[^\\u0000]*$"
+            },
+            "in": "query",
+            "name": "group",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "anchor",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "position",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exact visible channel count and rows before the anchor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["total", "preceding"],
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "preceding": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Guide position changed"
+          }
+        }
+      }
     }
   }
 }

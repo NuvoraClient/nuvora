@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { measure } from "./benchmark-postgres.ts";
 import { benchmarkServer } from "./benchmark-server.ts";
 
 const { app, db, session, upload } = await benchmarkServer();
@@ -227,6 +228,37 @@ try {
     );
     assert.equal(next.json().more, true);
   }
+  const get = async (url: string) => {
+    const response = await app.inject({ url, headers });
+    assert.equal(response.statusCode, 200);
+    return response.json();
+  };
+  const filteredPath = `/api/guide?ordered=true&start=${start}&group=Demo&after=3200`;
+  await measure("filtered guide with inline counts", async () => {
+    const page = await get(filteredPath + "&totals=true");
+    assert.equal(page.total, 2000);
+    assert.equal(page.preceding, 1600);
+  });
+  await measure("filtered grid", async () => {
+    const page = await get(filteredPath);
+    assert.equal(page.items[0].id, 3202);
+    assert.equal(page.total, undefined);
+  });
+  await measure("filtered counts", async () => {
+    assert.deepEqual(await get("/api/guide/counts?anchor=3202&position=3202&group=Demo"), {
+      total: 2000,
+      preceding: 1600,
+    });
+  });
+  await measure("deep programme pages", async (i) => {
+    const clock = start + 1800 * (440 + i);
+    const result = await get(
+      `/api/guide/search?q=Show&group=Demo&afterStart=${clock}&afterChannel=3998`,
+    );
+    assert.equal(result.items[0].id, 4000);
+    assert.equal(result.items[1].id, 2);
+    assert.equal(result.items[1].start, clock + 1800);
+  });
   const moveStart = performance.now();
   const move = await app.inject({
     method: "PUT",

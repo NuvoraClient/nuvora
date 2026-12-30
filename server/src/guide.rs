@@ -516,6 +516,11 @@ async fn search(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Search>
     for (enabled, sql, full) in [
         (true, include_str!("sql/guide-ties.sql"), false),
         (words.len() == 1, include_str!("sql/guide-heads.sql"), false),
+        (
+            q.after_start.is_some(),
+            include_str!("sql/guide-window.sql"),
+            false,
+        ),
         (true, include_str!("sql/guide-search.sql"), true),
     ] {
         if !enabled {

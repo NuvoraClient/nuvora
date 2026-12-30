@@ -44,6 +44,15 @@ internal class GuideGrid(
     val logos=mutableMapOf<Int,android.graphics.Bitmap>()
     private val pos = state.position
     private val page = state.page
+    private var counts = page.total?.let { GuideCounts(it, page.preceding) }
+
+    fun displayCounts(value: GuideCounts?) {
+        if (counts != value) {
+            counts = value
+            invalidate()
+        }
+    }
+
     private val items = page.items
     private val item get() = items[pos.row]
     private val schedules = items.map { it.slots(pos.start) }
@@ -263,7 +272,7 @@ internal class GuideGrid(
         val now = System.currentTimeMillis() / 1000
         val end = pos.left + span
         val middle = ruler / 2f
-        label(canvas, page.total?.let { "${page.preceding+pos.row+1} / $it" } ?: context.getString(R.string.guide_channels), 0f, channelWidth.toFloat(), middle, design.accent, true)
+        label(canvas, counts?.let { "${it.preceding + pos.row + 1} / ${it.total}" } ?: context.getString(R.string.guide_channels), 0f, channelWidth.toFloat(), middle, design.accent, true)
         var time = pos.left
         while (time < end) {
             label(canvas, times.getValue(time), x(time), x(time + TICK), middle, design.secondary, true)

@@ -19,6 +19,7 @@ pub fn register(r: &mut Routes) {
     r.add("/api/media/{id}/episodes", "get", get(episodes));
     r.add("/api/media/{id}/favorite", "put", put(favorite));
     r.add("/api/media/{id}/progress", "put", put(progress));
+    r.add("/api/guide/counts", "get", get(guide_counts));
     for path in ["/api/guide", "/api/guide/number", "/api/guide/channel"] {
         r.add(path, "get", get(guide))
     }
@@ -309,6 +310,54 @@ struct Window {
     media: Option<i32>,
     number: Option<i32>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct GuideCounts {
+    playlist: Option<i32>,
+    #[serde(default)]
+    favorites: bool,
+    custom_group: Option<i32>,
+    group: Option<String>,
+    anchor: i32,
+    position: i32,
+}
+async fn guide_counts(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Query(q): Query<GuideCounts>,
+) -> ApiResult {
+    if q.anchor <= 0
+        || q.position <= 0
+        || q.playlist.is_some_and(|i| i <= 0)
+        || q.custom_group.is_some_and(|i| i <= 0)
+        || q.group
+            .as_ref()
+            .is_some_and(|v| v.encode_utf16().count() > 256 || v.contains('\0'))
+    {
+        return Err(INVALID);
+    }
+    let owner = scoped(&app, &h).await?.0;
+    let sql = include_str!("sql/guide-counts.sql")
+        .replace("{source}", &source(q.playlist.is_some(), false))
+        .replace("{shown}", SHOWN);
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SELECT set_config('statement_timeout',CASE WHEN current_setting('statement_timeout')::interval BETWEEN interval '1 ms' AND interval '3 s' THEN current_setting('statement_timeout') ELSE '3s' END,true)").execute(&mut *tx).await?;
+    let (total, preceding) = sqlx::query_as::<_, (i32, i32)>(&sql)
+        .bind(owner)
+        .bind(q.position)
+        .bind(q.playlist)
+        .bind(q.favorites)
+        .bind(q.group)
+        .bind(q.custom_group)
+        .bind(q.anchor)
+        .persistent(false)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error(409, "Guide position changed"))?;
+    tx.commit().await?;
+    Ok(Json(json!({"total":total,"preceding":preceding})).into_response())
+}
+
 async fn guide(
     State(app): State<Shared>,
     h: HeaderMap,

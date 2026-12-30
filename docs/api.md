@@ -6,7 +6,7 @@ Responses include a server-generated `X-Request-Id`. Use it to correlate a failu
 
 ## Client compatibility
 
-`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. Example for the migration 52 server build
+`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 53 server returns the following values.
 
 ```json
 {
@@ -229,7 +229,9 @@ Migration 25 adds optional `archiveDays` to listings from an archive-enabled pla
 
 HTTP 201 returns `playbackId`, `zone` and the sensitive `liveUrl` used to construct the [archive request](providers.md#xtream-catch-up) on the device. Never play this URL as a fallback. Renew and release the reservation normally. Skip live start reporting and progress updates. Missing, changed, hidden, unauthorized or expired listings return 404. The account playback limit returns 409.
 
-Pass `totals=true` to include `total` for the current channel filters and `preceding` for the count before this page. Add the one-based row to `preceding` to show the current channel position.
+When `GET /me` advertises `guideCountsVersion: 1`, show the grid immediately. Once navigation settles, use authenticated `GET /guide/counts?anchor=42&position=37`. Send the first row’s `id` as `anchor`, its `channelPosition` as `position` and the same `playlist`, `favorites`, `group` and `customGroup` filters as the grid. The response contains only `total` and `preceding`. Both counts refer to the current visible channels in one snapshot. HTTP 409 means the row moved or is no longer visible. Discard results for a previous page, filter or profile. Keep the grid usable when the count is unavailable.
+
+For clients using inline counts, pass `totals=true` to include `total` for the current channel filters and `preceding` for the count before this page. Add the one-based row to `preceding` to show the current channel position.
 
 Use authenticated `GET /guide?ordered=true&start=1800000000&after=0&favorites=false` for the grid. Supply a nonnegative Unix timestamp in seconds. The optional `playlist` ID scopes both labels and listings to one enabled source. Set `favorites=true` to return only favorite live channels. The result uses the library page format, with at most 12 visible live channels in saved order. Pass `next` as `after` until it is null. Keep the same filters when paging.
 

@@ -10,15 +10,15 @@ import { portable } from "../core/sync.ts";
 import { migrations, postgresMigrations } from "../packages/database/schema.ts";
 import { testApp } from "./rust-installation.ts";
 
-test("Rust serves the beta 4 surface plus the authenticated catalog matching operation", async (t) => {
+test("Rust serves the beta 4 surface plus authenticated catalog and guide operations", async (t) => {
   const { app } = await testApp(t);
   const reference = JSON.parse(
     await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
   );
-  assert.equal(Object.keys(reference.paths).length, 146);
+  assert.equal(Object.keys(reference.paths).length, 147);
   assert.equal(
     Object.values(reference.paths as Record<string, object>).flatMap(Object.keys).length,
-    175,
+    176,
   );
   reference.info.version = serverVersion;
   assert.deepEqual((await app.inject({ url: "/api/openapi.json" })).json(), reference);

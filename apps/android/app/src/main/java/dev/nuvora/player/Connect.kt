@@ -849,10 +849,20 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         return data.getJSONArray("items").titles(1, playlist = request.playlist).singleOrNull()
     }
 
+    internal val deferredGuideCounts get() = (profile?.optInt("guideCountsVersion") ?: 0) >= 1
+
+    internal fun guideCounts(request: GuideRequest, first: Title): GuideCounts {
+        val data = call("guide/counts?anchor=${first.id}&position=${first.channelPosition}&${request.scope()}")
+        return GuideCounts(data.getInt("total"), data.getInt("preceding")).also {
+            require(it.preceding >= 0 && it.preceding < it.total)
+        }
+    }
+
     override fun timeline(request: GuideRequest): Page {
         val cursor = request.anchor?.let { "anchor=$it" } ?: "after=${request.after}"
         val path = "guide?ordered=true&start=${request.start}&$cursor&${request.scope()}"
-        val json = if (!request.nowNext) try { call("$path&totals=true") } catch (e:ServerError) {
+        val json = if (!request.nowNext && deferredGuideCounts) call(path)
+        else if (!request.nowNext) try { call("$path&totals=true") } catch (e:ServerError) {
             if(e.status!=400) throw e
             call(path)
         } else try {

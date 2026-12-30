@@ -143,6 +143,7 @@ try {
     );
     if (reference) {
       delete baseline.paths["/api/library/matches"];
+      delete baseline.paths["/api/guide/counts"];
       assert.deepEqual(api, baseline);
       const archived = new URL("../dist/beta4/", import.meta.url);
       const { archive } = await import(new URL("server/fixture-schema.ts", archived).href);

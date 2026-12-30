@@ -304,6 +304,13 @@ test("guide and playlist search respect edits, literal punctuation, visibility a
     assert.equal(page.total, 520);
     assert.equal(page.preceding, 0);
   }
+  assert.equal((await get("me")).guideCountsVersion, 1);
+  const counts = "guide/counts?anchor=120&position=120";
+  await api("", counts, undefined, 401);
+  await api(cookie, "guide/counts?position=120", undefined, 400);
+  await api(cookie, counts + "&playlist=2", undefined, 409);
+  await api(cookie, "guide/counts?anchor=120&position=121", undefined, 409);
+  assert.deepEqual(await get(counts), { total: 520, preceding: 119 });
   assert.deepEqual(ids(await get("library?playlist=1&q=Original")), []);
   assert.equal(ids(await get("library?playlist=1&q=Station")).length, 50);
   await db.query("INSERT INTO hidden_channels(owner,media,name) VALUES(1,4,'Hidden')");
@@ -315,6 +322,16 @@ test("guide and playlist search respect edits, literal punctuation, visibility a
     "INSERT INTO hidden_channels(owner,media,name) SELECT 1,id,'Hidden '||id FROM media WHERE id<=100 AND id<>4",
   );
   await db.query("UPDATE media SET favorite=true WHERE id=520");
+  assert.deepEqual(await get(counts + "&playlist=1&group=Main"), { total: 420, preceding: 19 });
+  assert.deepEqual(await get("guide/counts?anchor=520&position=520&favorites=true"), {
+    total: 1,
+    preceding: 0,
+  });
+  await api(cookie, "guide/counts?anchor=4&position=4", undefined, 409);
+  assert.deepEqual(
+    ids(await get("guide/search?q=Daily%20News&afterStart=1940&afterChannel=520")),
+    Array.from({ length: 50 }, (_, n) => n + 101),
+  );
   await db.query("UPDATE media SET live_watched=id*2");
   for (const path of ["library?q=Original", "library?playlist=1&q=Station"]) {
     assert.deepEqual(ids(await get(path + "&kind=favorites")), [520]);

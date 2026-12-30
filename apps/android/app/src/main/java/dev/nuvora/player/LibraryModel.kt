@@ -47,7 +47,9 @@ sealed interface Screen {
         val member: Member, var page: Page, var filter: Filter, var pageNumber: Int, val origin: String?,
         val playlistName: String? = null, val pageStarts: MutableMap<Int, Int> = mutableMapOf(0 to filter.after)
     ) : Screen
-    data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen
+    data class Timeline(val member: Member, val page: Page, val position: GuidePosition, val notice: Int? = null) : Screen {
+        internal val countRefresh = MutableStateFlow(0)
+    }
     data class ChannelGroups(
         val guide: Timeline, val item: Title?, val picker: GuideLookup?,
         val rows: List<ChannelGroup> = emptyList(), val focusId: Int? = null,
@@ -1536,6 +1538,24 @@ class LibraryModel @JvmOverloads internal constructor(
         return result
     }
 
+    internal suspend fun guideCounts(visible: Screen.Timeline): GuideCounts? {
+        val api = source as? Connect ?: return null
+        if (!api.deferredGuideCounts || state.value !== visible) return null
+        val first = visible.page.items.firstOrNull() ?: return null
+        val request = visible.position.request
+        val counts = try {
+            withContext(Dispatchers.IO) { api.guideCounts(request, first) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        return counts.takeIf {
+            state.value === visible && source === api && visible.position.request == request &&
+                it.total - it.preceding >= visible.page.items.size
+        }
+    }
+
     private fun canRetryGuide(error: Exception) = when (error) {
         is SessionStorageError -> false
         is ServerError -> error.status == 429 || error.status >= 500
@@ -1565,6 +1585,7 @@ class LibraryModel @JvmOverloads internal constructor(
             }
             return
         }
+        if (result == null && current() && visible.page.total == null) visible.countRefresh.value++
         if (result != null && current()) {
             timeline = result.position
             state.value = result

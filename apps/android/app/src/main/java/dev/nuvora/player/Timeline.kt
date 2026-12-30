@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.view.doOnDetach
 import androidx.core.view.doOnAttach
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -25,6 +26,8 @@ data class ChannelGroup(val id: Int, val name: String, val revision: Int, val me
 data class GuideRequest(val start: Long, val after: Int = 0, val favorites: Boolean = false,
                         val playlist: Int? = null, val group: String? = null, val customGroup: Int? = null,
                         val anchor: Int? = null, val nowNext: Boolean = false)
+
+internal data class GuideCounts(val total: Int, val preceding: Int)
 
 data class ChannelHit(val id:Int, val name:String)
 data class ProgrammeCursor(val start: Long, val channel: Int)
@@ -263,7 +266,19 @@ internal fun timelineView(
             grid.details=open
             grid.sidebar={ livePicker(grid,model,state) }
             grid.doOnAttach {
-                grid.doOnDetach { scope.cancel() }
+                val calls = PickerCalls()
+                grid.doOnDetach {
+                    calls.cancel()
+                    scope.cancel()
+                }
+                if (state.page.total == null) scope.launch(calls.context) {
+                    state.countRefresh.collectLatest {
+                        delay(200)
+                        val counts = model.guideCounts(state)
+                        ensureActive()
+                        if (model.screen.value === state && grid.isAttachedToWindow) grid.displayCounts(counts)
+                    }
+                }
                 scope.launch {
                     if(showLogos)for((id,url) in model.artwork(state,state.page.items,pos.playlist)) launch {
                         val image=runCatching { downloadArtwork(url,160) }.getOrNull() ?: return@launch
