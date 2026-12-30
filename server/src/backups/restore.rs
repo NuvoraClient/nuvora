@@ -526,9 +526,7 @@ pub async fn restore(
         lib.sync(db, &mut a.store, i, member, &selection).await?;
     }
     if library_rows >= crate::ingest::BULK_ROWS {
-        sqlx::query(crate::ingest::ANALYZE_MEDIA)
-            .execute(db)
-            .await?;
+        crate::ingest::analyze_catalog(db).await?;
     }
     Ok(())
 }

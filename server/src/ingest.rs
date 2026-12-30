@@ -24,7 +24,15 @@ pub fn register(r: &mut Routes) {
 }
 pub const RESTRICTED: Error = Error(403, "Playlist imports are restricted");
 pub const BULK_ROWS: usize = 5_000;
-pub const ANALYZE_MEDIA: &str = include_str!("sql/analyze-media.sql");
+const ANALYZE_MEDIA: &str = include_str!("sql/analyze-media.sql");
+
+pub async fn analyze_catalog(db: &mut sqlx::PgConnection) -> ApiResult<()> {
+    sqlx::query(ANALYZE_MEDIA).execute(&mut *db).await?;
+    sqlx::query("ANALYZE playlist_items,playlist_shows")
+        .execute(db)
+        .await?;
+    Ok(())
+}
 pub async fn owner(app: &Shared, h: &HeaderMap) -> ApiResult<i32> {
     let (owner, user) = scoped(app, h).await?;
     if user["canImport"] != true {
@@ -182,6 +190,12 @@ impl<'a> Batch<'a> {
         }
         if self.upload.is_none() && self.processed >= BULK_ROWS {
             sqlx::query(ANALYZE_MEDIA).execute(&self.app.db).await?;
+            // Quick uploads reuse media text and never publish show rows.
+            // Refresh the membership estimates without resampling all named
+            // playlist title expressions for every successive upload.
+            sqlx::query("ANALYZE playlist_items(playlist,media,kind,uses_media_text,usable)")
+                .execute(&self.app.db)
+                .await?;
         }
         Ok(json!({"skipped":skipped,"processed":self.processed}))
     }

@@ -429,11 +429,21 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     if let Some(id) = f.playlist {
         param!(id);
     }
+    let query = f.q.filter(|s| !s.is_empty());
+    let global_search = query.is_some() && f.playlist.is_none();
+    let mut page_kind = String::new();
     let mut filter = format!("owner=$1 AND visible AND {SHOWN}");
     match f.kind.as_deref() {
         Some("favorites") => filter.push_str(" AND favorite"),
         Some("continue") => filter.push_str(" AND seconds>0"),
         Some("liveHistory") => filter.push_str(" AND kind='live' AND live_watched IS NOT NULL"),
+        Some(k) if global_search => {
+            // Keep the term visible to the planner but pass the kind through
+            // the page. Otherwise a dominant kind can make a common term
+            // walk every earlier ID instead of seeking into library_kind.
+            page_kind = format!(", ${}::text AS media_kind", param!(k));
+            filter.push_str(" AND kind=page.media_kind");
+        }
         Some(k) => filter.push_str(&format!(" AND kind=${}", param!(k))),
         None => (),
     }
@@ -452,7 +462,6 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     if let Some(custom) = w.custom_group {
         filter.push_str(&format!(" AND id IN (SELECT cm.media FROM channel_group_members cm JOIN channel_groups cg ON cg.id=cm.group_id WHERE cg.owner=$1 AND cg.id=${})",param!(custom)))
     }
-    let query = f.q.filter(|s| !s.is_empty());
     let plain=ordered && f.playlist.is_some() && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM media WHERE owner=$1 AND visible AND channel_position IS NOT NULL)").bind(owner).fetch_one(&app.db).await?;
     let membership = plain
         && w.favorites != Some(true)
@@ -467,10 +476,15 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     } else {
         "id"
     };
-    let seek = if history && after > 0 {
-        "live_watched<$2".into()
+    let cursor = if global_search { "page.after_id" } else { "$2" };
+    let direction = if history && after > 0 { "<" } else { ">" };
+    let seek = format!("{order}{direction}{cursor}");
+    let key = if history {
+        "visit"
+    } else if ordered {
+        r#""channelPosition""#
     } else {
-        format!("{order}>$2")
+        "id"
     };
     let sort = if history { "DESC" } else { "ASC" };
     let extra = if history {
@@ -487,48 +501,53 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         FROM {from} WHERE {filter} AND {seek}"#
         )
     };
-    let sql = if let Some(q) = &query {
+    let sql = if global_search {
+        // A lateral cursor keeps rare global searches on the text index even
+        // when nearly every entry shares the same title prefix. Both original
+        // and edited names live on media, so there is no membership join.
+        let term = format!("plainto_tsquery('simple',${})", param!(query.as_deref()));
+        let offset = if page_kind.is_empty() {
+            ""
+        } else {
+            " OFFSET (SELECT 0)"
+        };
+        format!(
+            "WITH page AS MATERIALIZED (SELECT $2::int AS after_id, {count} AS fetch_count{page_kind})
+             SELECT /* library.page */ row_to_json(r) FROM page CROSS JOIN LATERAL (
+                 {} AND (to_tsvector('simple',title || ' ' || category) @@ {term}
+                   OR (kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
+                     AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term}))
+                 ORDER BY {order} {sort} LIMIT page.fetch_count{offset}
+             ) r ORDER BY r.{key} {sort}",
+            select("media")
+        )
+    } else if let Some(q) = &query {
         // Search the supplying table directly. Mixing playlist and media
         // columns in one OR makes PostgreSQL visit every membership. The
         // last branch handles edited live names, including original names
         // which have already matched, without returning a channel twice.
         let term = format!("plainto_tsquery('simple',${})", param!(q));
         let original = format!("to_tsvector('simple',title || ' ' || category) @@ {term}");
-        let tables: &[&str] = if f.playlist.is_some() {
-            &PLAYLIST_SEARCH
-        } else {
-            &["media"]
-        };
-        let mut branches = tables
+        let mut branches = PLAYLIST_SEARCH
             .iter()
             .map(|s| format!("{} AND {original}", select(s)))
             .collect::<Vec<_>>();
         if !matches!(f.kind.as_deref(), Some("vod" | "episode" | "radio")) {
             branches.push(format!("{} AND kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
                 AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term} AND NOT ({original})",
-                select(&source(f.playlist.is_some(),false))));
+                select(&source(true,false))));
         }
         // A literal page size heavily favors an ordered walk even for one
         // rare hit. For scoped joins PostgreSQL 18 also needs a nonconstant
         // zero offset to account for the cost of finding the first page on
         // repetitive titles. The actual cursor still uses the indexed key.
-        let offset = if f.playlist.is_some() {
-            " OFFSET (SELECT 0)"
-        } else {
-            ""
-        };
         let union = branches
             .iter()
-            .map(|s| format!("({s} ORDER BY {order} {sort} LIMIT (SELECT {count}){offset})"))
+            .map(|s| {
+                format!("({s} ORDER BY {order} {sort} LIMIT (SELECT {count}) OFFSET (SELECT 0))")
+            })
             .collect::<Vec<_>>()
             .join(" UNION ALL ");
-        let key = if history {
-            "visit"
-        } else if ordered {
-            r#""channelPosition""#
-        } else {
-            "id"
-        };
         format!(
             "SELECT /* library.page */ row_to_json(r) FROM ({union}) r ORDER BY r.{key} {sort} LIMIT {count}"
         )

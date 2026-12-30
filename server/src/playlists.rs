@@ -3,7 +3,7 @@ use crate::{
     api::*,
     auth::scoped,
     devices::display_name,
-    ingest::{ANALYZE_MEDIA, BULK_ROWS, lock, owner},
+    ingest::{BULK_ROWS, analyze_catalog, lock, owner},
     library::pattern,
 };
 use axum::{
@@ -450,7 +450,7 @@ async fn analyze_affected(db: &mut PgConnection) -> ApiResult<()> {
         .await?
         .is_some()
     {
-        sqlx::query(ANALYZE_MEDIA).execute(db).await?;
+        analyze_catalog(db).await?;
     }
     Ok(())
 }

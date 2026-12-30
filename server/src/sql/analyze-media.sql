@@ -12,5 +12,5 @@ BEGIN
       PERFORM pg_catalog.gin_clean_pending_list(idx);
     END LOOP;
   END IF;
-  ANALYZE media,playlist_items,playlist_shows;
+  ANALYZE media;
 END $refresh$;

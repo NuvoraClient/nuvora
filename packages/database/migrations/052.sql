@@ -28,23 +28,28 @@ BEGIN
   -- Expression statistics sample all kinds, including live channels.
   IF kind NOT IN ('vod','episode') THEN RETURN NULL; END IF;
   FOR attempt IN 1..2 LOOP
-    external_id := regexp_replace(external_id, '^imdb:', '');
-    IF external_id ~ '^(tt[0-9]{7,10}|tvdb:[1-9][0-9]{0,8})$'
-        OR (kind='vod' AND external_id ~ '^tmdb:[1-9][0-9]{0,8}$') THEN
-      RETURN external_id;
-    END IF;
-    IF kind='episode' THEN
-      parts := regexp_match(external_id, '^(tt[0-9]{7,10}|tmdb:[1-9][0-9]{0,8}):([0-9]{1,4}):([0-9]{1,5})$');
-      IF parts IS NOT NULL THEN
-        RETURN parts[1] || ':' || parts[2]::int || ':' || parts[3]::int;
+    -- Numeric playlist identifiers are common and cannot be catalog IDs.
+    IF starts_with(external_id,'imdb:') THEN external_id := substr(external_id,6); END IF;
+    IF starts_with(external_id,'t') THEN
+      IF external_id ~ '^(tt[0-9]{7,10}|tvdb:[1-9][0-9]{0,8})$'
+          OR (kind='vod' AND external_id ~ '^tmdb:[1-9][0-9]{0,8}$') THEN
+        RETURN external_id;
+      END IF;
+      IF kind='episode' THEN
+        parts := regexp_match(external_id, '^(tt[0-9]{7,10}|tmdb:[1-9][0-9]{0,8}):([0-9]{1,4}):([0-9]{1,5})$');
+        IF parts IS NOT NULL THEN
+          RETURN parts[1] || ':' || parts[2]::int || ':' || parts[3]::int;
+        END IF;
       END IF;
     END IF;
     EXIT WHEN attempt=2 OR (strpos(title,'[')=0 AND strpos(title,'{')=0);
     external_id := substring(title FROM '[\[{](tt[0-9]+|(?:tmdb|tvdb):[0-9:]+)[\]}]');
   END LOOP;
   IF kind='episode' THEN
-    parts := regexp_match(title COLLATE "pg_unicode_fast",
-      '(^.*?)(?<![[:alnum:]])[sS]([0-9]{1,4})[ ._-]*[eE]([0-9]{1,5})(?![0-9])');
+    IF strpos(title,'S')>0 OR strpos(title,'s')>0 THEN
+      parts := regexp_match(title COLLATE "pg_unicode_fast",
+        '(^.*?)(?<![[:alnum:]])[sS]([0-9]{1,4})[ ._-]*[eE]([0-9]{1,5})(?![0-9])');
+    END IF;
     IF parts IS NOT NULL THEN
       head := parts[1];
       season := parts[2]::int;
@@ -63,7 +68,9 @@ BEGIN
   RETURN NULL;
 END $$;
 
-CREATE INDEX catalog_matches ON playlist_items(catalog_key(title,provider,kind,season,episode),media,playlist)
+-- Fetch the matching membership for authorization and playback metadata.
+-- Keep the B-tree narrow so repeated keys can share posting lists.
+CREATE INDEX catalog_matches ON playlist_items(catalog_key(title,provider,kind,season,episode))
   WHERE usable AND kind IN ('vod','episode');
 CREATE INDEX catalog_shows ON playlist_shows(playlist,catalog_show(title),ref);
 -- Quick imports supply the canonical title and category until the playlist
@@ -91,7 +98,7 @@ CREATE STATISTICS playlist_channel_names ON (lower(title)) FROM playlist_items;
 
 -- Exact show lookup for track metadata, including pre-upgrade Xtream episodes.
 ALTER TABLE playlists ADD COLUMN catalog_digest text[];
-CREATE INDEX playlist_episodes ON playlist_items(playlist,media) WHERE kind='episode';
+CREATE INDEX playlist_episodes ON playlist_items(playlist) WHERE kind='episode';
 ALTER TABLE playlist_items ADD COLUMN art_key text;
 ALTER TABLE playlist_shows ADD COLUMN series text, ADD COLUMN source_revision integer,
   ADD COLUMN modified text, ADD COLUMN art_key text;
