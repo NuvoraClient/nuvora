@@ -1,10 +1,39 @@
 # Nuvora Server 0.2.0-beta.5
 
-Nuvora Server now runs as a single Rust executable. It serves the Dashboard and web bundle, manages playback and reads signed SMB shares. The Linux amd64 and arm64 runtime images no longer include Node.js or Java.
+**Beta 5 imported 2.6 million entries using less than half the memory beta 4 used sitting idle.**
 
-This is a server-only beta. Keep your Android installation. Connect protocol 4, sync version 5 and database migration 51 are unchanged.
+My goal for the Rust rewrite was to cut server memory use by 25%. In the largest import test, **peak memory fell by 85.3%**, from 347 MiB to just 51 MiB.
 
-In five paired tests on a Linux amd64 host, importing 2.6 million synthetic entries in 26 batches used 85.3% less peak server memory and took 12.5% less time than beta 4. Both servers had a two-CPU limit and 1 GiB of memory. PostgreSQL ran separately.
+**This is a server-only update.** Keep your Android beta 4 installation. Connect protocol 4, sync version 5 and PostgreSQL schema 51 are unchanged.
+
+## One title in 2.6 million
+
+The test library held 100,000 live channels, 500,000 movies and 2 million episodes. The biggest speedup came after the import.
+
+In the median run, beta 5 answered 95% of single-title searches in **1.80 milliseconds or less**. Beta 4 needed **1.61 seconds** to hit the same mark. Even when the search term matched every entry, beta 5 returned a page of 50 results in 1.83 ms at the 95th percentile (p95).
+
+| Same library, same hardware | Beta 4 | Beta 5 | Reduction |
+| --- | ---: | ---: | ---: |
+| Server memory at idle | 128.6 MiB | **19.7 MiB** | 84.7% |
+| Peak server memory during import | 346.6 MiB | **51.0 MiB** | 85.3% |
+| Time to import all 2.6 million entries | 3 min 32 s | **3 min 5 s** | 12.5% |
+| Server CPU time during import | 35.8 s | **17.4 s** | 51.5% |
+| Single-title search time (p95) | 1,605.38 ms | **1.80 ms** | 99.89% |
+| Broad search time (p95) | 2.43 ms | **1.83 ms** | 24.7% |
+
+These are medians from five paired runs on one Linux amd64 host. Each server had a limit of two CPUs and 1 GiB of RAM and imported the same synthetic data in 26 batches. The CPU and memory figures exclude PostgreSQL. [See the individual runs and reproduce the tests](https://github.com/NuvoraClient/nuvora/blob/server-v0.2.0-beta.5/docs/rust-migration.md#reproduce-the-measurements).
+
+## Eight hours, 13,775 playback starts, zero stuck slots
+
+With 16 simulated viewers searching a 100,000-channel library at once, search time at p95 fell **58%**, from 8.97 ms to 3.75 ms. Syncing 100,000 edits took **44% less time**, down from 25.9 seconds to 14.4 seconds.
+
+In a separate eight-hour test, simulated viewers started 13,775 playback sessions, ran 68,875 searches and sent just as many heartbeats. **All 1,900 rounds ended with every playback slot free.** This tested session handling without streaming video.
+
+## One Rust executable, same library
+
+The entire server now runs in Rust. A single executable serves the Dashboard and web bundle, manages playback and reads signed SMB shares. Both Linux images (amd64 and arm64) ship without Node.js or Java.
+
+Compatibility tests covered all 174 beta 4 API operations and upgrades from all 51 database versions. On both architectures, even a favorite saved in beta 5 was still there after switching back to beta 4.
 
 ## Upgrade from server beta 4
 
