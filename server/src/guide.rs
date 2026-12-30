@@ -446,10 +446,8 @@ async fn channels(
     }
     let owner = scoped(&app, &h).await?.0;
     let all = "(SELECT * FROM media WHERE $3::int IS NULL) all_media";
-    let named;
     let sources: &[&str] = if q.playlist.is_some() {
-        named = crate::library::playlist_search("");
-        &[&named, crate::library::QUICK_SEARCH]
+        &crate::library::PLAYLIST_SEARCH
     } else {
         &[all]
     };

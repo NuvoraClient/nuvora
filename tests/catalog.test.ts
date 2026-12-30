@@ -307,6 +307,23 @@ test("guide and playlist search respect edits, literal punctuation, visibility a
   await db.query("INSERT INTO hidden_channels(owner,media,name) VALUES(1,4,'Hidden')");
   assert.deepEqual(ids(await get("guide/channels?q=News&playlist=1")), []);
   assert.equal((await get("guide?start=2000&ordered=true&totals=true&playlist=1")).total, 519);
+  // A page of text hits can contain no visible or favorited channels.
+  // Apply membership, visibility and user filters before the page limit.
+  await db.query(
+    "INSERT INTO hidden_channels(owner,media,name) SELECT 1,id,'Hidden '||id FROM media WHERE id<=100 AND id<>4",
+  );
+  await db.query("UPDATE media SET favorite=true WHERE id=520");
+  assert.deepEqual(ids(await get("library?playlist=1&q=Station&kind=favorites")), [520]);
+  const first = await get("library?playlist=1&q=Station");
+  assert.deepEqual(
+    ids(first),
+    Array.from({ length: 50 }, (_, i) => 101 + i),
+  );
+  assert.equal(first.next, 150);
+  assert.deepEqual(
+    ids(await get("library?playlist=1&q=Station&after=150")),
+    Array.from({ length: 50 }, (_, i) => 151 + i),
+  );
   await db.query("UPDATE playlists SET enabled=false");
   assert.deepEqual(ids(await get("library?playlist=1&q=Station")), []);
   assert.equal((await get("guide?start=2000&ordered=true&totals=true&playlist=1")).total, 0);

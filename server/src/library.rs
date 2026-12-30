@@ -386,10 +386,10 @@ pub(super) fn source(scoped: bool, seek: bool) -> String {
 }
 // Limit each source before merging. A union inside the FROM clause can
 // sort every matching channel before serving the first page.
-pub(super) const QUICK_SEARCH: &str = include_str!("sql/quick-search.sql");
-pub(super) fn playlist_search(candidates: &str) -> String {
-    include_str!("sql/playlist-search.sql").replace("{candidates}", candidates)
-}
+pub(super) const PLAYLIST_SEARCH: [&str; 2] = [
+    include_str!("sql/playlist-search.sql"),
+    include_str!("sql/quick-search.sql"),
+];
 async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     let guide = w.start.is_some();
     let limit = if guide { 12 } else { 50 };
@@ -430,15 +430,13 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         param!(id);
     }
     let mut filter = format!("owner=$1 AND visible AND {SHOWN}");
-    let mut kind = String::new();
     match f.kind.as_deref() {
         Some("favorites") => filter.push_str(" AND favorite"),
         Some("continue") => filter.push_str(" AND seconds>0"),
         Some("liveHistory") => filter.push_str(" AND kind='live' AND live_watched IS NOT NULL"),
-        Some(k) => kind = format!(" AND kind=${}", param!(k)),
+        Some(k) => filter.push_str(&format!(" AND kind=${}", param!(k))),
         None => (),
     }
-    filter.push_str(&kind);
     if let Some(id) = w.media {
         filter.push_str(&format!(" AND id=${}", param!(id)))
     }
@@ -496,22 +494,15 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         // which have already matched, without returning a channel twice.
         let term = format!("plainto_tsquery('simple',${})", param!(q));
         let original = format!("to_tsvector('simple',title || ' ' || category) @@ {term}");
-        let mut branches = if f.playlist.is_some() {
-            // Plan the membership search before joining playback details.
-            // Otherwise the cost of testing visibility can favor a parallel
-            // walk through every title for even a single rare match.
-            let candidates = if order == "id" {
-                format!("AND media>$2{kind} AND {original} ORDER BY media OFFSET 0")
-            } else {
-                format!("AND {original}")
-            };
-            vec![
-                select(&playlist_search(&candidates)),
-                format!("{} AND {original}", select(QUICK_SEARCH)),
-            ]
+        let tables: &[&str] = if f.playlist.is_some() {
+            &PLAYLIST_SEARCH
         } else {
-            vec![format!("{} AND {original}", select("media"))]
+            &["media"]
         };
+        let mut branches = tables
+            .iter()
+            .map(|s| format!("{} AND {original}", select(s)))
+            .collect::<Vec<_>>();
         if !matches!(f.kind.as_deref(), Some("vod" | "episode" | "radio")) {
             branches.push(format!("{} AND kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
                 AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term} AND NOT ({original})",
@@ -549,11 +540,22 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
             select(&from_clause)
         )
     };
-    let mut rows = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
+    let page = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
         // A generic plan loses the term frequency that decides between those indexes.
-        .persistent(query.is_none())
-        .fetch_all(&app.db)
-        .await?;
+        .persistent(query.is_none());
+    let mut rows = if f.playlist.is_some() && query.is_some() {
+        // For one short page, parallel scans can visit the entire playlist
+        // for a rare title or sort thousands of common hits in each worker.
+        // Keep the planner settings local to this search on the pooled connection.
+        let mut tx = app.db.begin().await?;
+        sqlx::query("SELECT set_config('jit','off',true),set_config('max_parallel_workers_per_gather','0',true)")
+            .execute(&mut *tx).await?;
+        let rows = page.fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        rows
+    } else {
+        page.fetch_all(&app.db).await?
+    };
     let more = rows.len() > limit;
     rows.truncate(limit);
     attach(
