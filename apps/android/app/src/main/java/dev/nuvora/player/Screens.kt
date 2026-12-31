@@ -1224,7 +1224,7 @@ internal class Screens(
                         empty.visibility = View.VISIBLE
                         empty.setText(R.string.working)
                         try {
-                            model.filterLibrary(state, query)
+                            model.filterLibrary(state, query) { empty.setText(R.string.search_indexing) }
                             titles.items = state.page.items
                             titles.clearArtwork()
                             emptyMessage()
@@ -1237,7 +1237,10 @@ internal class Screens(
                 loadOnScroll({ state.page.next != null },viewport=visibleRows) {
                     val current = state.filter
                     val cursor = requireNotNull(state.page.next)
-                    val next = model.readMore(state) { it.library(current.copy(after=cursor)) }
+                    val next = model.whileIndexing {
+                        if (state.filter !== current) throw kotlinx.coroutines.CancellationException()
+                        model.readMore(state) { it.library(current.copy(after=cursor)) }
+                    }
                     if (state.filter !== current) return@loadOnScroll
                     state.pageStarts[titles.items.size] = cursor
                     titles.items = titles.items + next.items

@@ -24,6 +24,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal suspend fun <T> retryIndexing(notice: suspend () -> Unit, read: suspend () -> T): T {
+    var announced = false
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        try { return read() }
+        catch (_: SearchIndexing) {
+            if (!announced) notice()
+            announced = true
+            delay(2000)
+        }
+    }
+}
+
 sealed interface Screen {
     data class Profiles(val viewers:List<Viewer>,val offline:Boolean,val error:String?=null,
         val requestedViewer:String?=null, val previewToken:String?=null):Screen
@@ -1188,6 +1201,11 @@ class LibraryModel @JvmOverloads internal constructor(
         }
     }
 
+    internal suspend fun <T> whileIndexing(
+        notice: () -> Unit = { Toast.makeText(getApplication(), R.string.search_indexing, Toast.LENGTH_SHORT).show() },
+        read: suspend () -> T
+    ): T = retryIndexing({ withContext(Dispatchers.Main) { notice() } }, read)
+
     private suspend fun load(api: LibrarySource, restored: Member? = null): Screen {
         val request = filter
         val scope = scopedList?.name
@@ -1202,7 +1220,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     return@withContext Screen.Profiles(api.viewers(),false)
                 if (home) Screen.Home(member, api.home(), api.origin).also {
                     if(api is Connect && api.supportsSync) { store.remember(api);syncNow() }
-                } else Screen.Library(member, api.library(request), request, number, api.origin, scope)
+                } else Screen.Library(member, whileIndexing { api.library(request) }, request, number, api.origin, scope)
             } catch(e:java.io.IOException) {
                 if(!home || api !is Connect || !transientFailure(e))throw e
                 val cached=store.cached(api) ?: throw e
@@ -3504,7 +3522,7 @@ class LibraryModel @JvmOverloads internal constructor(
                     reader.reset()
                     guideUrl=guideFromHeader(header)
                 }
-                return api.publish(target.copy(portal = isPortal), reader, ::report) { job.ensureActive() }
+                return api.publish(target.copy(portal = isPortal, replayCache = if (selected == null) getApplication<Application>().cacheDir else null), reader, ::report) { job.ensureActive() }
             }
             val result = when {
                 file != null -> requireNotNull(file()).use(::publish)
@@ -3551,9 +3569,9 @@ class LibraryModel @JvmOverloads internal constructor(
 
     // Update only the results while the IME owns the editor. readMore checks
     // both the active screen and the source again after the asynchronous read.
-    internal suspend fun filterLibrary(screen: Screen.Library, query: String) {
+    internal suspend fun filterLibrary(screen: Screen.Library, query: String, notice: () -> Unit = {}) {
         val next = screen.filter.copy(query = query, after = 0)
-        val page = readMore(screen) { it.library(next) }
+        val page = whileIndexing(notice) { readMore(screen) { it.library(next) } }
         filter = next
         cursors.clear()
         resetFocus()

@@ -5,6 +5,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.KeyGenerator
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -35,6 +37,26 @@ class XtreamBenchmarkTest {
             }
             val api = Connect.login(origin, "viewer", env.getValue("NUVORA_FIXTURE_PASSWORD"))
             measure("connected", provider, channels, api, Connect(api.session))
+            api.me()
+            val feed = buildString {
+                repeat(5000) { n ->
+                    append("#EXTINF:60,Demo $n (2024)\nhttps://demo.invalid/movie/$n.mp4\n")
+                }
+            }
+            fun replace(text: String) {
+                val previous = api.playlists().singleOrNull { it.name == "Personal" }
+                val target = PlaylistTarget("Personal", previous, replayCache = app.cacheDir)
+                val saved = api.publish(target, text.byteInputStream(), {}, {})
+                assertEquals(ImportSummary(5000, 0), saved.result)
+                assertNotEquals(previous?.handle, saved.handle)
+            }
+            replace(feed)
+            replace(feed)
+            val renamed = feed.replace("Demo 0 ", "Renamed ")
+            replace(renamed)
+            val list = api.playlists().single { it.name == "Personal" }
+            assertEquals("Renamed (2024)", api.library(Filter(playlist = list.id, query = "Renamed")).items.single().title)
+            replace(renamed.replace("/movie/0.", "/movie/other."))
             api.logout()
             println("CATALOG completed")
         }
@@ -117,7 +139,13 @@ class XtreamBenchmarkTest {
             val searches = LongArray(50) { index ->
                 val movie = "Movie ${channels * 5 - index}"
                 val start = System.nanoTime()
-                val match = reader.library(Filter(query = movie)).items.single()
+                val match = runBlocking {
+                    withTimeout(60000) {
+                        retryIndexing({ println("CATALOG $mode waiting for search") }) {
+                            reader.library(Filter(query = movie)).items.single()
+                        }
+                    }
+                }
                 assertEquals(movie, match.title)
                 (System.nanoTime() - start) / 1000
             }

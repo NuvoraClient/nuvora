@@ -42,9 +42,9 @@ private fun InputStream.block(bytes: ByteArray, checkActive: () -> Unit): Int {
 // A provider may stream once and offer no validators. Compare only complete inputs.
 // Never put raw links in the cache. Unlink the scratch file before the first write,
 // and discard the per-run key even if parsing or publication fails.
-private fun <T> compareStream(
-    cache: File, input: InputStream, checkActive: () -> Unit, digest: MessageDigest,
-    expected: String, matched: () -> T, changed: (InputStream) -> T
+internal fun <T> encryptedReplay(
+    cache: File, input: InputStream, checkActive: () -> Unit, observe: (ByteArray, Int) -> Unit,
+    matched: () -> T?, changed: (InputStream) -> T
 ): T {
     val file = File.createTempFile("refresh-", null, cache)
     try {
@@ -62,7 +62,7 @@ private fun <T> compareStream(
                     if (size == 0) break
                     total += size
                     if (total > MAX_BYTES) throw PlaylistTooLarge()
-                    digest.update(bytes, 0, size)
+                    observe(bytes, size)
                     val payload = if (size == BLOCK) bytes else bytes.copyOf(size)
                     val encrypted = Envelope.encrypt(key, payload, blocks.toString().toByteArray(), cipher)
                     data.writeInt(encrypted.size)
@@ -72,7 +72,7 @@ private fun <T> compareStream(
                 }
             }
             checkActive()
-            if (digest.signature() == expected) return matched()
+            matched()?.let { return it }
             val data = DataInputStream(source)
             val chunks = (0 until blocks).asSequence().map { index ->
                 checkActive()
@@ -129,5 +129,6 @@ internal fun SQLiteDatabase.refreshFeed(
     }
     if (length < BLOCK) return if (first == old.first) reuse() else store(stream)
     if (cache.usableSpace < MAX_BYTES * 2) return store(stream)
-    return compareStream(cache, stream, checkActive, digest, old.first, ::reuse, ::store)
+    return encryptedReplay(cache, stream, checkActive, { bytes,n -> digest.update(bytes,0,n) },
+        { if (digest.signature() == old.first) reuse() else null }, ::store)
 }

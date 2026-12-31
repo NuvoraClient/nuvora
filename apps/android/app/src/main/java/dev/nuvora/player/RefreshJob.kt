@@ -184,7 +184,7 @@ internal class RefreshWorker(
                 api.importGuide(row, input, {}, ::check, plan.keep, plan.discovered)
                 store.finish(plan, true, RefreshResult.UPDATED, now)
             } else {
-                val target = PlaylistTarget(row.name, row, automatic = true)
+                val target = PlaylistTarget(row.name, row, automatic = true, replayCache = context.cacheDir)
                 val result = api.publish(target, input, {}, ::check)
                 links.save(result.handle, url)
                 store.finish(plan, false, RefreshResult.UPDATED, now, result.handle)

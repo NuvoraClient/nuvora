@@ -28,7 +28,8 @@ data class Playlist(val id: Int, val name: String, val enabled: Boolean, val rev
 }
 data class PlaylistTarget(val name: String, val previous: Playlist? = null, val guide: Boolean = false,
                           val portal: Boolean = false, val keepUnmatched: Boolean = false, val automatic: Boolean = false,
-                          val parts: Int = previous?.parts ?: 15, val append: Boolean = false)
+                          val parts: Int = previous?.parts ?: 15, val append: Boolean = false,
+                          val replayCache: java.io.File? = null)
 data class Published(val handle: String, val result: ImportSummary)
 
 internal const val MAX_ORDER_SIZE = 10_000

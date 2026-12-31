@@ -1,10 +1,38 @@
 package dev.nuvora.player
 
 import javax.crypto.KeyGenerator
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectTest {
+    @Test fun indexingRetryCancelsAndOtherServiceErrorsPropagate() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val marker = java.util.concurrent.atomic.AtomicBoolean(true)
+        server.createContext("/api/library") { request ->
+            if (marker.get()) request.responseHeaders.set("X-Nuvora-Error", "SEARCH_INDEXING")
+            request.sendResponseHeaders(503, -1)
+            request.close()
+        }
+        server.start()
+        try {
+            val api = Connect(Session("http://127.0.0.1:${server.address.port}", "a".repeat(64)))
+            fun search() = api.library(Filter(query = "Example"))
+            assertThrows(SearchIndexing::class.java) { search() }
+            var notices = 0
+            runBlocking {
+                assertNull(withTimeoutOrNull(250) { retryIndexing({ notices++ }) { search() } })
+            }
+            assertEquals(1, notices)
+            marker.set(false)
+            val error = assertThrows(ServerError::class.java) {
+                runBlocking { retryIndexing({ fail() }) { search() } }
+            }
+            assertFalse(error is SearchIndexing)
+        } finally { server.stop(0) }
+    }
+
     @Test fun onlyCompatibilityConflictsLeaveConnectedMode() {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1",0),0)
         var unsupported = true

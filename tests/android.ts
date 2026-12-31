@@ -111,6 +111,8 @@ try {
   ).json();
   const other = await cookie(member);
   let revocations = 0;
+  let comparisons = 0;
+  let fallbackUploads = 0;
   let offline = false;
   let offlineActivity = false;
   let offlineRenewal = false;
@@ -177,6 +179,8 @@ try {
       if (personal(req, res)) return;
       if (benchmark && catalogFixture(req, res, channels)) return;
       if (portalFixture(req, res) || xtreamFixture(req, res)) return;
+      if (req.url?.endsWith("/comparison")) comparisons++;
+      if (comparisons && req.url === "/api/playlist-uploads") fallbackUploads++;
       if (req.url === "/fixture/picker") {
         void preparePicker()
           .then(() => res.writeHead(204).end())
@@ -448,6 +452,8 @@ try {
       );
       for (const line of report.match(/CATALOG [^\n<]+/g) ?? []) console.log(line);
       assert.ok(report.includes("CATALOG completed"));
+      assert.equal(comparisons, 6, "Each replacement compares and submits one patch");
+      assert.equal(fallbackUploads, 1, "Only the address change resends the whole playlist");
       assert.deepEqual(await db.query("SELECT 1 FROM playlist_uploads LIMIT 1"), []);
     } else {
       assert.equal(revocations, 1);

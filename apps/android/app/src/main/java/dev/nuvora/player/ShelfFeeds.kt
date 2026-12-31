@@ -247,7 +247,7 @@ internal class ShelfFeed(private val definition:JSONObject,private val cinema:Ci
         for(input in inputs.filter { it.id !in finished }){
             ensureActive()
             try {
-                val page=fetch(input)
+                val page=model.whileIndexing { fetch(input) }
                 val ids=page.map { it.id }
                 if(page.isNotEmpty() && lastPage.put(input.id,ids)==ids)finished.add(input.id)
                 else tiles+=page

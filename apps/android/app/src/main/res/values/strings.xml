@@ -782,4 +782,5 @@
     <string name="source_searching">Finding the best available source…</string>
     <string name="source_previous">Finding your previous source…</string>
     <item type="id" name="live_progress" />
+    <string name="search_indexing">Search indexing</string>
 </resources>

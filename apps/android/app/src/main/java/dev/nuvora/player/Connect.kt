@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 open class ServerError(val status: Int) : IOException()
+internal class SearchIndexing : ServerError(503)
 internal class UnsupportedClient(val origin: String) : ServerError(409)
 internal val clientHeader = "android/${BuildConfig.VERSION_CODE}/${BuildConfig.CONNECT_PROTOCOL}"
 class UnsupportedStream : IOException()
@@ -161,7 +162,7 @@ private fun request(
             connectTimeout = 8000
             // The final atomic publish can take longer than the upload on large libraries.
             readTimeout = when {
-                payload?.has("upload") == true -> 120_000
+                payload?.has("upload") == true || (path.endsWith("/comparison") && payload?.has("changes") == true) -> 120_000
                 path.startsWith("media/") && path.endsWith("/playback") -> 35_000
                 path.endsWith("/addon") && payload?.optString("resource")=="stream" -> 40_000
                 path.endsWith("/streams") || path.endsWith("/episodes") ||
@@ -209,6 +210,8 @@ private fun request(
         val status = connection.responseCode
         if (status == 409 && connection.getHeaderField("X-Nuvora-Error") == "CLIENT_UNSUPPORTED")
             throw UnsupportedClient(origin)
+        if (status == 503 && connection.getHeaderField("X-Nuvora-Error") == "SEARCH_INDEXING")
+            throw SearchIndexing()
         if (status !in 200..299) throw ServerError(status)
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
@@ -670,6 +673,31 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     override fun publish(target: PlaylistTarget, input: InputStream, report: (Int) -> Unit,
                          checkActive: () -> Unit): Published {
+        val list = target.previous
+        val cache = target.replayCache
+        if (list != null && cache != null && !list.quick && list.connection == null &&
+            !list.xtream && !list.portal && !target.portal && !target.append && !target.guide &&
+            list.parts == 15 && target.parts == 15 && (profile?.optInt("playlistDeltaVersion") ?: 0) >= 1 &&
+            cache.usableSpace >= 1024L * 1024 * 1024) {
+            val path = "playlists/${list.id}/comparison"
+            val query = JSONObject().put("revision", list.revision)
+            val blocks = call(path, "POST", query).optJSONArray("blocks")
+            if (blocks != null && blocks.length() in 1..4096) {
+                val patch = PlaylistDelta(blocks)
+                return encryptedReplay(cache, input, checkActive, patch::observe, {
+                    patch.finish()?.let { changes ->
+                        checkActive()
+                        val saved = call(path, "POST", query.put("changes",changes))
+                        if (saved.optBoolean("full")) null
+                        else Published(saved.getString("handle"), ImportSummary(saved.getInt("processed"),0))
+                    }
+                }, { replay -> fullUpload(target,replay,checkActive) })
+            }
+        }
+        return fullUpload(target,input,checkActive)
+    }
+
+    private fun fullUpload(target: PlaylistTarget, input: InputStream, checkActive: () -> Unit): Published {
         val path = if (target.portal) "portal-uploads" else "playlist-uploads"
         val staged = request(origin, if(target.parts==15) path else "$path?parts=${target.parts}", "POST", null, session) { output ->
             copyPlaylist(input, output, checkActive = checkActive)
