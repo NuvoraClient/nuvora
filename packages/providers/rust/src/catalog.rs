@@ -2,16 +2,16 @@ use anyhow::{Result, ensure};
 use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 
-fn valid(ok: bool) -> Result<()> {
+pub(super) fn valid(ok: bool) -> Result<()> {
     ensure!(ok, "Invalid provider catalog");
     Ok(())
 }
-fn bounded(actual: usize, limit: usize) -> Result<()> {
+pub(super) fn bounded(actual: usize, limit: usize) -> Result<()> {
     ensure!(actual <= limit, "Provider catalog exceeds size limit");
     Ok(())
 }
 
-const LIMIT: usize = 4 << 20;
+pub(super) const LIMIT: usize = 4 << 20;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Catalog {
@@ -21,7 +21,7 @@ pub enum Catalog {
 }
 
 impl Catalog {
-    fn limits(self) -> (usize, usize) {
+    pub(super) fn limits(self) -> (usize, usize) {
         match self {
             Self::Portal => (64 << 20, 200_000),
             Self::Categories => (512 << 20, 500_000),
@@ -40,30 +40,6 @@ pub fn rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
             let value:Value=serde_json::from_slice(&row?)?;
             if value.is_object(){yield value}else{valid(kind!=Catalog::Portal)?}
         }
-    }
-}
-
-// Exact row boundaries are independent of network reads. Include the size
-// of every row in the digest so whitespace and embedded delimiters are safe.
-pub(crate) fn blocks(res: reqwest::Response) -> impl Stream<Item = Result<(String, Vec<Vec<u8>>)>> {
-    use sha2::{Digest, Sha256};
-    async_stream::try_stream! {
-        let mut stream=std::pin::pin!(raw_rows(res,Catalog::Titles));
-        let mut hash=Sha256::new();
-        let mut rows=Vec::with_capacity(256);
-        let mut size=0;
-        while let Some(raw)=stream.next().await {
-            let raw=raw?;
-            hash.update((raw.len() as u32).to_be_bytes());
-            hash.update(&raw);
-            size+=raw.len();
-            rows.push(raw);
-            if rows.len()==256||size>=1024*1024{
-                yield (hex::encode(hash.finalize_reset()),std::mem::take(&mut rows));
-                size=0;
-            }
-        }
-        if !rows.is_empty(){yield (hex::encode(hash.finalize()),rows);}
     }
 }
 

@@ -13,9 +13,38 @@ use tokio::{
 struct Section {
     dependency: String,
     etag: Option<String>,
-    file: File,
     buffer: Vec<u8>,
-    sizes: Vec<usize>,
+    send: tokio::sync::mpsc::Sender<Vec<u8>>,
+    written: tokio::task::JoinHandle<Result<(File, Vec<usize>)>>,
+}
+impl Section {
+    fn new(app: &Shared, dependency: &str, etag: Option<&str>) -> Result<Self> {
+        let mut file = File::from_std(tempfile::tempfile_in(&app.home)?);
+        let app = app.clone();
+        // Keep at most one pending frame behind the writer. A failed read
+        // drops the sender. Replay waits for every authenticated write.
+        let (send, mut recv) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+        let written = tokio::spawn(async move {
+            let mut sizes = Vec::new();
+            while let Some(frame) = recv.recv().await {
+                let sealed = app
+                    .vault
+                    .seal_bytes(frame)
+                    .map_err(|_| anyhow::anyhow!("Catalog encryption failed"))?;
+                file.write_all(&sealed).await?;
+                sizes.push(sealed.len());
+            }
+            file.flush().await?;
+            Ok((file, sizes))
+        });
+        Ok(Self {
+            dependency: dependency.to_owned(),
+            etag: etag.map(str::to_owned),
+            buffer: Vec::new(),
+            send,
+            written,
+        })
+    }
 }
 pub struct Cache {
     app: Shared,
@@ -35,34 +64,24 @@ impl Replay for Cache {
         name: &'static str,
         dependency: &'a str,
         etag: Option<&'a str>,
-        (digest, rows): &'a Block,
+        block: &'a Block,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let section = match self.sections.entry(name) {
                 std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::hash_map::Entry::Vacant(e) => e.insert(Section {
-                    dependency: dependency.to_owned(),
-                    etag: etag.map(str::to_owned),
-                    file: File::from_std(tempfile::tempfile_in(&self.app.home)?),
-                    buffer: Vec::new(),
-                    sizes: Vec::new(),
-                }),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(Section::new(&self.app, dependency, etag)?)
+                }
             };
             let b = &mut section.buffer;
-            b.extend_from_slice(digest.as_bytes());
-            b.extend_from_slice(&(rows.len() as u32).to_le_bytes());
-            for row in rows {
-                b.extend_from_slice(&(row.len() as u32).to_le_bytes());
-                b.extend_from_slice(row);
-            }
+            b.extend_from_slice(&(block.bytes().len() as u32).to_le_bytes());
+            b.extend_from_slice(block.bytes());
             if b.len() >= 512 * 1024 {
-                let sealed = self
-                    .app
-                    .vault
-                    .seal_bytes(std::mem::take(b))
-                    .map_err(|_| anyhow::anyhow!("Catalog encryption failed"))?;
-                section.file.write_all(&sealed).await?;
-                section.sizes.push(sealed.len());
+                section
+                    .send
+                    .send(std::mem::take(b))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Catalog write failed"))?;
             }
             Ok(())
         })
@@ -71,16 +90,18 @@ impl Replay for Cache {
         let Section {
             dependency: original,
             etag,
-            mut file,
+            written,
             buffer,
-            sizes,
+            send,
         } = self.sections.remove(name)?;
         if original != dependency {
             return None;
         }
+        drop(send);
         let app = self.app.clone();
         Some((
             Box::pin(async_stream::try_stream! {
+                let (mut file,sizes)=written.await??;
                 file.rewind().await?;
                 let mut tail=Some(buffer);
                 for size in sizes.into_iter().map(Some).chain([None]){
@@ -91,15 +112,8 @@ impl Replay for Cache {
                     }else{tail.take().unwrap()};
                     let mut b=bytes.as_slice();
                     while !b.is_empty(){
-                        let digest=std::str::from_utf8(take(&mut b,64)?)?.to_owned();
-                        let count=length(&mut b)?;
-                        if !(1..=256).contains(&count){Err(anyhow::anyhow!("Invalid block length"))?;}
-                        let mut rows=Vec::with_capacity(count);
-                        for _ in 0..count{
-                            let len=length(&mut b)?;
-                            rows.push(take(&mut b,len)?.to_vec());
-                        }
-                        yield (digest,rows)
+                        let size=length(&mut b)?;
+                        yield Block::replay(take(&mut b,size)?)?;
                     }
                 }
             }),

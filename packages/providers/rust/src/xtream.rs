@@ -136,7 +136,7 @@ pub async fn account(p: &Provider) -> Result<Option<Value>> {
 // Always check account status, output formats and category names/order first.
 // The caller owns encrypted temporary storage. Only a fully consumed 200
 // response can be replayed, and only during this particular refresh.
-pub type Block = (String, Vec<Vec<u8>>);
+pub use crate::catalog_blocks::Block;
 pub type Blocks = futures_util::stream::BoxStream<'static, Result<Block>>;
 pub trait Replay: Send {
     fn save<'a>(
@@ -215,6 +215,7 @@ fn catalog<'a>(
             let url=target(p,&action,None)?;
             let key=hex::encode(dependency.finalize());
             let previous=&validation.prior[section];
+            let same=sparse&&previous["dependencies"]==key;
             let cached=validation.restored.as_mut().and_then(|cache|cache.take(section,&key));
             let replayed=cached.is_some();
             let mut blocks:Blocks=if let Some((blocks,etag))=cached{
@@ -247,18 +248,18 @@ fn catalog<'a>(
                 .filter(|s|response.url()==&url&&crate::feeds::strong_tag(s)){
                 validation.tags[section]=json!({"etag":etag,"dependencies":key});
             }
-            Box::pin(catalog::blocks(response))
+            Box::pin(crate::catalog_blocks::blocks(response,same.then_some(&previous["blocks"])))
             };
             let mut stamps=Vec::new();
-            let same=sparse&&previous["dependencies"]==key;
             if !same{valid_shape=false;}
             while let Some(raw)=blocks.next().await{
                 let block=raw?;
                 if sparse && let Some(cache)=&mut validation.cache{cache.save(section,&key,validation.tags[section]["etag"].as_str(),&block).await?;}
-                let (digest,raw)=block;
-                if !replayed {validation.bytes+=raw.iter().map(|v|v.len() as u64).sum::<u64>();}
+                let digest=&block.digest;
+                let size=block.bytes().len();
+                if !replayed {validation.bytes+=(size-block.count) as u64;}
                 let prior=&previous["blocks"][stamps.len()];
-                if same&&prior[0]==digest&&prior[1].as_str().is_some(){
+                if same&&prior[0]==digest.as_str()&&prior[1].as_str().is_some()&&prior[2]==size&&prior[3]==block.count{
                     validation.skipped_blocks+=1;
                     stamps.push(prior.clone());
                     reuse=true;
@@ -268,8 +269,8 @@ fn catalog<'a>(
                 changed_blocks+=1;
                 let mut shape=Sha256::new();
                 let mut accepted=0;
-                for bytes in raw{
-                let row:Value=serde_json::from_slice(&bytes)?;
+                for bytes in block.rows()?{
+                let row:Value=serde_json::from_slice(bytes)?;
                 if !row.is_object(){continue}
                 let mut code=id(&row["category_id"]);
                 if code.is_empty(){code="0".into()}
@@ -314,7 +315,7 @@ fn catalog<'a>(
                 if validation.compare_blocks {
                     let shape=hex::encode(shape.finalize());
                     if prior[1]!=shape || live || accepted==0{valid_shape=false}
-                    stamps.push(json!([digest,shape]));
+                    stamps.push(json!([digest,shape,size,block.count]));
                 }
             }
             if validation.compare_blocks{

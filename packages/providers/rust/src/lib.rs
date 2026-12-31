@@ -5,6 +5,7 @@ mod test_fixture;
 
 pub mod addon;
 mod catalog;
+mod catalog_blocks;
 pub mod cloud;
 pub mod details;
 pub mod feeds;
