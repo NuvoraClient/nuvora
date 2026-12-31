@@ -76,7 +76,7 @@ private fun rebuildItems(db: SQLiteDatabase, keepLogo: Boolean) {
 internal fun removeChannelOrder(db: SQLiteDatabase) {
     removeLogos(db)
     val statements = db.rawQuery("""SELECT sql FROM sqlite_master WHERE tbl_name='media'
-        AND type IN ('trigger','index') AND sql IS NOT NULL AND name NOT IN ('channel_order','live_channel_order')""", null).use { rows ->
+        AND type IN ('trigger','index') AND sql IS NOT NULL AND name NOT IN ('channel_order','live_channel_order','moved_channels')""", null).use { rows ->
         buildList { while (rows.moveToNext()) add(rows.getString(0)) }
     }
     db.execSQL("""CREATE TABLE legacy_media(
@@ -638,7 +638,7 @@ class LocalLibraryTest {
         val moved = listOf(original.last(), original.first(), original[1])
         library().use { local ->
             assertEquals(original, local.playlists())
-            assertEquals(21, local.readableDatabase.version)
+            assertEquals(22, local.readableDatabase.version)
             local.reorderPlaylists(original.map { it.id }, moved.map { it.id })
         }
         library().use { local ->

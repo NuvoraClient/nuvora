@@ -431,7 +431,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             }
         }
 
-        fun savedEpisodes():JSONArray {
+        fun savedEpisodes(portable:Boolean=false):JSONArray {
             require(scope.offlineScope())
             return db.rawQuery("""SELECT e.work,e.episode,e.data,p.data FROM episode_progress e
                 LEFT JOIN play_points p ON p.scope=e.scope AND p.work=e.work AND p.playable=e.episode
@@ -442,6 +442,7 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
                     if(!rows.isNull(3)) {
                         val value=JSONObject(read(rows.getBlob(3),"point:"+rows.getString(1)))
                         val checkpoint = ContinueItem.decode(value).portable().put("watched",value.optBoolean("watched"))
+                        if(portable)checkpoint.put("media",0)
                         point.put("checkpoint",checkpoint)
                     }
                     result.put(point.put("work",rows.getString(0)))
@@ -450,16 +451,16 @@ internal class UnifiedStore(context: Context, databaseName:String, private val m
             }
         }
 
-        fun loadEpisodes(items:JSONArray) {
+        fun loadEpisodes(items:JSONArray,portable:Boolean=false) {
             require(scope.offlineScope())
             for(row in items.objectsList()) {
-                val work=row.getString("work")
+                val work=row.optJSONObject("checkpoint")?.let { positionDigest(scope,it.getString("id")) } ?: row.getString("work")
                 val id=row.getString("id")
                 val episode=positionDigest(work,id)
                 val fraction=row.getDouble("fraction")
                 require(work.length==44 && fraction in 0.0..1.0)
                 row.optJSONObject("checkpoint")?.let { value ->
-                    val item=ContinueItem.decode(value)
+                    val item=ContinueItem.decode(value).let { if(portable)it.copy(media=0) else it }
                     require(work==positionDigest(scope,item.play.film.id) && id==(item.play.episode?.id ?: item.play.film.id))
                     progress(item,value.optBoolean("watched"))
                 }

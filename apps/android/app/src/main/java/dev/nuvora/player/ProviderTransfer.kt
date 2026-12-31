@@ -60,6 +60,7 @@ internal class ProviderTransfer(private val context:Context,private val addons:A
             if(row.portal)continue
             val plan=refresh.read("$library:${row.id}")?.takeIf { it.matches(row) }
             val item=JSONObject().put("name",row.name).put("handle",row.handle).put("xtream",row.xtream)
+            item.put("parts",row.parts).put("schedule",plan?.playlist?.json()).put("guideSchedule",plan?.guide?.json())
             if(row.linked)item.put("address",links.read(row.handle))
             if(plan?.encrypted!=null)item.put("guide",refresh.guideUrl(plan))
             sources.put(item)

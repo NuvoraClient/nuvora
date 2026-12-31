@@ -22,7 +22,7 @@ internal class PortableArchive private constructor(val material:ByteArray,privat
         require(raw.size>=53 && raw.copyOfRange(0,8).contentEquals(header))
         require(raw.copyOfRange(8,24).contentEquals(material.copyOf(16)))
         return JSONObject(String(Envelope.decrypt(secret,raw.copyOfRange(24,raw.size),header)))
-            .also { require(it.getInt("version")==1) }
+            .also { require(it.getInt("version")==1 || purpose==FILE && it.getInt("version")==2 && it.optString("kind")=="offline") }
     }
     companion object {
         const val FILE="Nuvora01"

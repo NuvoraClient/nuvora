@@ -26,7 +26,7 @@ internal class LocalLibrary(
     private val context: Context,
     val localScope:String="local",
     private val wrappingKey: () -> SecretKey = ::libraryKey
-) : SQLiteOpenHelper(context, if(localScope.startsWith("direct-"))"$localScope.db" else offlineDatabase(localScope), null, 21), LibrarySource {
+) : SQLiteOpenHelper(context, if(localScope.startsWith("direct-"))"$localScope.db" else offlineDatabase(localScope), null, 22), LibrarySource {
     constructor(context:Context,wrappingKey:()->SecretKey):this(context,"local",wrappingKey)
     private val viewer by lazy { LocalProfiles(context).list().find { it.id==localScope } }
     init { setWriteAheadLoggingEnabled(true) }
@@ -68,6 +68,7 @@ internal class LocalLibrary(
         db.createLineup()
         db.createGroupOrder()
         db.createFeedSnapshots()
+        db.createRecovery()
         db.execSQL("ALTER TABLE playlist_shows ADD COLUMN provider TEXT")
     }
 
@@ -93,6 +94,7 @@ internal class LocalLibrary(
             db.createFeedSnapshots()
             db.execSQL("DELETE FROM feed_snapshots")
         }
+        if(oldVersion<22)db.createRecovery()
         if(oldVersion<21) db.execSQL("ALTER TABLE playlist_shows ADD COLUMN provider TEXT")
     }
 
@@ -396,6 +398,7 @@ internal class LocalLibrary(
         flush()
         if (target != null) db.execSQL("DROP TABLE entries")
         if (committed == 0) throw InvalidPlaylist()
+        if(target==null)db.transaction { reconnectPersonal() }
         return ImportSummary(committed,result.skipped)
     }
 
@@ -584,6 +587,7 @@ internal class LocalLibrary(
             if (playlists().none { it.id==previous.id && it.revision==previous.revision && it.enabled }) throw ServerError(409)
             execSQL("CREATE TEMP TABLE affected(media INTEGER PRIMARY KEY)")
             val result = replaceItems(target, previous.id, input, report, checkActive)
+            reconnectPersonal()
             return@transaction Published(previous.handle, result)
         }
         val handle = UUID.randomUUID().toString()
@@ -615,6 +619,7 @@ internal class LocalLibrary(
             }
             replaceItems(target, id, stream, report, checkActive)
         }
+        reconnectPersonal()
         Published(handle, result)
     }
 

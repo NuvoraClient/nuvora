@@ -24,6 +24,17 @@ internal class LocalProfiles(private val context: Context) {
         Viewer(id,item.getString("name"),item.getString("avatar"),item.has("verifier"))
     }.toList() }
 
+    // Offline restores only edit the active profile. Its existing PIN verifier
+    // belongs to this installation and is never serialized or replaced.
+    fun restoreAppearance(id:String,appearance:JSONObject) {
+        val profiles=entries()
+        val row=profiles.getJSONObject(id)
+        val name=appearance.getString("name").trim()
+        val avatar=appearance.getString("avatar")
+        require(id.offlineScope() && name.length in 1..48 && avatar in listOf("violet","mint","rose","sky","amber","blue"))
+        row.put("name",name).put("avatar",avatar)
+        store.edit { putString("entries",profiles.toString()) }
+    }
     private fun derive(pin:String,salt:ByteArray):ByteArray {
         val spec=PBEKeySpec(pin.toCharArray(),salt,210000,256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }

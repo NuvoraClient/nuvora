@@ -23,6 +23,11 @@ internal class SourcePreferences(context: Context, private val scope: String,
 
     fun overridden(key: String) = device && !locked(key) && values("device").has(key)
 
+    fun portable():JSONObject {
+        require(scope.offlineScope())
+        return values("rules").copyKeys(sourceRuleKeys).put("sourceOrder",JSONArray(saved(false))).put("metadataProvider",metadata)
+    }
+
     fun seed(journal: SyncJournal) {
         if (prefs.contains("$scope.metadata")) journal.edit("metadataProvider", metadata, true)
         if (prefs.contains("$scope.order")) journal.edit("sourceOrder", JSONArray(saved(false)), true)

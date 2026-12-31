@@ -22,6 +22,7 @@ import java.io.InputStream
 import java.util.UUID
 
 private const val JOB=4207
+private const val RECONNECT=4208
 private val writing=Mutex()
 internal fun backupInProgress() = writing.isLocked
 
@@ -155,23 +156,36 @@ internal class OfflineBackups(private val context:Context,private val profileSco
         }
     }
 
-    private suspend fun collect(parts:Set<String>,secrets:Boolean)=stores { local,store,providers ->
+    private suspend fun collect(selected:Set<String>,secrets:Boolean)=stores { local,store,providers ->
+        val parts=selected.map { if(it=="Library")"Providers" else it }.toSet()
+        require(backupParts.containsAll(parts))
         val index=store.library(profileScope)
-        val data=JSONObject().put("version",1).put("kind","offline").put("created",System.currentTimeMillis())
+        val data=JSONObject().put("version",2).put("kind","offline").put("created",System.currentTimeMillis())
             .put("parts",JSONArray(parts.toList())).put("secrets",secrets)
+        if("Settings" in parts){
+            val viewer=LocalProfiles(context).list().single { it.id==profileScope }
+            data.put("viewer",JSONObject().put("name",viewer.name).put("avatar",viewer.avatar))
+            data.put("sourcePreferences",SourcePreferences(context,profileScope).portable())
+        }
         if("Settings" in parts)data.put("theme",local.me().theme).put("tracks",JSONObject(settings.raw(profileScope).portable()))
             .put("catalog",JSONObject(index.settings(),arrayOf("language","small")))
             .put("customization",Customization(context).account(profileScope))
             .put("tabs",JSONArray(layouts.order(profileScope,"tabs"))).put("rows",JSONArray(layouts.order(profileScope,"rows")))
         if("Lists" in parts)data.put("lists",index.savedLists())
-        if ("Activity" in parts) data.put("episodes",index.savedEpisodes())
-            .put("resume",JSONArray(index.continuing().map { it.portable() }))
+        if ("Activity" in parts) data.put("episodes",index.savedEpisodes(portable=true))
+            .put("resume",JSONArray(index.continuing().map { it.portable().put("media",0) }))
         if("Providers" in parts) {
             data.put("providers",providers.descriptions())
-            if(secrets)data.put("credentials",providers.export(local.playlists(),profileScope))
+            if(secrets) {
+                val saved=providers.export(local.playlists(),profileScope)
+                val sources=(saved.remove("playlists") as JSONArray).objectsList().filter { it.has("address") || it.has("guide") }
+                val waiting=pending().map { readSource(it) }
+                saved.put("sources",JSONArray((waiting+sources).distinctBy { it.getString("handle") }))
+                data.put("credentials",saved)
+            }
         }
         val job=currentCoroutineContext()
-        local.backupPayload(data,secrets,parts) { job.ensureActive() }
+        local.backupPayload(data,parts) { job.ensureActive() }
     }
 
     suspend fun create(password:String,parts:Set<String>,secrets:Boolean,schedule:Boolean,days:Int,keep:Int,clock:ClockSchedule?=null)=writing.withLock {
@@ -215,7 +229,19 @@ internal class OfflineBackups(private val context:Context,private val profileSco
         val data=PortableArchive.derive(password,text).decrypt(text)
         require(data.getString("kind")=="offline")
         val parts=data.getJSONArray("parts")
-        require(parts.length() in 1..backupParts.size && (0 until parts.length()).all { parts.getString(it) in backupParts })
+        if(data.getInt("version")==1) {
+            require(parts.length() in 1..5)
+            data.put("legacy",true)
+            val normalized=(0 until parts.length()).map { parts.getString(it) }.filter { it!="Library" }.distinct().toMutableList()
+            if((0 until parts.length()).any { parts.getString(it)=="Library" } && "Settings" !in normalized) {
+                normalized.add("Settings")
+                data.put("legacyChannelsOnly",true)
+            }
+            data.put("parts",JSONArray(normalized))
+            data.put("personal",legacyPersonal(data.remove("tables") as? JSONObject ?: JSONObject()))
+        }
+        val available=data.getJSONArray("parts")
+        require(available.length() in 0..backupParts.size && (0 until available.length()).all { available.getString(it) in backupParts })
         return data
     }
 
@@ -226,11 +252,27 @@ internal class OfflineBackups(private val context:Context,private val profileSco
         write("recovery",PortableArchive.derive(password).encrypt(before))
         stores { local,store,providers ->
             val index=store.library(profileScope)
-            val rebuild=replace && secrets && "Library" in parts
             val activity="Activity" in parts
             val incoming=if("Providers" in parts)data.getJSONArray("providers") else null
-            val credentials=if(incoming!=null && secrets)data.getJSONObject("credentials") else null
-            val theme=if("Settings" in parts)data.getString("theme").also {
+            val credentials=if(incoming!=null && secrets)JSONObject(data.getJSONObject("credentials").toString()) else null
+            val sources=credentials?.let {
+                val rows=it.optJSONArray("sources") ?: it.getJSONArray("playlists")
+                it.put("playlists",JSONArray())
+                rows.objectsList().filter { row->row.has("address") || row.has("guide") }
+            }.orEmpty()
+            val queued=sources.distinctBy { it.opt("address") ?: it.getString("handle") }.associate { row ->
+                val handle=UUID.fromString(row.getString("handle")).toString()
+                if(row.has("address")){
+                    val url=row.getString("address")
+                    if(row.getBoolean("xtream"))Xtream.restore(url) else playlistUrl(url)
+                }
+                if(row.has("guide"))playlistUrl(row.getString("guide"))
+                require(row.getString("name").matches(playlistName) && row.optInt("parts",15) in 1..15)
+                for(key in listOf("schedule","guideSchedule"))row.optJSONObject(key)?.let { require(RefreshStatus.read(it).hours in 0..24) }
+                val id="restore-$handle"
+                id to Base64.encodeToString(Envelope.encrypt(playlistKey(),row.toString().toByteArray(),"$profileScope/$id".toByteArray()),Base64.NO_WRAP)
+            }
+            val theme=if("Settings" in parts && !data.optBoolean("legacyChannelsOnly"))data.getString("theme").also {
                 require(it in listOf("dark","light","oled"))
                 data.getJSONObject("tracks")
                 if(data.has("customization"))validateCustomization(data.getJSONObject("customization"))
@@ -242,7 +284,7 @@ internal class OfflineBackups(private val context:Context,private val profileSco
             } else null
             fun commit(publish:()->Unit) {
                 local.writableDatabase.transaction {
-                    if(rebuild||activity)local.restoreLibrary(data.getJSONObject("tables"),rebuild,activity)
+                    local.restorePersonal(data.getJSONArray("personal"),parts,replace)
                     if(theme!=null)local.setTheme(theme)
                     store.writableDatabase.transaction {
                         if("Lists" in parts) {
@@ -251,8 +293,8 @@ internal class OfflineBackups(private val context:Context,private val profileSco
                         }
                         if(activity) {
                             if(replace)index.clearProgress()
-                            index.loadEpisodes(data.getJSONArray("episodes"))
-                            for(row in data.getJSONArray("resume").objectsList().asReversed())index.progress(ContinueItem.decode(row))
+                            index.loadEpisodes(data.getJSONArray("episodes"),portable=true)
+                            for(row in data.getJSONArray("resume").objectsList().asReversed())index.progress(ContinueItem.decode(row).copy(media=0))
                         }
                         publish()
                         if(theme!=null) {
@@ -262,14 +304,22 @@ internal class OfflineBackups(private val context:Context,private val profileSco
                             index.configure(fields)
                         }
                         if(incoming!=null)providers.applyOrder(incoming)
-                        if(rebuild && credentials!=null)providers.restoreLinks(credentials,local.playlists(),profileScope)
                     }
                 }
             }
             if(credentials!=null) {
-                providers.import(credentials,if(rebuild)emptyList() else local.playlists(),profileScope,::commit) {}
+                providers.import(credentials,local.playlists(),profileScope,::commit) {}
+                if(queued.isNotEmpty()) {
+                    prefs.edit(commit=true){ queued.forEach { (id,value)->putString(id,value) } }
+                    context.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(RECONNECT,ComponentName(context,BackupJob::class.java))
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
+                }
             } else commit {}
-            if("Settings" in parts) {
+            if(theme!=null) {
+                data.optJSONObject("viewer")?.let { LocalProfiles(context).restoreAppearance(profileScope,it) }
+                data.optJSONObject("sourcePreferences")?.let { prefs ->
+                    SourcePreferences(context,profileScope).sync(JSONObject(),null,prefs::opt)
+                }
                 val track=data.getJSONObject("tracks")
                 settings.save(profileScope,settings.raw(profileScope).overlay { track.opt(it) })
                 Customization(context).restore(data.optJSONObject("customization") ?: JSONObject(),replace,profileScope)
@@ -277,19 +327,79 @@ internal class OfflineBackups(private val context:Context,private val profileSco
             }
         }
     }
+    fun pending()=prefs.all.keys.filter { it.startsWith("restore-") }
+    private fun readSource(id:String):JSONObject {
+        val wrapped=Base64.decode(prefs.getString(id,null),Base64.NO_WRAP)
+        return JSONObject(String(Envelope.decrypt(playlistKey(),wrapped,"$profileScope/$id".toByteArray())))
+    }
+
+    suspend fun reconnect() {
+        val job=currentCoroutineContext()
+        for(id in pending()) {
+            job.ensureActive()
+            try {
+                val item=readSource(id)
+                val address=item.opt("address") as? String
+                val links=PlaylistLinks(context,null,profileScope,::playlistKey)
+                LocalLibrary(context,profileScope).use { local ->
+                    val rows=links.list(local.playlists(),emptySet())
+                    val previous=rows.singleOrNull { it.handle==item.getString("handle") }
+                        ?: rows.singleOrNull { it.linked && links.read(it.handle)==address }
+                    if(previous?.enabled==false)return@use
+                    if(previous==null && address==null)return@use
+                    val target=PlaylistTarget(item.getString("name"),previous,automatic=true,parts=item.optInt("parts",15))
+                    fun publish(input:InputStream)=local.publish(target,input,{},{job.ensureActive()})
+                    var handle=previous?.handle
+                    if(address!=null) {
+                        val xtream=item.getBoolean("xtream")
+                        val published=if(xtream) {
+                            val (account,choice)=Xtream.restore(address)
+                            account.playlist(choice,{job.ensureActive()},::publish)
+                        } else {
+                            lateinit var result:Published
+                            downloadPlaylist(playlistUrl(address)){result=publish(it)}
+                            result
+                        }
+                        handle=published.handle
+                        links.save(published.handle,address,xtream)
+                        if(previous!=null)links.forget(previous.handle)
+                    }
+                    val row=links.list(local.playlists(),emptySet()).single { it.handle==handle }
+                    val store=RefreshStore(context)
+                    store.published(profileScope,row)
+                    if(item.has("guide"))store.queueGuide(profileScope,row,item.getString("guide"))
+                    for(xml in listOf(false,true)){
+                        val status=item.optJSONObject(if(xml)"guideSchedule" else "schedule")?.let(RefreshStatus::read) ?: continue
+                        if(status.hours>0)store.configure(profileScope,row,xml,status.hours,clock=status.schedule)
+                    }
+                }
+                prefs.edit { remove(id) }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){ /* Keep the encrypted work item for JobScheduler retry. */ }
+        }
+    }
 }
 
 class BackupJob:JobService() {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
-    private var running:Job?=null
+    private val running=java.util.concurrent.ConcurrentHashMap<Int,Job>()
     override fun onStartJob(params:JobParameters):Boolean {
-        running=scope.launch {
-            val retry=runCatching { LocalProfiles(applicationContext).list().forEach { OfflineBackups(applicationContext,it.id).due() } }.isFailure
+        running[params.jobId]=scope.launch {
+            var retry=false
+            for(profile in LocalProfiles(applicationContext).list()){
+                val backups=OfflineBackups(applicationContext,profile.id)
+                if(runCatching {
+                    if(params.jobId==RECONNECT){
+                        backups.reconnect()
+                        if(backups.pending().isNotEmpty())retry=true
+                    }else backups.due()
+                }.isFailure)retry=true
+            }
             ensureActive()
             jobFinished(params,retry)
         }
         return true
     }
-    override fun onStopJob(params:JobParameters):Boolean { running?.cancel();return true }
+    override fun onStopJob(params:JobParameters):Boolean { running.remove(params.jobId)?.cancel();return true }
     override fun onDestroy() { scope.cancel();super.onDestroy() }
 }

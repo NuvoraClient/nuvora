@@ -58,13 +58,13 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
             setText(default);body.addView(this)
         }
         fun option(title:String,selected:Boolean)=CheckBox(activity).apply { text=title;isChecked=selected;body.addView(this) }
-        info(if(name==null)"Save your passphrase separately. You need it to restore this file." else name)
+        info(if(name==null)"Playlists and libraries are excluded. Save your passphrase separately." else name)
         val secret=input("Passphrase · at least 12 characters")
         val timing=if(automatic)ScheduleEditor(Design(activity),"Backup schedule",backups.days,backups.clock,true)
             .also { body.addView(it.button) } else null
         val keep=if(automatic){info("Keep 1–90 automatic copies");input("Copies",backups.keep.toString())}else null
         val sections=if(name==null)backupParts.associateWith { option(it,true) } else emptyMap()
-        val credentials=if(name==null)option("Include private playlist links and eligible provider credentials",false) else null
+        val credentials=if(name==null)option("Include private connection addresses and credentials",false) else null
         val dialog=present(AlertDialog.Builder(activity).setTitle(if(name!=null)"Restore" else if(automatic)"Automatic backups" else "Create backup")
             .setView(ScrollView(activity).apply { addView(body) }).setNegativeButton("Cancel",null)
             .setPositiveButton(if(name==null)"Save" else "Preview",null))
@@ -87,9 +87,9 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
                 val array=data.getJSONArray("parts")
                 val parts=List(array.length()){ array.getString(it) }
                 val selected=parts.toMutableSet()
-                val count=data.optJSONObject("tables")?.optJSONArray("media")?.length() ?: 0
+                val count=data.getJSONArray("personal").length()
                 val privateLinks=data.getBoolean("secrets")
-                val partsDialog=present(AlertDialog.Builder(activity).setTitle("Restore · $count titles")
+                val partsDialog=present(AlertDialog.Builder(activity).setTitle("Restore · $count personal records")
                     .setMultiChoiceItems(parts.toTypedArray(),BooleanArray(parts.size){true}) { _,i,on ->
                         if(on)selected.add(parts[i])else selected.remove(parts[i])
                     }.setNegativeButton("Cancel",null).setPositiveButton("Review",null))
@@ -102,20 +102,18 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
                             message("Restored. A recovery copy was saved.")
                             model.reload()
                         }
-                        val canReplace=privateLinks && "Library" in selected
-                        val warning=if(canReplace && "Activity" !in selected)"Include Activity to replace a library with playback history or favorites. Merge keeps your playlists."
-                            else if(canReplace)"Replace rebuilds playlists and removes existing entries. Merge updates matching activity only."
-                            else "Sources without private links must be relinked. Existing playlists stay in place."
+                        val warning=(if(data.optBoolean("legacy"))"Older file · Playlists, titles, artwork and guide listings will be skipped. The original file stays unchanged. " else "")+
+                            "Existing libraries stay in place. Linked sources refresh in the background. Reimport local files manually."
                         present(AlertDialog.Builder(activity).setTitle("Confirm restore")
                             .setMessage(selected.joinToString()+"\n\n"+warning+" Settings take the saved values. A recovery copy will be created before import."+
                                 if(privateLinks && "Providers" in selected)" Saved providers and shares will be contacted." else "")
                             .setNegativeButton("Cancel",null).setNeutralButton("Merge") { _,_->apply(false) }
-                            .apply { if(canReplace || "Lists" in selected || "Activity" in selected)setPositiveButton("Replace") { _,_->apply(true) } })
+                            .apply { if("Lists" in selected || "Activity" in selected)setPositiveButton("Replace") { _,_->apply(true) } })
                     }
             }
         }
     }
-    val scheduled=if(backups.automatic)(backups.clock?.label() ?: "Every ${backups.days} days")+" · keep ${backups.keep}" else "Automatic backups off"
+    val scheduled=(if(backups.pending().isEmpty())"" else "Connection refresh pending. ")+if(backups.automatic)(backups.clock?.label() ?: "Every ${backups.days} days")+" · keep ${backups.keep}" else "Automatic backups off"
     val last=if(backups.last>0)"\nLast automatic copy · "+DateFormat.getDateTimeInstance().format(Date(backups.last)) else ""
     fun chooseBackup(delete:Boolean) {
         task("Reading backups",{backups.names()}) { names ->
