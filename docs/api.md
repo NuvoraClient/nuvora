@@ -6,7 +6,7 @@ Responses include a server-generated `X-Request-Id`. Use it to correlate a failu
 
 ## Client compatibility
 
-`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 58 server returns the following values.
+`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 59 server returns the following values.
 
 ```json
 {
@@ -53,6 +53,8 @@ Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 
 
 ## Video versions
 
+A broad library search that cannot prove a full page while its index is pending returns HTTP 503 with `X-Nuvora-Error: SEARCH_INDEXING`, JSON code `SEARCH_INDEXING` and `Retry-After: 2`. Keep the current query and cursor, indicate **Search indexing**, and retry after two seconds while the screen is active. Cancel when the query changes. Exact matches, ordinary browsing and playback remain available. Other 503 responses follow their normal error handling.
+
 With `catalogVersion: 4` or later in `GET /me`, use authenticated `POST /library/matches` for the picker. Send the selected profile and the normal request headers. The response contains `items` and never includes a stream URL. A movie request can be as small as
 
 ```json
@@ -64,6 +66,7 @@ With `catalogVersion: 4` or later in `GET /me`, use authenticated `POST /library
 - For `kind: "episode"` include integer `season` and `episode`, for example `1` and `3`. Use episode IDs or series IDs with coordinates such as `tmdb:459:1:3`. A bare series name without a year is a candidate only within a specified playlist. Confirm the show and coordinates before offering it.
 - Movies and episodes return the version fields below. Supply `playlist` for one membership or `exclude` for up to 256 playlists already checked separately. Supply up to 200 positive media IDs in `corrected` to recheck manual links against current visibility and permissions. Page by increasing media ID with `after`. All three modes return up to 200 rows. Continue after a full page and stop on a short page.
 - A busy pool can return 503. An expired statement or episode check returns 504. Keep available choices and allow a retry. Ordinary playback authorization still applies.
+- The `libraryImports` object reports the last successful managed refresh through publication (`lastUsableMs`), pending generations (`pendingIndexes`), cumulative background build time and failures (`backgroundIndexMs`, `indexFailures`), shared provider reads (`sharedReads`) and raw source bytes omitted from personal replacements (`deltaSavedBytes`). Pending work survives restart. Process counters reset.
 - Administrator `GET /overview` includes process counters under `sourceChecks` and `libraryImports`. The `libraryUpgrade` object reports total, completed, running, pending, retrying and failed jobs for this release, the next retry time and the number of old memberships awaiting deletion in `cleanupEntries`. The legacy `checkpointEntries` field returns zero. Import counters include `downloadBytes`, `decodedBytes`, `savedBytes`, `indexMs`, `rebuildMs`, `cleanupMs` and `cleanedEntries`. See [the performance guide](catalog-performance.md#monitoring) for interpretation.
 
 Use the existing paged endpoint for a full index refresh or an older server.
@@ -188,6 +191,7 @@ These management routes require the current member's import permission. The serv
 - `GET /playlists/{id}/groups?kind=live&q=&offset=0` lists up to 50 groups with selection state and revision. Other kinds are `vod`, `episode` and `radio`. Send `kind`, `revision`, `enabled` and an optional group `code` to `PUT /playlists/{id}/groups`. Omit the code to apply All. Use the returned revision on the next change. HTTP 409 requires reloading the selection.
 
 - `GET /playlists` returns the member's lists with `id`, `name`, `enabled`, `revision`, `entries`, `radioOnly` and an opaque content `handle`. Refresh rotates the handle. `radioOnly` is true when every entry is a station. Treat an absent flag from an older server as false. Browse stations with `GET /library?kind=radio` and use the standard playback reservation. Skip live start reporting and progress updates.
+- When `GET /me` advertises `playlistDeltaVersion: 1`, an authorized personal playlist editor can POST `{"revision":1}` to `/playlists/{id}/comparison`. Eligible private M3U replacements return ordered `blocks` of raw line counts, byte lengths, SHA-256 hex digests and parsed row counts. Compare complete lines including original line endings. POST the same revision and `changes`, an array of zero-based `frame` numbers paired with standard base64 `data` for each changed block. Use an empty array for identical input. Android caps the patch at eight blocks and 1 MiB of raw input. The JSON request limit is 2 MiB. Success returns a fresh `handle`, `processed` and `skipped`. A response of `{"full":true}` requires normal upload and revision-checked replacement. Reload on a stale revision conflict.
 - Stream an M3U as `text/plain` to `POST /playlist-uploads` for `processed`, `skipped` and a private, single-use `upload` token. Publish only after successfully reading the entire source. Uploads expire after 30 minutes. The next upload removes expired staging data.
 - Android stages portal channels separately at `POST /portal-uploads` with the same permission, size cap and publication flow. Each entry requires a title, group, guide ID and `nuvora-portal:<32 lowercase hex characters>:<numeric channel ID>`. Direct URLs are rejected here. Normal playlist imports cannot introduce portal references.
 - Send `{ "name": "News", "upload": "…" }` to `POST /playlists` to create a list. Use a display name of up to 48 characters.

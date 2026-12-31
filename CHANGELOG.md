@@ -2,8 +2,11 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 58. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 59. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Large verified catalogs open for browsing, exact picker checks and playback while broad search indexes finish in the background. Android displays **Search indexing** and retries when a complete page needs the index. The Dashboard tracks pending builds and retries.
+- Simultaneous managed Xtream, M3U, Jellyfin, Emby and Plex refreshes can share identical provider downloads. Each connection retains independent permissions and storage.
+- Connected Android can send only the changed blocks of eligible personal M3U replacements. A full upload handles incompatible changes and older servers. See the [schema 59 measurements](docs/catalog-performance.md#schema-59-measurements).
 - Shared catalog imports overlap row encoding with provider reads. The picker checks the active session and profile grant without loading appearance settings. Common searches try a short ordered page before consulting the full text index.
 - Xtream validates complete byte ranges of unchanged titles. Personal M3U uploads store encrypted temporary frames in binary. The [performance report](docs/catalog-performance.md#schema-58-measurements) includes a five-profile upgrade and storage measurements.
 - Older managed libraries now fetch and validate a fresh catalog before switching. Favorites, progress, settings and active streams are protected. Untouched titles may receive new IDs and need device-only matches again. Allow temporary space for both copies. The Dashboard tracks background cleanup, downloads and index time.

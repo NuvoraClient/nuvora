@@ -89,6 +89,8 @@ On TV the sidebar expands over the page and collapses to icons when you enter a 
 
 Server updates enable [shared video catalogs](docs/catalog-performance.md#automatic-library-upgrades) automatically. On the first start of a new server version, Nuvora refreshes each assigned server-managed library in the background, including libraries with scheduled refresh turned off. Normal restarts resume unfinished work. Check **Overview → Library upgrade**. When moving an older managed library to shared storage, Nuvora fetches and validates a fresh copy, switches catalogs and deletes old rows in the background. Reserve space for both copies and database logs. Favorites, progress, settings and active streams are protected. Untouched titles can receive new IDs, so you may need to redo device-only manual matches.
 
+A new large catalog becomes available for browsing, exact movie and episode checks and playback as soon as the server verifies it. Broad searches may show **Search indexing** until the remaining indexes finish. The matching Android client retries automatically and can send just the changed blocks when replacing eligible personal M3U playlists. Check the Dashboard for pending catalogs, indexing time and upload bytes avoided.
+
 See the [library import and source picker measurements](docs/catalog-performance.md) for PostgreSQL CPU, memory, lookup times and refresh behavior. The commands use synthetic data and a disposable database.
 
 Open **Settings → System → Performance profile**. Automatic adapts the catalog cache to the device. Low memory reduces artwork memory and concurrent work. Balanced requests 16 MiB and High performance requests 32 MiB for decoded artwork. Hardware limits still apply. The selected profile syncs in connected mode.
