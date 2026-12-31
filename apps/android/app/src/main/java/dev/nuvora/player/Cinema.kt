@@ -136,15 +136,14 @@ internal class Cinema(
         api.shows(row.id,query,offset).take(limit+1)
     }
 
-    private suspend fun expand(row:Playlist,show:ProviderShow) {
+    private suspend fun expand(row:Playlist,show:ProviderShow): Boolean {
         // The server checks its current episode index before contacting Xtream.
         // A device marker can outlive that index after a managed refresh.
         if(row.connectionKind=="xtream" && api is Connect){
-            runInterruptible { api.expandManaged(row.id,show.ref) }
-            return
+            return runInterruptible { api.expandManaged(row.id,show.ref) } > 0
         }
         val key=positionDigest("episodes",row.handle,show.ref)
-        if (index.expanded(key)) return
+        if (index.expanded(key)) return false
         val context=currentCoroutineContext()
         val check={ context.ensureActive() }
         val account=links.account(row).first as Xtream
@@ -154,6 +153,7 @@ internal class Cinema(
             api.publish(PlaylistTarget(row.name,row,append=true),input,{},check)
         }
         if (published) index.rememberShow(key)
+        return published
     }
 
     suspend fun open(show:ProviderShow)=lock.withLock {
@@ -564,8 +564,13 @@ internal class Cinema(
         // Background batches run after autoplay has finished. They can only
         // add choices to the visible picker.
         val manualUpdates=Mutex()
+        var published = -1
         suspend fun publishManual() = manualUpdates.withLock {
-            ready(serial.withLock { options.values.toList() })
+            val rows = serial.withLock { if (options.size > published) options.values.toList() else null }
+            if (rows != null) {
+                ready(rows)
+                published = rows.size
+            }
         }
         for(row in xtream)checkSource(row.name,row.tab(),catalog=true) {
             val context=currentCoroutineContext()
@@ -578,11 +583,11 @@ internal class Cinema(
                 index.expanded(positionDigest("episodes",row.handle,it.ref))
             }
             val localWriter=Mutex()
-            val updates=Mutex()
+            val updates=MatchReloads()
             checks.initial(row.tab(),candidates,film,preferred,rules) { show,background ->
-                if(managed) expand(row,show) else localWriter.withLock { expand(row,show) }
+                val added = if(managed) expand(row,show) else localWriter.withLock { expand(row,show) }
                 currentCoroutineContext().ensureActive()
-                updates.withLock {
+                updates.after(added) {
                     if(background) {
                         Results(false).indexed(row,shows)
                         publishManual()
@@ -655,13 +660,16 @@ internal class Cinema(
                         }
                     }
                     readShelf()
+                    val updates = MatchReloads()
                     checks.initial(tab,shelf.matchedShows,film,preferred,rules) { show,background ->
-                        model.expandDirect(shelf,show)
+                        val added = model.expandDirect(shelf,show)
                         currentCoroutineContext().ensureActive()
-                        if(background) {
-                            Results(false).readShelf()
-                            publishManual()
-                        } else readShelf()
+                        updates.after(added) {
+                            if(background) {
+                                Results(false).readShelf()
+                                publishManual()
+                            } else readShelf()
+                        }
                     }
                 }
             }
@@ -742,6 +750,26 @@ internal class Cinema(
         probes.joinAll()
         changed.close()
         publisher.join()
+        published = options.size
         WatchResult(options.values.sortedBy { tabs.indexOf(it.tab).takeIf { n -> n>=0 } ?: Int.MAX_VALUE },partial)
+    }
+}
+
+// Group simultaneous publications before reading the authorized playlist.
+// An expansion committed during a read still needs a subsequent snapshot.
+internal class MatchReloads {
+    private val revision = java.util.concurrent.atomic.AtomicLong()
+    private val lock = Mutex()
+    private var loaded = 0L
+    suspend fun after(added: Boolean, read: suspend () -> Unit) {
+        if (!added) return
+        val wanted = revision.incrementAndGet()
+        lock.withLock {
+            if (wanted <= loaded) return
+            delay(25)
+            val through = revision.get()
+            read()
+            loaded = through
+        }
     }
 }

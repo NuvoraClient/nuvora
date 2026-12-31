@@ -346,25 +346,26 @@ test("profiles separate authentication, shared libraries, permissions and admini
             case "get_series_info":
               episodeRequests++;
               if (episodeReply) return res.end(episodeReply);
-              return res.end(
-                JSON.stringify({
-                  episodes: {
-                    0: [{ id: 7, episode_num: 1 }],
-                    "01": [
-                      {
-                        id: 8,
-                        episode_num: 1,
-                        title: "Pilot",
-                        container_extension: "mkv",
-                        info: {
-                          video: { codec_name: "h264", avg_frame_rate: "24000/1001" },
-                          audio: { codec_name: "ac3", channels: 6 },
-                        },
-                      },
-                    ],
+              {
+                const rows = [
+                  {
+                    id: 8,
+                    episode_num: 1,
+                    title: "Pilot",
+                    container_extension: "mkv",
+                    info: {
+                      video: { codec_name: "h264", avg_frame_rate: "24000/1001" },
+                      audio: { codec_name: "ac3", channels: 6 },
+                    },
                   },
-                }),
-              );
+                ];
+                // Exercise both shapes across the initial expansion and refresh.
+                const episodes =
+                  episodeRequests % 2 === 0
+                    ? [[], rows]
+                    : { 0: [{ id: 7, episode_num: 1 }], "01": rows };
+                return res.end(JSON.stringify({ episodes }));
+              }
             default:
               return res.writeHead(500).end();
           }

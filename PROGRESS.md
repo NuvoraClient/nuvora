@@ -1783,3 +1783,4 @@ Investigated high PostgreSQL load and reports of **Checking…** on server-manag
 
 - Home now seeks each authorized range. The isolated million-title test measured 0.143 ms SQL and 7.65 ms API warm p95 with zero temporary blocks. Passed the mixed ranges, disabled assignment, category, pin and Android idle policy tests. See [measurements](docs/catalog-performance.md#stabilization-measurements).
 - Relay cleanup now defers eviction on a failed read. Passed its Rust regression and the Android deadline, queue and dismissal tests with debug assembly. Two workers rotate individual background checks and cancel their own sockets on timeout.
+- The managed Xtream fixture passed expansion and re-expansion with indexed seasons and object keys. All 15 profile tests and focused Android queue, deadline, Cinema and local library tests passed. Empty responses skip re-querying and publication. Overlapping commits share a read.

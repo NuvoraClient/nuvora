@@ -4,7 +4,8 @@
 
 - [x] Bound Home lookups and reconcile idle Android shelves periodically.
 - [x] Verify playback cleanup and source check scheduling.
-- [ ] Verify provider compatibility, streamed recovery and scheduling. Keep new feature work paused.
+- [x] Verify Xtream compatibility and visible metadata lifetime.
+- [ ] Verify streamed recovery and scheduling. Keep new feature work paused.
 
 ## Nuvora Server beta 5
 

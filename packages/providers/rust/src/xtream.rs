@@ -377,29 +377,37 @@ pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<(V
     )
     .await?;
     let data: Value = serde_json::from_slice(&bounded(response, 64 << 20).await?)?;
-    // Some panels serialize an empty season map as a JSON array.
-    if data["episodes"].as_array().is_some_and(Vec::is_empty) {
-        return Ok(Vec::new());
-    }
-    let seasons = data["episodes"].as_object().context("Missing seasons")?;
+    // Array indices are season numbers, including a possible specials slot.
+    let seasons: Box<dyn Iterator<Item = (i32, &Value)> + '_> = match &data["episodes"] {
+        Value::Array(rows) => Box::new(
+            rows.iter()
+                .take(10_000)
+                .enumerate()
+                .map(|(i, v)| (i as i32, v)),
+        ),
+        Value::Object(rows) => Box::new(rows.iter().filter_map(|(key, v)| {
+            if key.len() > 4 || !key.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some((key.parse().ok()?, v))
+        })),
+        _ => anyhow::bail!("Missing seasons"),
+    };
     let mut entries = vec![];
-    for (key, rows) in seasons {
-        if !(1..=4).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
+    for (bucket, rows) in seasons {
         let Some(rows) = rows.as_array() else {
             continue;
         };
         valid(rows.len() <= 500000)?;
         for row in rows {
-            let season = if row["season"].is_null() {
-                key.parse::<i32>()
-            } else {
-                text(&row["season"], 16).parse()
-            };
-            let Ok(season @ 1..=9999) = season else {
+            let season = text(&row["season"], 16)
+                .parse::<i32>()
+                .ok()
+                .filter(|v| (0..=9999).contains(v))
+                .unwrap_or(bucket);
+            if season == 0 && text(&row["container_extension"], 250).is_empty() {
                 continue;
-            };
+            }
             let Ok(episode @ 1..=99999) = text(&row["episode_num"], 16).parse::<i32>() else {
                 continue;
             };

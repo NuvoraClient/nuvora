@@ -73,6 +73,21 @@ class PickerDeadlineTest {
         }
     }
 
+    @Test fun completedSearchLeavesMetadataSocketsOpenUntilDismissal() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val main = shadowOf(Looper.getMainLooper())
+            val picker = SourcePicker(Design(controller.get()), "Movie") {}
+            val pending = Pending()
+            picker.resolve { pending.connect(); WatchResult(emptyList(),false) }
+            picker.waitForLabel("Unavailable in your sources")
+            main.idleFor(46,TimeUnit.SECONDS)
+            assertEquals(1L,pending.closed.count)
+            picker.dialog.dismiss()
+            main.idle()
+            assertTrue(pending.closed.await(2,TimeUnit.SECONDS))
+        }
+    }
+
     @Test fun refreshCancelsTheOldReadAndGivesTheNewPickerItsOwnDeadline() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val main = shadowOf(Looper.getMainLooper())

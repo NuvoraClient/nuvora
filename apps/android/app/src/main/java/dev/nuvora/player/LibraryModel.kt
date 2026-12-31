@@ -663,7 +663,7 @@ class LibraryModel @JvmOverloads internal constructor(
     internal val inDirectGuide get()=source is DirectLibrary || source is AddonLive
     internal suspend fun directShelf(api:Connect,member:Member,row:org.json.JSONObject,film:Film)=
         directCatalog.open(api,member,row,show=film)
-    internal suspend fun expandDirect(shelf:DirectLibrary,show:ProviderShow)=directCatalog.expand(shelf,show)
+    internal suspend fun expandDirect(shelf:DirectLibrary,show:ProviderShow): Boolean =directCatalog.expand(shelf,show)
     internal suspend fun directVersions(shelf:DirectLibrary,filter:VersionFilter,offer:suspend(Version)->Unit) {
         var after=0
         do {

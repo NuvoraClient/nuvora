@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EpisodeChecksTest {
+    @Test fun simultaneousPublicationsShareAReadAndEmptyChecksSkipIt()=runBlocking {
+        val updates = MatchReloads()
+        var reads = 0
+        updates.after(false) { fail("Empty publication") }
+        List(2) { launch { updates.after(true) { reads++ } } }.joinAll()
+        assertEquals(1, reads)
+        updates.after(true) { reads++ }
+        assertEquals(2, reads)
+    }
+
     private val tab=WatchTab(Origin.PLAYLIST,"primary")
     private val film=Film("fixture","Series",true,tmdb=9)
     private val shows=(1..56).map {

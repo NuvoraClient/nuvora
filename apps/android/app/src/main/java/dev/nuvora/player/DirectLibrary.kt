@@ -250,7 +250,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         library
     }
 
-    suspend fun expand(shelf: DirectLibrary, show: ProviderShow) = lock(shelf.service.first).withLock {
+    suspend fun expand(shelf: DirectLibrary, show: ProviderShow): Boolean = lock(shelf.service.first).withLock {
         val (id,revision)=shelf.service
         if (shelf.remote.directService(id).getInt("revision")!=revision) throw ServerError(409)
         val db=shelf.local
@@ -264,7 +264,8 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
                 db.publish(PlaylistTarget(list.name,list,append=true),it,{},check)
             }
             if (published) times.edit { putBoolean(marker,true) }
-        }
+            published
+        } else false
     }
     private suspend fun cloudList(cloud:DebridApi?,request:JSONObject):String{
         val list=StringBuilder("#EXTM3U\n")
