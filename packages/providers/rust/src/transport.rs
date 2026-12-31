@@ -259,7 +259,8 @@ impl Provider {
         self.request(link, method, range, headers, body, None).await
     }
     pub(crate) async fn conditional(&self, link: &str, tag: Option<&str>) -> Result<Response> {
-        self.request(link, Method::GET, None, None, None, tag).await
+        self.request(link, Method::GET, None, None, None, Some(tag))
+            .await
     }
     async fn request(
         &self,
@@ -268,7 +269,7 @@ impl Provider {
         range: Option<&str>,
         headers: Option<HeaderMap>,
         body: Option<String>,
-        tag: Option<&str>,
+        catalog: Option<Option<&str>>,
     ) -> Result<Response> {
         let mut current = link.to_owned();
         let mut anonymous = false;
@@ -315,10 +316,17 @@ impl Provider {
             };
             let mut req = client
                 .request(method.clone(), target.clone())
-                .header("accept-encoding", "identity")
+                .header(
+                    "accept-encoding",
+                    if catalog.is_some() {
+                        "gzip"
+                    } else {
+                        "identity"
+                    },
+                )
                 .header("user-agent", "Nuvora/1");
             if hop == 0
-                && let Some(tag) = tag
+                && let Some(tag) = catalog.flatten()
             {
                 req = req.header("if-none-match", tag);
             }
@@ -384,7 +392,7 @@ impl Provider {
                     .unwrap_or(1);
                 return Err(anyhow::Error::new(Status(status)).context(RetryAfter(seconds)));
             }
-            if status == 304 && hop == 0 && tag.is_some() {
+            if status == 304 && hop == 0 && catalog.flatten().is_some() {
                 return Ok(response);
             }
             if hop < 3

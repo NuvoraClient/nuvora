@@ -60,7 +60,14 @@ fn target(p: &Provider, action: &str, series: Option<&str>) -> Result<url::Url> 
 }
 async fn request(p: &Provider, action: &str, series: Option<&str>) -> Result<Response> {
     let target = target(p, action, series)?;
-    let response = p.get(target.as_str(), None).await?;
+    let response = if action.ends_with("_categories")
+        || action.ends_with("_streams")
+        || action == "get_series"
+    {
+        p.conditional(target.as_str(), None).await?
+    } else {
+        p.get(target.as_str(), None).await?
+    };
     ensure!(response.status() == 200, "Invalid Xtream catalog");
     Ok(response)
 }
@@ -127,8 +134,24 @@ pub async fn account(p: &Provider) -> Result<Option<Value>> {
 }
 // Validators are useful only for complete, successful player API downloads.
 // Always check account status, output formats and category names/order first.
+// The caller owns encrypted temporary storage. Only a fully consumed 200
+// response can be replayed, and only during this particular refresh.
+pub type Block = (String, Vec<Vec<u8>>);
+pub type Blocks = futures_util::stream::BoxStream<'static, Result<Block>>;
+pub trait Replay: Send {
+    fn save<'a>(
+        &'a mut self,
+        section: &'static str,
+        dependency: &'a str,
+        etag: Option<&'a str>,
+        block: &'a Block,
+    ) -> futures_util::future::BoxFuture<'a, Result<()>>;
+    fn take(&mut self, section: &str, dependency: &str) -> Option<(Blocks, Option<String>)>;
+}
 #[derive(Default)]
 pub struct Validation {
+    pub cache: Option<Box<dyn Replay>>,
+    pub restored: Option<Box<dyn Replay>>,
     prior: Value,
     tags: Value,
     unchanged: bool,
@@ -192,6 +215,15 @@ fn catalog<'a>(
             let url=target(p,&action,None)?;
             let key=hex::encode(dependency.finalize());
             let previous=&validation.prior[section];
+            let cached=validation.restored.as_mut().and_then(|cache|cache.take(section,&key));
+            let replayed=cached.is_some();
+            let mut blocks:Blocks=if let Some((blocks,etag))=cached{
+                modified=true;
+                if let Some(etag)=etag {
+                    validation.tags[section]=json!({"etag":etag,"dependencies":key});
+                }
+                blocks
+            }else{
             let tag=previous["etag"].as_str().filter(|tag|(sparse||!modified)&&previous["dependencies"]==key&&crate::feeds::strong_tag(tag));
             let mut response=p.conditional(url.as_str(),tag).await?;
             if response.status()==304{
@@ -215,13 +247,16 @@ fn catalog<'a>(
                 .filter(|s|response.url()==&url&&crate::feeds::strong_tag(s)){
                 validation.tags[section]=json!({"etag":etag,"dependencies":key});
             }
-            let mut blocks=std::pin::pin!(catalog::blocks(response));
+            Box::pin(catalog::blocks(response))
+            };
             let mut stamps=Vec::new();
             let same=sparse&&previous["dependencies"]==key;
             if !same{valid_shape=false;}
             while let Some(raw)=blocks.next().await{
-                let (digest,raw)=raw?;
-                validation.bytes+=raw.iter().map(|v|v.len() as u64).sum::<u64>();
+                let block=raw?;
+                if sparse && let Some(cache)=&mut validation.cache{cache.save(section,&key,validation.tags[section]["etag"].as_str(),&block).await?;}
+                let (digest,raw)=block;
+                if !replayed {validation.bytes+=raw.iter().map(|v|v.len() as u64).sum::<u64>();}
                 let prior=&previous["blocks"][stamps.len()];
                 if same&&prior[0]==digest&&prior[1].as_str().is_some(){
                     validation.skipped_blocks+=1;

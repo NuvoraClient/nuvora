@@ -14,28 +14,68 @@ use std::{
     pin::Pin,
     sync::LazyLock,
 };
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt};
 use tokio_util::io::StreamReader;
 use url::Url;
 
 pub type Input = Pin<Box<dyn AsyncBufRead + Send>>;
 pub async fn feed(p: &Provider, url: &Url) -> Result<Input> {
-    let response = p.get(url.as_str(), None).await?;
+    let response = p.conditional(url.as_str(), None).await?;
     decode(response, url)
 }
 fn decode(response: reqwest::Response, url: &Url) -> Result<Input> {
     ensure!(response.status().as_u16() == 200, "Incomplete feed");
-    let gzip = url.path().ends_with(".gz")
-        || response
-            .headers()
-            .get("content-encoding")
-            .is_some_and(|h| h == "gzip");
-    let stream = StreamReader::new(response.bytes_stream().map_err(std::io::Error::other));
-    if gzip {
-        Ok(Box::pin(BufReader::new(GzipDecoder::new(stream))))
-    } else {
-        Ok(Box::pin(stream))
+    body(response, url.path().ends_with(".gz"))
+}
+
+#[derive(Default)]
+pub struct Transfer {
+    pub wire: std::sync::atomic::AtomicU64,
+    pub decoded: std::sync::atomic::AtomicU64,
+}
+tokio::task_local! {pub static TRANSFER:std::sync::Arc<Transfer>;}
+
+// Only playlist requests opt into compression. Playback byte ranges and
+// upstream credentials keep the transport's normal behavior.
+pub(crate) fn body(response: reqwest::Response, file_gzip: bool) -> Result<Input> {
+    let encoding = response
+        .headers()
+        .get("content-encoding")
+        .map(|h| h.to_str())
+        .transpose()?
+        .unwrap_or("identity");
+    let gzip = encoding.eq_ignore_ascii_case("gzip");
+    ensure!(
+        gzip || encoding.eq_ignore_ascii_case("identity"),
+        "Unsupported catalog encoding"
+    );
+    let compressed = gzip || file_gzip;
+    let wire = response
+        .bytes_stream()
+        .inspect_ok(move |bytes| {
+            let _ = TRANSFER.try_with(|t| {
+                if !compressed {
+                    t.decoded
+                        .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                }
+                t.wire
+                    .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed)
+            });
+        })
+        .map_err(std::io::Error::other);
+    let reader = StreamReader::new(wire);
+    if !compressed {
+        return Ok(Box::pin(reader));
     }
+    let mut decoded = GzipDecoder::new(reader);
+    decoded.multiple_members(true);
+    let chunks = tokio_util::io::ReaderStream::with_capacity(decoded, 65536).inspect_ok(|bytes| {
+        let _ = TRANSFER.try_with(|t| {
+            t.decoded
+                .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed)
+        });
+    });
+    Ok(Box::pin(StreamReader::new(chunks)))
 }
 pub fn feed_url(p: &Provider, guide: bool) -> Result<Option<Url>> {
     if guide && !p.field("guide").is_empty() {

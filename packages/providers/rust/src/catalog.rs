@@ -71,7 +71,7 @@ fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
     async_stream::try_stream! {
         let (byte_limit, row_limit)=kind.limits();
         let portal=kind==Catalog::Portal;
-        let mut stream=res.bytes_stream();
+        let mut stream=tokio_util::io::ReaderStream::with_capacity(crate::feeds::body(res,false)?,65536);
         let mut size=0;
         let mut item=Vec::new();
         let mut envelope=Vec::new();
@@ -83,7 +83,11 @@ fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
             let block=block?;
             size+=block.len();
             bounded(size,byte_limit)?;
-            for &b in &block{
+            // Most rows fit in one TCP chunk. Scan delimiters in place and
+            // copy each contiguous part once, including any whitespace in
+            // the raw bytes used for block validation.
+            let mut start=0;
+            for (i,&b) in block.iter().enumerate(){
                 if !opened&&portal{
                     valid(envelope.len()<LIMIT)?;
                     if quoted{
@@ -99,6 +103,7 @@ fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
                     else if b==b'['&&((depth==1&&key=="js")||(depth==2&&page&&key=="data")){
                         envelope.extend_from_slice(b"[]");
                         opened=true;
+                        start=i+1;
                         depth=0;
                         continue
                     }else if matches!(b,b'['|b'{'){
@@ -116,6 +121,7 @@ fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
                     if matches!(b,b' '|b'\t'|b'\n'|b'\r'){continue}
                     valid(!closed&&b==b'[')?;
                     opened=true;
+                    start=i+1;
                     continue
                 }
                 if quoted{
@@ -126,6 +132,9 @@ fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
                 else if matches!(b,b'['|b'{'){depth+=1;valid(depth<=128)?;}
                 else if depth>0&&matches!(b,b']'|b'}'){depth-=1;}
                 else if depth==0&&matches!(b,b','|b']'){
+                    valid(item.len()+i-start<=LIMIT)?;
+                    item.extend_from_slice(&block[start..i]);
+                    start=i+1;
                     closed=b==b']';
                     if closed&&count==0&&item.iter().all(|b:&u8|matches!(b,b' '|b'\t'|b'\n'|b'\r')){continue}
                     count+=1;
@@ -133,8 +142,10 @@ fn raw_rows(res: reqwest::Response, kind: Catalog) -> impl Stream<Item = Result<
                     yield std::mem::take(&mut item);
                     continue
                 }
-                valid(item.len()<LIMIT)?;
-                item.push(b);
+            }
+            if opened && !closed{
+                valid(item.len()+block.len()-start<=LIMIT)?;
+                item.extend_from_slice(&block[start..]);
             }
         }
         valid(closed)?;
