@@ -24,6 +24,12 @@ export interface ServerOverview {
     downloadBytes?: number;
     savedBytes?: number;
     indexMs?: number;
+    lastUsableMs?: number;
+    backgroundIndexMs?: number;
+    pendingIndexes?: number;
+    indexFailures?: number;
+    sharedReads?: number;
+    deltaSavedBytes?: number;
     rebuildMs?: number;
     cleanedEntries?: number;
     publicationMs: number;
