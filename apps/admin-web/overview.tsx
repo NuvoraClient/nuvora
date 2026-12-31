@@ -58,10 +58,16 @@ function Snapshot({ data }: { data: ServerOverview }) {
           ? `Local disk · ${size(storage.availableBytes)} available of ${size(storage.totalBytes)}`
           : "Local storage information unavailable."}
       </p>
-      {upgrade && upgrade.total > 0 && (
+      {upgrade && (upgrade.total > 0 || !!upgrade.cleanupEntries) && (
         <>
           <h3>Library upgrade</h3>
-          <progress value={upgrade.completed} max={upgrade.total} aria-label="Libraries updated" />
+          {upgrade.total > 0 && (
+            <progress
+              value={upgrade.completed}
+              max={upgrade.total}
+              aria-label="Libraries updated"
+            />
+          )}
           <Metrics
             values={{
               Updated: `${upgrade.completed} / ${upgrade.total}`,
@@ -69,7 +75,9 @@ function Snapshot({ data }: { data: ServerOverview }) {
               Queued: upgrade.pending,
               Retrying: upgrade.retrying,
               Failed: upgrade.failed,
-              "Entries prepared": upgrade.checkpointEntries,
+              ...(upgrade.cleanupEntries == null
+                ? { "Entries prepared": upgrade.checkpointEntries }
+                : { "Entries awaiting cleanup": upgrade.cleanupEntries }),
             }}
           />
           {upgrade.nextRetry && <p>Next retry · {new Date(upgrade.nextRetry).toLocaleString()}</p>}
@@ -86,6 +94,13 @@ function Snapshot({ data }: { data: ServerOverview }) {
           <h3>Imports since startup</h3>
           <Metrics
             values={{
+              ...(imports.downloadBytes != null && {
+                "Catalog downloads": size(imports.downloadBytes),
+                "Saved by compression": size(imports.savedBytes ?? 0),
+                "Index builds": elapsed(imports.indexMs ?? 0),
+                "Library replacement": elapsed(imports.rebuildMs ?? 0),
+                "Entries cleaned up": imports.cleanedEntries ?? 0,
+              }),
               "Provider time": elapsed(imports.providerMs),
               "Database publication": elapsed(imports.publicationMs),
               "Unchanged blocks": imports.skippedBlocks,
@@ -151,7 +166,12 @@ function Readings() {
   }, [load]);
   const upgrade = data?.libraryUpgrade;
   useEffect(() => {
-    if (!upgrade || loading || !(upgrade.running || upgrade.pending || upgrade.retrying)) return;
+    if (
+      !upgrade ||
+      loading ||
+      !(upgrade.running || upgrade.pending || upgrade.retrying || upgrade.cleanupEntries)
+    )
+      return;
     const timer = setTimeout(load, 5000);
     return () => clearTimeout(timer);
   }, [upgrade, loading, load]);

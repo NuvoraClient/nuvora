@@ -18,8 +18,14 @@ export interface ServerOverview {
     failed: number;
     nextRetry: string | null;
     checkpointEntries: number;
+    cleanupEntries?: number;
   };
   libraryImports?: {
+    downloadBytes?: number;
+    savedBytes?: number;
+    indexMs?: number;
+    rebuildMs?: number;
+    cleanedEntries?: number;
     publicationMs: number;
     providerMs: number;
     skippedBlocks: number;
