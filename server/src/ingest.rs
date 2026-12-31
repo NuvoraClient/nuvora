@@ -369,15 +369,14 @@ impl<'a> Batch<'a> {
             let upload = self.upload.ok_or(INTERNAL)?.to_owned();
             let data = std::mem::take(&mut self.data);
             self.pending_frame.spawn(async move {
-                let sealed = app
-                    .vault
-                    .seal(std::str::from_utf8(&data).map_err(|_| INTERNAL)?)?;
+                let digest = Sha256::digest(&data);
+                let sealed = app.vault.seal_bytes(data)?;
                 app.imports.pace(&app).await;
                 sqlx::query("INSERT INTO upload_frames VALUES($1,$2,$3,$4)")
                     .bind(upload)
                     .bind(n)
                     .bind(sealed)
-                    .bind(Sha256::digest(&data).to_vec())
+                    .bind(digest.as_slice())
                     .execute(&app.db)
                     .await?;
                 Ok(())

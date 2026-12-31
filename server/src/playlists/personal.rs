@@ -107,7 +107,7 @@ pub(super) async fn save(
                 slot += 1;
                 compact::encode(
                     app,
-                    compact::Source::Personal(owner),
+                    &compact::Source::Personal(owner),
                     &v,
                     id,
                     slot,

@@ -18,6 +18,7 @@ pub(super) async fn prepare(
     app: &Shared,
     db: &mut PgConnection,
     targets: &[Target],
+    high: i32,
 ) -> ApiResult<()> {
     let _time = timer(&app.imports.rebuild);
     let mut lists = Vec::new();
@@ -53,6 +54,15 @@ pub(super) async fn prepare(
     )
     .execute(&mut *db)
     .await?;
+    // Sequence allocation can be expensive with many assignments. New ranges
+    // are private to this transaction and disappear if revision checks fail.
+    for &list in &lists {
+        sqlx::query("SELECT catalog_allocate($1,1,$2)")
+            .bind(list)
+            .bind(high)
+            .execute(&mut *db)
+            .await?;
+    }
     // Take all fences in profile order, ahead of assignment and connection
     // row locks. Playback acquires the shared fence before connection locks.
     owners.sort_unstable();
@@ -82,11 +92,13 @@ pub(super) async fn replace(
     // Archive merges bump revisions even for untouched provider rows.
     // A reset to zero still has progress_updated and keeps its original ID.
     let keep=sqlx::query_as::<_,(i32,String)>("WITH protected AS MATERIALIZED (
-        SELECT id FROM media WHERE owner=$1 AND (favorite OR progress_updated IS NOT NULL OR seconds>0 OR completed)
+        SELECT id FROM media WHERE owner=$1 AND favorite
+        UNION SELECT id FROM media WHERE owner=$1 AND (progress_updated IS NOT NULL OR seconds>0 OR completed)
         UNION SELECT media FROM playbacks WHERE media IS NOT NULL AND expires>now()
         UNION SELECT media FROM shared_rows WHERE playlist=$2)
         SELECT m.id,m.address
-        FROM protected a JOIN media m USING(id) JOIN retiring t ON t.media=m.id WHERE m.owner=$1 AND t.playlist=$2")
+        FROM protected a JOIN media m USING(id) WHERE m.owner=$1
+         AND a.id <@ (SELECT range_agg(ids) FROM drop_batches WHERE playlist=$2)")
         .bind(owner).bind(list).fetch_all(&mut *db).await?;
     let mut ids = Vec::with_capacity(keep.len());
     let mut keys = Vec::with_capacity(keep.len());

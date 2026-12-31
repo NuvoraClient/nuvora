@@ -482,7 +482,7 @@ try {
       const entries = rows.flatMap(({ body }) => {
         assert.ok(!body.includes("https://"));
         return crypt
-          .open(body)
+          .open(body.toString("base64"))
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));

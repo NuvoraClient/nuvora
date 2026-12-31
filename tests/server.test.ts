@@ -244,7 +244,7 @@ https://media.invalid/manifest
 `;
     const upload = (await api("POST", "playlist-uploads", 200, owner, file)).json().upload;
     const staged = await db.query(
-      "SELECT address,metadata FROM playlist_stage WHERE upload=$1 UNION ALL SELECT body,NULL FROM upload_frames WHERE upload=$1",
+      "SELECT address,metadata FROM playlist_stage WHERE upload=$1 UNION ALL SELECT encode(body,'escape'),NULL FROM upload_frames WHERE upload=$1",
       [upload],
     );
     assert.ok(staged.length && !JSON.stringify(staged).includes("private"));

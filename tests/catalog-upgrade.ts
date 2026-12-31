@@ -88,7 +88,7 @@ try {
   try {
     const after = await sizeBytes();
     console.log(JSON.stringify({ after, growth: after - before }));
-    assert.equal(await version(), 57);
+    assert.equal(await version(), 58);
     const headers = {
       cookie: `nuvora=${cookie}`,
       "x-nuvora": "1",
@@ -117,6 +117,25 @@ try {
   await db.query("UPDATE playlist_items SET uses_media_text=true WHERE playlist=1 AND media=$1", [
     movies,
   ]);
+  // A pending encrypted upload must still be usable on either side of
+  // the binary-frame migration. Use a body longer than one base64 line.
+  const sealed = cipher.seal(address.repeat(100));
+  await db.query("INSERT INTO playlist_uploads(token,owner,frames) VALUES('pending',1,1)");
+  await db.query("INSERT INTO upload_frames(upload,frame,body) VALUES('pending',0,$1)", [
+    Buffer.from(sealed, "base64"),
+  ]);
+  const pending = async () =>
+    (await db.query("SELECT body FROM upload_frames WHERE upload='pending'")).rows[0].body;
+  execFileSync(serverBinary(), ["rollback-keys"]);
+  assert.equal(await version(), 57);
+  assert.equal(await pending(), sealed);
+  const upgraded = await start();
+  try {
+    assert.deepEqual(await pending(), Buffer.from(sealed, "base64"));
+  } finally {
+    await upgraded.close();
+  }
+  execFileSync(serverBinary(), ["rollback-keys"]);
   execFileSync(serverBinary(), ["rollback-rebuild"]);
   assert.equal(await version(), 56);
   execFileSync(serverBinary(), ["rollback-upgrade"]);
@@ -134,7 +153,7 @@ try {
     [{ uses_media_text: false }],
   );
   await (await start()).close();
-  assert.equal(await version(), 57);
+  assert.equal(await version(), 58);
   await db.query(
     "UPDATE playlists SET catalog_digest=ARRAY['live','movies','series'],refresh_revision=1 WHERE id=1",
   );
@@ -146,7 +165,7 @@ try {
     null,
   );
   await (await start()).close();
-  assert.equal(await version(), 57);
+  assert.equal(await version(), 58);
   execFileSync(serverBinary(), ["rollback-refresh"]);
   assert.equal(await version(), 52);
   await measure(

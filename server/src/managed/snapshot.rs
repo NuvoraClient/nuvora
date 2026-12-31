@@ -159,7 +159,8 @@ impl Snapshot {
         }
         if self.pipeline && self.received == super::compact::LARGE {
             if let Some(stage) = super::stage::Stage::start(app).await? {
-                let mut copy = super::stage::Copy::new(stage, app);
+                let mut copy =
+                    super::stage::Copy::new(stage, app, super::compact::Source::managed(service));
                 {
                     use futures_util::TryStreamExt;
                     let all = super::Changes {
@@ -168,8 +169,7 @@ impl Snapshot {
                     };
                     let mut stream = std::pin::pin!(self.videos(app, service, &all));
                     while let Some(video) = stream.try_next().await? {
-                        copy.push(app, super::compact::Source::Managed(service), &video, None)
-                            .await?;
+                        copy.push(video, None).await?;
                     }
                 }
                 self.file.seek(std::io::SeekFrom::End(0)).await?;
@@ -178,8 +178,7 @@ impl Snapshot {
         } else if section != 0
             && let Some(copy) = self.copy.as_mut()
         {
-            copy.push(app, super::compact::Source::Managed(service), row, prepared)
-                .await?;
+            copy.push(row.take(), prepared).await?;
         }
         Ok(())
     }

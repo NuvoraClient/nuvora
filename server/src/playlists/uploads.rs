@@ -13,7 +13,7 @@ pub(crate) fn identity(owner: i32, row: &Value) -> ApiResult<[u8; 32]> {
 }
 
 pub(super) async fn frame(app: &Shared, upload: &str, n: i32) -> ApiResult<String> {
-    let body = sqlx::query_scalar::<_, String>(
+    let body = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT body FROM upload_frames WHERE upload=$1 AND frame=$2",
     )
     .bind(upload)
@@ -21,7 +21,7 @@ pub(super) async fn frame(app: &Shared, upload: &str, n: i32) -> ApiResult<Strin
     .fetch_optional(&app.db)
     .await?
     .ok_or(Error(409, "Choose the playlist again"))?;
-    app.vault.open(&body)
+    String::from_utf8(app.vault.open_bytes(body)?).map_err(|_| INTERNAL)
 }
 
 // Raw frame equality avoids decrypting and parsing unaffected rows twice.
@@ -138,7 +138,7 @@ pub(super) async fn apply(
     let mut copy = if old.is_none() && !append && frames >= 98 {
         stage::Stage::start(app)
             .await?
-            .map(|s| stage::Copy::new(s, app))
+            .map(|s| stage::Copy::new(s, app, Source::Personal(owner)))
     } else {
         None
     };
@@ -171,11 +171,10 @@ pub(super) async fn apply(
                 if !video || shows {
                     copy = None;
                 }
-                if let Some(c) = copy.as_mut() {
-                    c.push(app, Source::Personal(owner), &row, Some(key))
-                        .await?;
-                }
                 shape(&mut ordered, &key, &row);
+                if let Some(c) = copy.as_mut() {
+                    c.push(row, Some(key)).await?;
+                }
                 manifest
                     .record(0, key, &Sha256::digest(line).into(), n as u32)
                     .await?;

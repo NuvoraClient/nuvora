@@ -142,33 +142,49 @@ pub(super) async fn sweep(app: &Shared) -> ApiResult<()> {
     Ok(())
 }
 
-// One writer, bounded backpressure. Dropping the sender cancels COPY if the
-// provider fails before the final count is known.
+// Move normalized rows into the encoder. Hashing and snapshot writes can
+// continue on the producer while this worker seals URLs and feeds COPY.
+// Only an explicit finish marker publishes a count. On cancellation COPY
+// aborts and the private table stays eligible for the orphan sweep.
+type Row = (serde_json::Value, Option<[u8; 32]>);
+const BATCH: usize = 256;
 pub(crate) struct Copy {
     stage: Stage,
     count: i32,
-    data: Vec<u8>,
-    send: tokio::sync::mpsc::Sender<Vec<u8>>,
+    rows: Vec<Row>,
+    send: tokio::sync::mpsc::Sender<Vec<Row>>,
     task: tokio::task::JoinHandle<ApiResult<u64>>,
 }
 impl Copy {
-    pub fn new(stage: Stage, app: &Shared) -> Self {
-        let (send, mut recv) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
-        let metrics = app.clone();
-        let db = app.db.clone();
+    pub fn new(stage: Stage, app: &Shared, source: Source) -> Self {
+        let (send, mut recv) = tokio::sync::mpsc::channel::<Vec<Row>>(2);
+        let app = app.clone();
         let id = stage.id;
         let task = tokio::spawn(async move {
-            let _time = timer(&metrics.imports.build);
-            let mut sink = db
+            let _time = timer(&app.imports.build);
+            let mut sink = app
+                .db
                 .copy_in_raw(&format!(
                     "COPY catalog_part_{id} FROM STDIN (FORMAT binary)"
                 ))
                 .await?;
-            while let Some(chunk) = recv.recv().await {
-                if chunk.is_empty() {
+            let mut data = compact::HEADER.to_vec();
+            let mut slot = 0;
+            while let Some(batch) = recv.recv().await {
+                if batch.is_empty() {
+                    data.extend_from_slice(&(-1i16).to_be_bytes());
+                    sink.send(&data[..]).await?;
                     return Ok(sink.finish().await?);
                 }
-                sink.send(&chunk[..]).await?;
+                for (row, key) in batch {
+                    slot += 1;
+                    compact::encode(&app, &source, &row, id, slot, &mut data, key)?;
+                    if data.len() >= 512 * 1024 {
+                        app.imports.pace(&app).await;
+                        sink.send(&data[..]).await?;
+                        data.clear();
+                    }
+                }
             }
             sink.abort("Interrupted catalog").await?;
             Err(INTERNAL)
@@ -176,41 +192,29 @@ impl Copy {
         Self {
             stage,
             count: 0,
-            data: compact::HEADER.to_vec(),
+            rows: Vec::with_capacity(BATCH),
             send,
             task,
         }
     }
-    pub async fn push(
-        &mut self,
-        app: &Shared,
-        source: Source<'_>,
-        row: &serde_json::Value,
-        key: Option<[u8; 32]>,
-    ) -> ApiResult<()> {
+    pub async fn push(&mut self, row: serde_json::Value, key: Option<[u8; 32]>) -> ApiResult<()> {
         self.count = self.count.checked_add(1).ok_or(INTERNAL)?;
-        compact::encode(
-            app,
-            source,
-            row,
-            self.stage.id,
-            self.count,
-            &mut self.data,
-            key,
-        )?;
-        if self.data.len() >= 512 * 1024 {
-            app.imports.pace(app).await;
-            self.send
-                .send(std::mem::take(&mut self.data))
-                .await
-                .map_err(|_| INTERNAL)?;
+        self.rows.push((row, key));
+        if self.rows.len() == BATCH {
+            let batch = std::mem::replace(&mut self.rows, Vec::with_capacity(BATCH));
+            if self.send.send(batch).await.is_err() {
+                // Report the encoder or database failure to the caller.
+                (&mut self.task).await.map_err(|_| INTERNAL)??;
+                return Err(INTERNAL);
+            }
         }
         Ok(())
     }
-    pub async fn finish(mut self) -> ApiResult<(Stage, i32)> {
-        self.data.extend_from_slice(&(-1i16).to_be_bytes());
-        self.send.send(self.data).await.map_err(|_| INTERNAL)?;
-        self.send.send(vec![]).await.map_err(|_| INTERNAL)?;
+    pub async fn finish(self) -> ApiResult<(Stage, i32)> {
+        if self.rows.is_empty() || self.send.send(self.rows).await.is_ok() {
+            // The task's result also covers a closed receiver.
+            let _ = self.send.send(vec![]).await;
+        }
         if self.task.await.map_err(|_| INTERNAL)?? != self.count as u64 {
             return Err(INTERNAL);
         }

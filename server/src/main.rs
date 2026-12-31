@@ -82,15 +82,20 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-rebuild"]
+    if args == ["rollback-keys"]
+        || args == ["rollback-rebuild"]
         || args == ["rollback-upgrade"]
         || args == ["rollback-storage"]
         || args == ["rollback-catalog"]
         || args == ["rollback-refresh"]
         || args == ["rollback-imports"]
     {
-        managed::storage::offline(&url).await?;
-        let target = if args == ["rollback-rebuild"] {
+        if args != ["rollback-keys"] {
+            managed::storage::offline(&url).await?;
+        }
+        let target = if args == ["rollback-keys"] {
+            57
+        } else if args == ["rollback-rebuild"] {
             56
         } else if args == ["rollback-upgrade"] {
             55

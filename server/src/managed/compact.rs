@@ -36,17 +36,22 @@ fn text(out: &mut Vec<u8>, s: Option<&str>) {
     field(out, s.map(str::as_bytes));
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Source<'a> {
-    Managed(&'a Service),
+pub(crate) enum Source {
+    Managed(i32, String),
     Personal(i32),
+}
+
+impl Source {
+    pub(crate) fn managed(service: &Service) -> Self {
+        Self::Managed(service.id, service.kind.clone())
+    }
 }
 
 // Match the physical column order of catalog_entries. Do not send provider
 // URLs or image URLs to PostgreSQL in plaintext, including temporary tables.
 pub(crate) fn encode(
     app: &Shared,
-    source: Source<'_>,
+    source: &Source,
     v: &Value,
     generation: i32,
     slot: i32,
@@ -58,8 +63,8 @@ pub(crate) fn encode(
         key
     } else {
         match source {
-            Source::Managed(service) => manifest::identity(0, service.id, v)?,
-            Source::Personal(owner) => crate::playlists::private_identity(owner, v)?,
+            Source::Managed(id, _) => manifest::identity(0, *id, v)?,
+            Source::Personal(owner) => crate::playlists::private_identity(*owner, v)?,
         }
     };
     let group = v["group"].as_str().ok_or(INTERNAL)?;
@@ -75,10 +80,10 @@ pub(crate) fn encode(
     if reference.is_some() {
         field(out, None);
         field(out, None);
-    } else if let Source::Managed(service) = source {
+    } else if let Source::Managed(_, kind) = source {
         let address = ingest::address(v)?;
         text(out, Some(&app.vault.seal(&address)?));
-        let content = ingest::source_key(&service.kind, v["url"].as_str().ok_or(INTERNAL)?, v);
+        let content = ingest::source_key(kind, v["url"].as_str().ok_or(INTERNAL)?, v);
         field(out, Some(&hex::decode(content).map_err(|_| INTERNAL)?));
     } else {
         text(out, Some(&app.vault.seal(&ingest::address(v)?)?));
@@ -95,7 +100,7 @@ pub(crate) fn encode(
     }
     if let Some(logo) = v["logo"].as_str() {
         use sha2::{Digest, Sha256};
-        let value = if matches!(source, Source::Managed(_)) {
+        let value = if matches!(source, Source::Managed(..)) {
             format!("managed-art:{logo}")
         } else {
             format!("logo:{logo}")
@@ -150,19 +155,12 @@ async fn load(
         .await?;
     let mut data = HEADER.to_vec();
     let mut count = 0i32;
+    let source = Source::managed(service);
     use futures_util::TryStreamExt;
     let mut rows = std::pin::pin!(feed.videos(app, service, change));
     while let Some(row) = rows.try_next().await? {
         count = count.checked_add(1).ok_or(INTERNAL)?;
-        encode(
-            app,
-            Source::Managed(service),
-            &row,
-            generation,
-            count,
-            &mut data,
-            None,
-        )?;
+        encode(app, &source, &row, generation, count, &mut data, None)?;
         if data.len() >= 512 * 1024 {
             app.imports.pace(app).await;
             sink.send(&data[..]).await?;
@@ -569,7 +567,7 @@ pub(super) async fn publish(
         // The upgrade can run before autovacuum ever sees the restored rows.
         sqlx::query("ANALYZE playlist_items(playlist,media,kind,series),media(id,owner),playlist_shows(playlist,series)")
             .execute(&mut *tx).await?;
-        super::rebuild::prepare(app, &mut tx, targets).await?;
+        super::rebuild::prepare(app, &mut tx, targets, high).await?;
     }
     let mut anchor = None;
     for t in targets {
@@ -603,8 +601,9 @@ pub(super) async fn publish(
         }
         if t.id.is_some() && t.generation.is_none() {
             super::rebuild::replace(app, &mut tx, id, t.owner, service.id, generation).await?;
+        } else {
+            sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,$2)").bind(id).bind(high).execute(&mut *tx).await?;
         }
-        sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,$2)").bind(id).bind(high).execute(&mut *tx).await?;
         if t.id.is_some() {
             expire(&mut tx, id).await?;
             if !skipped && (t.generation.is_none() || changed.contains(&true)) {
