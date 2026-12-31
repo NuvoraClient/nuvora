@@ -4,9 +4,57 @@ For measurements on this workstation, [start the saved library](local-library.md
 
 To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve an already expanded series and episode in two match calls per playlist. Ready choices remain playable. One 45-second deadline covers the initial Android check, including queued work. Two workers rotate between playlists, taking the next edition as soon as a slot opens. Each background check has its own 45 seconds. A timeout leaves existing results playable and the other checks running. Closing the picker or choosing **Refresh** cancels its calls.
 
-On [schema 59](#schema-59-measurements), a million synthetic Xtream titles became usable for browsing, exact source checks and playback in **7.81 seconds**. That missed the five-second target. Broad search indexes finished in the background. With a full provider response an unchanged refresh took **292 ms**. Movie checks took **2.31 ms p95** and cached episode checks took **5.26 ms p95** for the three requests together. These are medians from three local runs.
+On [schema 60](#schema-60-measurements), a million synthetic Xtream titles became usable for browsing, exact source checks and playback in **7.07 seconds**. The five-second goal remains open. Broad search indexes finish in the background. Refresh starts a fresh count. Only confirmed choices appear. When a provider fails, use **Retry** beside the incomplete count.
 
 If a movie or episode still shows **Checking…** after installing both builds, start with [one isolated check](#monitoring). The server logs identify database waits and the Android picker shows which sources could not finish. Importing a playlist is a separate operation and can keep the database busy for minutes.
+
+## Schema 60 measurements
+
+### Import time
+
+Run `npm run bench:managed -- 1000000 1` on an isolated PostgreSQL 18 installation. The same local response contained 900,000 movies and 100,000 shows. The table compares medians from four completed baseline runs and five updated release runs. One baseline run was interrupted. The earlier [schema 59 series](#schema-59-measurements) was a separate benchmark.
+
+| Measurement | Before | Updated |
+| --- | ---: | ---: |
+| Import to publication | 8.31 s | 7.07 s |
+| Remaining background search indexing | 6.16 s | 6.20 s |
+| PostgreSQL CPU to publication | 8.03 s | 8.14 s |
+| Peak anonymous database memory to publication | 146 MiB | 181 MiB |
+| Server high water over the run | 59,868 KiB | 58,652 KiB |
+| Temporary blocks to publication | 37,987 | 37,987 |
+| Persistent overhead reported by the fixture | 8.21% | 8.22% |
+| Unchanged refresh | 295 ms | 284 ms |
+| Movie p95, 24 samples | 2.90 ms | 2.84 ms |
+| Cached episode p95, 24 samples | 5.91 ms | 5.88 ms |
+
+Index workers now run alongside preparation of assignments and the import manifest. Publication still waits for both. Standard Xtream paths reuse the parsed origin when computing the source key. Unusual paths use the general parser. Publication took 7.00–7.61 seconds, about 15% faster at the median, with higher anonymous database memory. Container limits and worker counts stayed fixed.
+
+With two profiles and `--changed --viewers --sustained`, 192 mixed cached checks at concurrency 16 took 14.08 ms p95 during refresh, with zero busy responses or timeouts. A separate `--home` run measured SQL at 0.261 ms p95, 32.1 shared hits per read, zero temporary blocks and HTTP at 23.79 ms p95. These runs included other workstation activity.
+
+### Configuration recovery
+
+Run `npm run bench:managed -- 100000 2 --recovery`, then substitute 1000000 and 2600000. A profile export, streamed upload, preview and Replace restore round-trip a favorite. Both profiles retain shared assignments and the server queues one refresh per eligible connection. The largest fixture uses four connections of 650,000 titles each. The smaller fixtures use one each.
+
+| Titles | Export bytes | Recovery bytes | Export | Preview | Recovery + restore | PostgreSQL CPU during recovery + restore | Peak server RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 1,680 | 2,580 | 74 ms | 64 ms | 153 ms | 166 ms | 51,408 KiB |
+| 1,000,000 | 1,684 | 2,580 | 74 ms | 70 ms | 160 ms | 183 ms | 63,764 KiB |
+| 2,600,000 | 3,644 | 6,500 | 80 ms | 69 ms | 175 ms | 217 ms | 66,376 KiB |
+
+Each row is a single run. RSS includes import. Total temporary blocks were 887, 37,989 and 110,672. Final database sizes were 91,403,967, 745,649,855 and 2,036,201,151 bytes. File size depends on personal changes and connections. These timings exclude background downloads. A fresh installation needs to fetch the libraries again.
+
+### Manual refresh on the SHIELD
+
+The updated LAN service handled 30 warm requests each for Home, movies and episodes at 6.93, 4.00 and 4.04 ms p95 respectively. The 66 picker reads recorded no interruptions, busy responses or timeouts. These API measurements cover local lookups. A full device search also contacts external providers.
+
+On the SHIELD, open **Sources** for one movie and **Choose source** for one episode. Wait for the checks to finish before pressing the refresh control twice. All six runs showed **Incomplete** and offered **Retry**. The table gives confirmed counts only. Unavailable providers could have supplied additional matches.
+
+| Selection | Confirmed on open and two retries | First playable choice in ms | Finished checking in seconds |
+| --- | --- | --- | --- |
+| Movie | 205, 205, 205 | 253, 194, 204 | 13.50, 12.49, 12.40 |
+| Episode | 191, 191, 191 | 377, 242, 226 | 27.23, 23.77, 17.58 |
+
+The first playable choice reached the UI within 500 ms each time. A changed provider response can still change the count. Isolated tests repeated three stable responses 50 times each and verified that removing an addon link reduced its count. The earlier playback sample below predates the manual refresh change.
 
 ## Live picker measurements
 
@@ -81,7 +129,7 @@ Jellyfin, Emby and Plex request up to 1,000 entries per page, with at most two r
 
 **Personal replacements.** Connected Android compares complete files against the encrypted block record from an eligible video-only upload. It still reads the entire file or provider response. Allow 1 GiB of free device cache space to enable encrypted replay. At most eight changed blocks and 1 MiB of source bytes use the shorter path. New URLs, layout changes, missing comparison data, older servers or insufficient cache space can require a full upload. Append, Quick and mixed live lineups use the regular path.
 
-**Recovery** requires the original media key. Stop Nuvora Server and follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback). Use `rollback-search` for schema 58, `rollback-keys` for schema 57, `rollback-rebuild` for schema 56, `rollback-upgrade` for schema 55 or `rollback-storage` for schema 54. Starting a schema 59 server on the older database upgrades it again.
+**Database rollback** requires the original media key. Stop Nuvora Server and follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback). Use `rollback-recovery` for schema 59, `rollback-search` for schema 58, `rollback-keys` for schema 57, `rollback-rebuild` for schema 56, `rollback-upgrade` for schema 55 or `rollback-storage` for schema 54. Starting a schema 60 server on the older database upgrades it again.
 
 ### Schema 59 measurements
 
@@ -529,10 +577,10 @@ This single run was 5.04% slower to import and used 8.77% more database space th
 ## Deployment
 
 1. Back up PostgreSQL, the server key, configuration and backups volume. Verify recovery on a separate installation. Stop the previous server. Keep PostgreSQL and the same Compose project. Only one binary should write to the database.
-2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. Migration 55 adds shared storage, guide artwork comparisons and encrypted uploads. Migration 56 adds the [automatic upgrade queue](#automatic-library-upgrades), personal catalogs and alternate groups. Migration 57 clears incomplete managed identity checkpoints, records private builds and tracks retired rows. Migration 58 rebuilds the normalized movie and episode key index, indexes progress and switches unclaimed upload frames to binary. Migration 59 preserves existing per-partition search indexes, rebuilds the exact key index and adds a durable queue and encrypted comparison columns. These migrations run before readiness. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
+2. Start the new server. Migration 52 builds indexes, backfills Xtream series keys and creates totals under the migration lock. Migration 53 adds the staged upload index and empty comparison tables. Migration 54 adds nullable revision and validator fields, a playlist search flag and an equivalent fast path for simple movie keys. Migration 55 adds shared storage, guide artwork comparisons and encrypted uploads. Migration 56 adds the [automatic upgrade queue](#automatic-library-upgrades), personal catalogs and alternate groups. Migration 57 clears incomplete managed identity checkpoints, records private builds and tracks retired rows. Migration 58 rebuilds the normalized movie and episode key index, indexes progress and switches unclaimed upload frames to binary. Migration 59 preserves existing per-partition search indexes, rebuilds the exact key index and adds a durable queue and encrypted comparison columns. Migration 60 creates storage for unresolved personal changes and two partial indexes on media. Downgrading removes pending changes. Save a configuration backup first. These migrations run before readiness. On the 900,000-entry schema 51 fixture, startup to readiness took 12.50 s and database growth was 110.4 MiB. After rolling back to schema 52, startup to schema 53 took 20 ms. Allow space for tables, indexes, temporary files and WAL.
 3. Schedule the update away from peak use. The first managed refresh starts automatically. It builds comparison records for playlists that lack a baseline. Allow writes to `NUVORA_HOME` for the temporary encrypted feed and about 68 bytes of comparison data per input row per assigned profile on the legacy path, or one 68-byte record per row per shared connection. During Xtream comparisons allow scratch space for an additional encrypted copy of the decoded responses. An Xtream title section is limited to one million entries or 1 GiB, whichever comes first. The category limit stays at 500,000 entries and 512 MiB.
 4. Install the matching Android build. Reconnect to pick up `catalogVersion: 4`, `guideCountsVersion: 1` and `playlistDeltaVersion: 1`. Check a short movie, an episode, a missing result, a restricted profile and a canceled check. Confirm the guide is usable before its count appears.
-5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-search` for schema 58, `rollback-keys` for schema 57, `rollback-rebuild` for schema 56, `rollback-upgrade` for schema 55, `rollback-storage` for schema 54 and `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
+5. Follow the [offline downgrade procedure](rust-migration.md#rollout-and-rollback) **using the new image first**. Use `rollback-recovery` for schema 59, `rollback-search` for schema 58, `rollback-keys` for schema 57, `rollback-rebuild` for schema 56, `rollback-upgrade` for schema 55, `rollback-storage` for schema 54 and `rollback-imports` to return to schema 53. This can rebuild independent playlist search text for new managed libraries. Use `rollback-refresh` for the schema 52 Rust build or `rollback-catalog` for beta 4 at schema 51. The latter two commands remove the derived comparison data and preserve media, favorites, settings, provider credentials and sessions.
 
 ## Monitoring
 
@@ -649,7 +697,9 @@ The cached movie and episode mix took 11.25 ms p95 for 16 concurrent samples dur
 
 With `NUVORA_QUERY_STATS=1` on the guide benchmark above, 50 windows across 4,000 channels and 2,016,000 programmes took 11.80 ms p95. The sync snapshot and 24 idle change reads wrote zero temporary blocks, as did the guide windows. Idle reads took 4.38 ms p95 and consumed 15.83 ms of database CPU in total.
 
-### Shared-library recovery
+### Shared-library recovery before schema 60
+
+These historical measurements include media in both archives. For current results see [configuration recovery](#configuration-recovery).
 
 Run `npm run bench:managed -- 100000 2 --recovery` and substitute 1000000 and 2600000 for the title count. Each run exports one profile, streams the attachment to the upload endpoint, previews it, changes a favorite and restores the profile with Replace. The checks cover the favorite, membership count and remaining shared assignments on the other profile. Recovery includes both profiles. The previous 100,000-title restore failed at the 128 MiB ceiling.
 

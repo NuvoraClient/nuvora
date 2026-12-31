@@ -7,6 +7,9 @@
 - [x] Verify Xtream compatibility and visible metadata lifetime.
 - [x] Stream encrypted archives, stage identifier mappings and verify rollback at the configured limit.
 - [x] Verify [shared recovery through 2.6 million titles](docs/catalog-performance.md#stabilization-measurements), pending-index polling, stale request cancellation and fractional clock transitions.
+- [x] Exclude downloadable data from server and Android Offline recovery, migrate personal changes from older files, restore missing users and queue eligible connection refreshes.
+- [x] Isolate manual source refreshes, show incomplete counts and offer a retry.
+- [ ] Reach five seconds for a million managed titles. [Schema 60](docs/catalog-performance.md#schema-60-measurements) measured 7.07 seconds.
 - [ ] Keep feature work paused. Repeat on native arm64 and physical touch devices and verify extended playback. The existing one-million-row provider response limit still applies.
 
 ## Nuvora Server beta 5
