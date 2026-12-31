@@ -4,6 +4,7 @@
 
 [Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 59. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Playback links survive temporary cleanup errors. Android continues checking editions when an individual provider stalls.
 - Home retrieves recent titles from authorized catalog ranges. Android skips unchanged idle shelf reads between reconciliations.
 - Android shows cached episodes first and checks all remaining versions automatically. The picker shows how many checks remain and keeps earlier choices playable. Empty tabs explain whether a connection found no matches, timed out or was unavailable. Movie matches appear independently of visible track details.
 - An empty Xtream episode collection returns zero results on Android and Nuvora Server. Both can try the edition again on a later search.

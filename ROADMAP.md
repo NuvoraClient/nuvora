@@ -3,7 +3,8 @@
 ## Stabilization
 
 - [x] Bound Home lookups and reconcile idle Android shelves periodically.
-- [ ] Verify playback cleanup, source checks, streamed recovery and scheduling. Keep new feature work paused.
+- [x] Verify playback cleanup and source check scheduling.
+- [ ] Verify provider compatibility, streamed recovery and scheduling. Keep new feature work paused.
 
 ## Nuvora Server beta 5
 

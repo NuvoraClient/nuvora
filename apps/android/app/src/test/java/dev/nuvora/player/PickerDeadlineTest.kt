@@ -156,18 +156,19 @@ class PickerDeadlineTest {
         assertTrue(labels().toString(), text in labels())
     }
 
-    @Test fun automaticBatchHasItsOwnDeadlineAndKeepsTheFocusedChoice() {
+    @Test fun stalledEditionReleasesItsSlotWhileOtherEditionsContinueAndFocusSurvives() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val main=shadowOf(Looper.getMainLooper())
             val picker=SourcePicker(Design(controller.get()),"Series") {}
             val old=WatchOption("Ready",Origin.PLAYLIST) {}
             val pending=Pending()
             val tab=WatchTab(Origin.PLAYLIST)
+            val other = CountDownLatch(5)
             val versions=(1..9).map { ProviderShow(1,"$it","Series","1","Drama") }
             kotlinx.coroutines.runBlocking {
                 picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { show,later ->
-                    if(later) {
-                        check(show.ref.toInt()<=6)
+                    if(later && show.ref!="4") other.countDown()
+                    else if(later) {
                         pending.connect()
                         awaitCancellation()
                     }
@@ -180,17 +181,21 @@ class PickerDeadlineTest {
             main.idleFor(44,TimeUnit.SECONDS)
             picker.finish(false)
             assertTrue(pending.started.await(3,TimeUnit.SECONDS))
-            assertTrue(picker.labels().contains("1 source · Checking… (6 left)"))
+            picker.waitForLabel("1 source · Checking… (1 left)")
+            assertEquals(0L, other.count)
             main.idleFor(2,TimeUnit.SECONDS)
             assertEquals(1L,pending.closed.count)
             picker.show(listOf(old,WatchOption("Additional",Origin.PLAYLIST) {}))
             assertTrue(card.hasFocus())
             main.idleFor(43,TimeUnit.SECONDS)
             assertTrue(pending.closed.await(2,TimeUnit.SECONDS))
+            main.idle()
             assertTrue(picker.labels().containsAll(listOf("Ready","Additional")))
+            (picker.dialog.window!!.decorView as ViewGroup).descendants
+                .filterIsInstance<android.widget.Button>().single { it.text==tab.name }.performClick()
             assertTrue(picker.labels().any { it.contains("Timed out") })
             assertFalse(picker.labels().any { it.contains("Checking") })
-            assertTrue(picker.episodes.queued(tab))
+            assertFalse(picker.episodes.queued(tab))
             picker.dialog.dismiss()
         }
     }

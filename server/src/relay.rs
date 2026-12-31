@@ -54,11 +54,16 @@ pub async fn sweep(app: Shared) {
             "SELECT id FROM playbacks WHERE connection IS NOT NULL AND expires>now()",
         )
         .fetch_all(&app.db)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashSet<_>>();
-        if let Ok(mut cache) = app.grants.0.lock() {
+        .await;
+        app.grants.prune(slots, cutoff);
+    }
+}
+impl Grants {
+    fn prune(&self, result: Result<Vec<i32>, sqlx::Error>, cutoff: std::time::Instant) {
+        // No snapshot means no evidence that a reservation has ended.
+        let Ok(slots) = result else { return };
+        let slots: HashSet<_> = slots.into_iter().collect();
+        if let Ok(mut cache) = self.0.lock() {
             let stale = cache
                 .links
                 .iter()
@@ -303,4 +308,33 @@ where
     response
         .body(StreamBody::from_stream(body))
         .map_err(|_| INTERNAL)
+}
+
+#[test]
+fn failed_sweep_preserves_links_until_confirmed_absent() {
+    let grants = Grants::default();
+    let grant = Arc::new(Grant {
+        issued: std::time::Instant::now(),
+        slot: 1,
+        provider: Arc::new(Provider {
+            media: None,
+            kind: "xtream".into(),
+            endpoint: serde_json::Value::Null,
+            lan: false,
+        }),
+        link: "fixture".into(),
+    });
+    let cutoff = grant.issued + Duration::from_secs(1);
+    {
+        let mut cache = grants.0.lock().unwrap();
+        cache.keys.insert((1, grant.link.clone()), "key".into());
+        cache.links.put("key".into(), grant);
+    }
+    grants.prune(Err(sqlx::Error::PoolTimedOut), cutoff);
+    assert_eq!(grants.0.lock().unwrap().links.len(), 1);
+    grants.prune(Ok(vec![1]), cutoff);
+    assert_eq!(grants.0.lock().unwrap().keys.len(), 1);
+    grants.prune(Ok(vec![]), cutoff);
+    let cache = grants.0.lock().unwrap();
+    assert!(cache.keys.is_empty() && cache.links.is_empty());
 }

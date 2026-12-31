@@ -8,11 +8,11 @@ import kotlinx.coroutines.sync.withPermit
 
 // A picker owns the queue. Never carry work, preferences or grants to a new dialog.
 internal class EpisodeChecks(private val progress: suspend () -> Unit = {}) {
-    class Batch(val tab: WatchTab, val run: suspend () -> Unit)
-    private val pending = linkedMapOf<WatchTab, ArrayDeque<Batch>>()
+    class Request(val tab: WatchTab, val run: suspend () -> Unit)
+    private val pending = linkedMapOf<WatchTab, ArrayDeque<Request>>()
     private val outstanding = mutableMapOf<WatchTab, Int>()
     val providers = Semaphore(2)
-    fun queued(tab: WatchTab) = synchronized(pending) { tab in pending }
+    fun queued(tab: WatchTab) = synchronized(pending) { (outstanding[tab] ?: 0) > 0 }
     fun remaining(tab: WatchTab?) = synchronized(pending) {
         if (tab == null) outstanding.values.sum() else outstanding[tab] ?: 0
     }
@@ -34,18 +34,10 @@ internal class EpisodeChecks(private val progress: suspend () -> Unit = {}) {
         val work = ranked.map { it.first }
         val later = work.drop(3)
         if (later.isNotEmpty()) {
-            suspend fun checkLater(show: ProviderShow) {
-                try { check(show,true) }
-                finally {
-                    currentCoroutineContext().ensureActive()
-                    synchronized(pending) { outstanding[tab] = outstanding.getValue(tab) - 1 }
-                    progress()
-                }
-            }
-            val batches = later.chunked(3).map { group -> Batch(tab) { run(group, ::checkLater) } }
+            val requests = later.map { show -> Request(tab) { check(show,true) } }
             synchronized(pending) {
                 outstanding[tab] = (outstanding[tab] ?: 0) + later.size
-                pending.getOrPut(tab) { ArrayDeque() }.addAll(batches)
+                pending.getOrPut(tab) { ArrayDeque() }.addAll(requests)
             }
         }
         run(work.take(3)) { check(it,false) }
@@ -53,13 +45,18 @@ internal class EpisodeChecks(private val progress: suspend () -> Unit = {}) {
     }
 
     // Rotate playlists so a series with dozens of editions cannot monopolize
-    // every round after the initial, autoplay-eligible checks.
-    fun next(): Batch? = synchronized(pending) {
+    // both workers after the initial, autoplay-eligible checks.
+    fun next(): Request? = synchronized(pending) {
         val tab = pending.keys.firstOrNull() ?: return null
         val queue = pending.remove(tab)!!
-        val batch = queue.removeFirst()
+        val request = queue.removeFirst()
         if (queue.isNotEmpty()) pending[tab] = queue
-        batch
+        request
+    }
+
+    suspend fun completed(tab: WatchTab) {
+        synchronized(pending) { outstanding[tab] = outstanding.getValue(tab) - 1 }
+        progress()
     }
 
     private suspend fun run(batch: List<ProviderShow>, check: suspend (ProviderShow) -> Unit) = coroutineScope {

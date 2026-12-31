@@ -138,7 +138,7 @@ internal class SourcePicker(
     private var expired = false
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val calls = PickerCalls()
-    private var deadline = started + 45_000L
+    private val deadline = started + 45_000L
     private fun remaining() = deadline - android.os.SystemClock.elapsedRealtime()
 
     private fun stop() {
@@ -146,22 +146,47 @@ internal class SourcePicker(
         calls.cancel()
     }
 
-    // This Main-thread timer also covers bootstrap, permit queues and track
-    // probes. Never wait for a blocked IO child before showing the retry UI.
     private var timer: Job? = null
-    private fun continueChecking(batch: EpisodeChecks.Batch) {
-        backgroundChecks = true
-        deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
-        val step = labels.keys.firstOrNull { it.tab == batch.tab } ?: WatchStep(batch.tab.name, batch.tab)
-        status(step, "Checking…")
-        resolve {
-            val state = try {
-                batch.run()
+
+    // The deadline runs on Main independently of a blocking platform read.
+    // Each child has its own socket set and cannot publish after cancellation.
+    private suspend fun checkEdition(request: EpisodeChecks.Request): String {
+        val sockets = PickerCalls()
+        val read = jobs.async(Dispatchers.IO + sockets.context) {
+            try {
+                request.run()
                 "Done"
-            } catch (_: java.net.SocketTimeoutException) { "Timed out" }
-            catch (_: Exception) { currentCoroutineContext().ensureActive(); "Unavailable" }
-            withContext(Dispatchers.Main) { status(step, state) }
-            WatchResult(emptyList(), state != "Done")
+            } catch (e: Exception) {
+                ensureActive()
+                if (e is java.net.SocketTimeoutException || e is ServerError && e.status == 504)
+                    "Timed out" else "Unavailable"
+            }
+        }
+        return try {
+            withTimeoutOrNull(45_000L) { read.await() } ?: "Timed out"
+        } finally {
+            read.cancel()
+            sockets.cancel()
+        }
+    }
+
+    private fun continueChecking() {
+        backgroundChecks = true
+        updateSummary()
+        jobs.launch {
+            List(2) {
+                launch {
+                    while (isActive) {
+                        val request = episodes.next() ?: break
+                        val step = labels.keys.firstOrNull { it.tab == request.tab }
+                            ?: WatchStep(request.tab.name, request.tab)
+                        val result = episodes.providers.withPermit { checkEdition(request) }
+                        episodes.completed(request.tab)
+                        if (result != "Done" || !episodes.queued(request.tab)) status(step, result)
+                    }
+                }
+            }.joinAll()
+            finish(false)
         }
     }
 
@@ -643,15 +668,14 @@ internal class SourcePicker(
 
     fun finish(incomplete: Boolean) {
         if (done || !dialog.isShowing) return
+        timer?.cancel()
+        timer = null
         if (automatic && !backgroundChecks) chooseAvailable()
         if (committed) return
         reveal()
         partial = partial || incomplete || issues.isNotEmpty()
-        // The first round has settled autoplay. Keep its rows and focus while
-        // draining every playlist, stopping on dismissal or a hard deadline.
-        if (!expired && jobs.isActive) {
-            episodes.next()?.let { return continueChecking(it) }
-        }
+        if (!expired && !backgroundChecks && jobs.isActive && episodes.remaining(null) > 0)
+            return continueChecking()
         done = true
         if (BuildConfig.DEBUG) android.util.Log.d("Nuvora","Picker finished ${android.os.SystemClock.elapsedRealtime()-opened}ms")
         if (!partial && shown == 0) with(d) {

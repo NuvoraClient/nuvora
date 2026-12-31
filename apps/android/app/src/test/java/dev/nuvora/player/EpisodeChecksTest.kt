@@ -35,6 +35,7 @@ class EpisodeChecksTest {
             val batch=checks.next() ?: break
             assertEquals(tab,batch.tab)
             batch.run()
+            checks.completed(tab)
         }
         assertFalse(checks.queued(tab))
         assertEquals(0,checks.remaining(null))
@@ -75,13 +76,15 @@ class EpisodeChecksTest {
         assertEquals(5,done.size)
         val firstBatch=checks.next()!!
         firstBatch.run()
-        assertEquals(49,checks.remaining(firstBatch.tab))
-        assertEquals(101,checks.remaining(null))
+        checks.completed(firstBatch.tab)
+        assertEquals(51,checks.remaining(firstBatch.tab))
+        assertEquals(103,checks.remaining(null))
         val secondBatch=checks.next()!!
         assertNotEquals(firstBatch.tab,secondBatch.tab)
         secondBatch.run()
-        assertEquals(98,checks.remaining(null))
-        assertEquals(11,done.size)
+        checks.completed(secondBatch.tab)
+        assertEquals(102,checks.remaining(null))
+        assertEquals(7,done.size)
         assertEquals(2,peak)
     }
 }
