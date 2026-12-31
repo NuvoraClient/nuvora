@@ -37,13 +37,72 @@ fn text(out: &mut Vec<u8>, s: Option<&str>) {
 }
 
 pub(crate) enum Source {
-    Managed(i32, String),
+    Managed(i32, String, Option<String>),
     Personal(i32),
 }
 
 impl Source {
     pub(crate) fn managed(service: &Service) -> Self {
-        Self::Managed(service.id, service.kind.clone())
+        let origin = if service.kind == "xtream" {
+            service.endpoint["url"]
+                .as_str()
+                .and_then(|s| url::Url::parse(s).ok())
+                .map(|url| url.origin().ascii_serialization())
+        } else {
+            None
+        };
+        Self::Managed(service.id, service.kind.clone(), origin)
+    }
+}
+
+// Generated Xtream movie links repeat the same normalized origin. Only skip
+// URL parsing when the path is already canonical and has exactly two account
+// segments. All other forms use the normal provider-independent key.
+fn movie_key(origin: &str, link: &str, row: &Value) -> Option<[u8; 32]> {
+    let path = link.strip_prefix(origin)?.strip_prefix("/movie/")?;
+    let mut parts = path.split('/');
+    for field in [parts.next()?, parts.next()?] {
+        if field.is_empty()
+            || matches!(field, "." | "..")
+            || !field
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return None;
+        }
+    }
+    let file = parts.next()?;
+    let (number, ext) = file.split_once('.')?;
+    if parts.next().is_some()
+        || number.is_empty()
+        || !number.bytes().all(|b| b.is_ascii_digit())
+        || ext.is_empty()
+        || !ext.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return None;
+    }
+    Some(ingest::resource_key(
+        "xtream",
+        (origin, format!("/movie/{file}")),
+        row,
+    ))
+}
+
+#[test]
+fn generated_movie_keys_survive_provider_relink() {
+    let base = "https://example.invalid:8443";
+    let row = serde_json::json!({"kind":"vod","title":"Title (2020)","providerId":""});
+    let url = format!("{base}/movie/user/pass/42.mp4");
+    assert_eq!(
+        movie_key(base, &url, &row),
+        Some(ingest::source_key("xtream", &url, &row))
+    );
+    for suffix in [
+        "../pass/42.mp4",
+        "name/key/42.mp4?query",
+        "name/pass/a/42.mp4",
+    ] {
+        assert!(movie_key(base, &format!("{base}/movie/{suffix}"), &row).is_none());
     }
 }
 
@@ -63,7 +122,7 @@ pub(crate) fn encode(
         key
     } else {
         match source {
-            Source::Managed(id, _) => manifest::identity(0, *id, v)?,
+            Source::Managed(id, ..) => manifest::identity(0, *id, v)?,
             Source::Personal(owner) => crate::playlists::private_identity(*owner, v)?,
         }
     };
@@ -80,14 +139,20 @@ pub(crate) fn encode(
     if reference.is_some() {
         field(out, None);
         field(out, None);
-    } else if let Source::Managed(_, kind) = source {
+    } else if let Source::Managed(_, kind, origin) = source {
         let address = ingest::address(v)?;
         text(out, Some(&app.vault.seal(&address)?));
-        let content = ingest::source_key(kind, v["url"].as_str().ok_or(INTERNAL)?, v);
+        let link = v["url"].as_str().ok_or(INTERNAL)?;
+        let content = origin
+            .as_deref()
+            .and_then(|base| movie_key(base, link, v))
+            .unwrap_or_else(|| ingest::source_key(kind, link, v));
         field(out, Some(&content));
     } else {
-        text(out, Some(&app.vault.seal(&ingest::address(v)?)?));
-        field(out, None);
+        let address = ingest::address(v)?;
+        text(out, Some(&app.vault.seal(&address)?));
+        use sha2::{Digest, Sha256};
+        field(out, Some(&Sha256::digest(format!("personal|{address}"))));
     }
     for s in [
         v["title"].as_str(),
@@ -271,7 +336,7 @@ async fn build(
             .bind(service.catalog_revision)
             .execute(&mut *db)
             .await?;
-        stage.attach(app, db).await?;
+        stage.attach(db).await?;
         return Ok(id);
     }
     let next: i32 = sqlx::query_scalar("SELECT nextval('catalog_generation_seq')::integer")
@@ -565,6 +630,35 @@ pub(super) async fn publish(
     let write = timer(&metrics.publish);
     let mut touched = None;
     let mut changed_keys = None;
+    // Index workers only read the committed staging table. Reserve the new
+    // assignments and persist their block map on our unpublished transaction
+    // while they work. Both branches must finish before the partition attaches.
+    let mut prepared = Vec::new();
+    if replace && let Some((stage, high)) = &feed.ready {
+        tokio::try_join!(stage.prepare(app), async {
+            if old.is_none() && targets.iter().all(|t| t.id.is_none()) {
+                for t in targets {
+                    let (id, _) =
+                        playlists::initial(&mut tx, service, t.owner, &stamp, &feed.groups).await?;
+                    sqlx::query("SELECT catalog_allocate($1,1,$2)")
+                        .bind(id)
+                        .bind(high)
+                        .execute(&mut *tx)
+                        .await?;
+                    prepared.push(id);
+                }
+                manifest
+                    .publish(
+                        &mut tx,
+                        *prepared.last().ok_or(INTERNAL)?,
+                        service.catalog_revision,
+                        &changes,
+                    )
+                    .await?;
+            }
+            Ok::<(), Error>(())
+        })?;
+    }
     let generation = if replace {
         build(app, &mut tx, service, feed, old).await?
     } else {
@@ -605,11 +699,13 @@ pub(super) async fn publish(
         super::rebuild::prepare(app, &mut tx, targets, high).await?;
     }
     let mut anchor = None;
-    for t in targets {
+    for (index, t) in targets.iter().enumerate() {
         sqlx::query("CREATE TEMP TABLE affected(media integer PRIMARY KEY) ON COMMIT DROP")
             .execute(&mut *tx)
             .await?;
-        let id = if let Some(id) = t.id {
+        let id = if let Some(id) = prepared.get(index) {
+            *id
+        } else if let Some(id) = t.id {
             let enabled = playlists::assignment(&mut tx, service, t.owner).await?;
             sqlx::query("UPDATE playlists SET revision=revision+1,handle=gen_random_uuid(),parts=$1,enabled=$2,catalog_digest=$3
              WHERE id=$4 AND owner=$5 AND connection=$6 AND revision=$7 AND generation IS NOT DISTINCT FROM $8 AND catalog_digest IS NOT DISTINCT FROM $9 RETURNING id")
@@ -636,7 +732,7 @@ pub(super) async fn publish(
         }
         if t.id.is_some() && t.generation.is_none() {
             super::rebuild::replace(app, &mut tx, id, t.owner, service.id, generation).await?;
-        } else {
+        } else if prepared.is_empty() {
             sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,$2)").bind(id).bind(high).execute(&mut *tx).await?;
         }
         if t.id.is_some() {
@@ -686,14 +782,16 @@ pub(super) async fn publish(
         if targets.iter().any(|t| t.generation.is_none()) {
             sqlx::query("DELETE FROM refresh_buckets b USING playlists p WHERE p.generation=$1 AND p.id<>$2 AND p.id=b.playlist").bind(generation).bind(anchor).execute(&mut *tx).await?;
         }
-        manifest
-            .publish(
-                &mut tx,
-                anchor.ok_or(INTERNAL)?,
-                service.catalog_revision,
-                &changes,
-            )
-            .await?;
+        if prepared.is_empty() {
+            manifest
+                .publish(
+                    &mut tx,
+                    anchor.ok_or(INTERNAL)?,
+                    service.catalog_revision,
+                    &changes,
+                )
+                .await?;
+        }
         sqlx::query("UPDATE playlists SET refresh_revision=$1 WHERE generation=$2 AND refresh_revision IS DISTINCT FROM $1").bind(service.catalog_revision).bind(generation).execute(&mut *tx).await?;
     }
     drop(write);

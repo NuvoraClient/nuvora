@@ -37,7 +37,8 @@ async fn complete(
 ) -> ApiResult<()> {
     let counted = stage.is_some();
     if let Some(prepared) = stage {
-        prepared.attach(app, db).await?;
+        prepared.prepare(app).await?;
+        prepared.attach(db).await?;
     } else if id > 0 {
         compact::attach(app, db, id).await?;
     }
@@ -196,6 +197,7 @@ pub(super) async fn save(
     }
     sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,high_slot) FROM catalog_generations WHERE id=$2")
         .bind(list).bind(id).execute(&mut *db).await?;
+    crate::backups::personal::reconnect(db, owner).await?;
     sqlx::query("RELEASE SAVEPOINT private_import")
         .execute(&mut *db)
         .await?;

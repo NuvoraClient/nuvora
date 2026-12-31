@@ -74,7 +74,9 @@ impl Stage {
             totals: Totals::default(),
         }))
     }
-    pub(crate) async fn attach(&self, app: &Shared, db: &mut PgConnection) -> ApiResult<()> {
+    pub(crate) async fn prepare(&self, app: &Shared) -> ApiResult<()> {
+        let mut connection = app.db.acquire().await?;
+        let db = &mut *connection;
         let _time = timer(&app.imports.index);
         let id = self.id;
         let mut defs = definitions(db, id).await?;
@@ -97,6 +99,7 @@ impl Stage {
         )
         .fetch_one(&mut *db)
         .await?;
+        drop(connection);
         let exclusive = app.imports.index_gate.try_lock().ok();
         let parallel = exclusive.is_some()
             && budget >= 1024
@@ -127,6 +130,10 @@ impl Stage {
             }
         }
         while running.try_next().await?.is_some() {}
+        Ok(())
+    }
+    pub(crate) async fn attach(&self, db: &mut PgConnection) -> ApiResult<()> {
+        let id = self.id;
         sqlx::query("DELETE FROM catalog_builds WHERE id=$1 RETURNING id")
             .bind(id)
             .fetch_one(&mut *db)
