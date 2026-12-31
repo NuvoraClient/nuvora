@@ -382,6 +382,7 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         return Err(INVALID);
     }
     let mut p = Player::lock(app, h).await?;
+    crate::managed::rebuild::activity(&mut p.tx, p.owner).await?;
     sqlx::query("SELECT catalog_pin($1,$2)")
         .bind(p.owner)
         .bind(id)
@@ -424,7 +425,9 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         let slot = p.reserve(Some(id), None, None, true, false).await?;
         return p.finish(json!({"playbackId":slot})).await;
     }
-    let managed=sqlx::query_as::<_,(i32,String,String,bool,String,bool,Option<i32>)>("SELECT c.id,c.kind,c.secret,c.lan,c.mode,coalesce(x.enabled,false) AND (c.mode='full' OR c.expose),c.capacity FROM playlist_items i JOIN playlists l ON l.id=i.playlist JOIN connections c ON c.id=l.connection LEFT JOIN profile_connections x ON x.profile=l.owner AND x.connection=c.id WHERE i.media=$1 AND l.owner=$2 ORDER BY l.id LIMIT 1 FOR UPDATE OF c")
+    // Serialize capacity checks without waiting for the foreign-key lock
+    // held by a private generation while its indexes are being built.
+    let managed=sqlx::query_as::<_,(i32,String,String,bool,String,bool,Option<i32>)>("SELECT c.id,c.kind,c.secret,c.lan,c.mode,coalesce(x.enabled,false) AND (c.mode='full' OR c.expose),c.capacity FROM playlist_items i JOIN playlists l ON l.id=i.playlist JOIN connections c ON c.id=l.connection LEFT JOIN profile_connections x ON x.profile=l.owner AND x.connection=c.id WHERE i.media=$1 AND l.owner=$2 ORDER BY l.id LIMIT 1 FOR NO KEY UPDATE OF c")
         .bind(id).bind(p.owner).fetch_optional(&mut *p.tx).await?;
     if let Some((connection, _, _, _, _, enabled, capacity)) = &managed {
         if !enabled {

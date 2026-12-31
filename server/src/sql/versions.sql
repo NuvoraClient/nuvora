@@ -1,7 +1,7 @@
 SELECT /* library.versions */ m.id,m.title,m.kind,m.provider,pick.name,pick.playlist,pick.connection,pick."connectionKind",pick.mode,
         pick.category,pick.duration,pick.series,pick.season,pick.episode
  FROM (
-   SELECT id,owner,kind,title,provider FROM media m
+   SELECT id,owner,kind,title,provider FROM current_media m
    WHERE m.owner=$1 AND m.id>$2 AND m.visible AND m.kind IN ('vod','episode') AND ($4::text IS NULL OR m.kind=$4)
      AND ($5::text IS NULL OR lower(m.title) LIKE lower($5) ESCAPE '!'
        OR lower(m.provider)=ANY($6::text[])

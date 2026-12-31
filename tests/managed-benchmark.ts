@@ -8,6 +8,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
 import pg from "pg";
 import { permittedAddress } from "../packages/providers/transport.ts";
 import { measure } from "./benchmark-postgres.ts";
@@ -37,6 +38,7 @@ const shows = Math.floor(size / 10);
 const movies = size - shows;
 const secret = token();
 const validators = process.argv.includes("--validators");
+const gzip = process.argv.includes("--gzip");
 let conditional = 0;
 let expanded = 0;
 let lists = 0;
@@ -128,12 +130,14 @@ const fixture = createServer(async (req, res) => {
     }
     try {
       const series = action === "get_series";
-      await pipeline(
-        servingFiles
-          ? createReadStream(join(files, !series && rename ? "revised" : String(series)))
-          : Readable.from(catalog(series)),
-        res,
-      );
+      const body = servingFiles
+        ? createReadStream(join(files, !series && rename ? "revised" : String(series)))
+        : Readable.from(catalog(series));
+      if (gzip) {
+        assert.equal(req.headers["accept-encoding"], "gzip");
+        res.setHeader("content-encoding", "gzip");
+        await pipeline(body, createGzip(), res);
+      } else await pipeline(body, res);
     } catch {
       res.destroy();
     }
@@ -303,6 +307,14 @@ try {
     }),
   );
   assert.equal(lists, 2);
+  if (gzip) {
+    const metrics = (await call("overview")).libraryImports;
+    assert.ok(
+      metrics.downloadBytes > 0 &&
+        metrics.savedBytes > 0 &&
+        metrics.decodedBytes > metrics.downloadBytes,
+    );
+  }
   assert.equal(expanded, 0);
   assert.equal((await call("profile-playlists"))[0].entries, size);
   const playlist = (await call("profile-playlists?picker=1"))[0].id;
@@ -561,6 +573,12 @@ try {
         ).rows[0].n,
         movies + 10,
       );
+      const oldMovie = (
+        await previous.query(
+          "SELECT media FROM playlist_items WHERE playlist=$1 AND kind='vod' AND media<>$2 ORDER BY media LIMIT 1",
+          [playlist, selected],
+        )
+      ).rows[0].media;
       const beforeUpgrade = lists;
       const started = performance.now();
       const upgraded = await rustProcess(process.cwd(), {});
@@ -599,27 +617,115 @@ try {
         };
         await waitForJob(1);
         assert.equal(lists, beforeUpgrade + 2);
-        console.log({
-          conversionMs: Math.round(performance.now() - started),
-          preparation: (
-            await previous.query(
-              "SELECT calls,rows,round(total_exec_time) AS ms,shared_blks_hit,shared_blks_read FROM pg_stat_statements WHERE query LIKE 'SELECT i.media, (SELECT address FROM media%'",
-            )
-          ).rows,
-        });
+        const replacementMs = Math.round(performance.now() - started);
+        const pending = async () =>
+          (await previous.query("SELECT coalesce(sum(entries),0)::int n FROM catalog_retired"))
+            .rows[0].n;
+        const outstanding = await pending();
+        const check = await fetch(upgraded.base + "/api/overview", { headers });
+        assert.equal(check.status, 200);
+        const stats = await check.json();
+        assert.ok(
+          stats.libraryImports.mappedEntries < movies,
+          JSON.stringify({ mapped: stats.libraryImports.mappedEntries, outstanding, movies }),
+        );
+        console.log({ replacementMs, outstanding, mapped: stats.libraryImports.mappedEntries });
         assert.equal(
-          (await previous.query("SELECT count(*)::int AS n FROM catalog_checkpoint")).rows[0].n,
+          (await previous.query("SELECT 1 FROM current_media WHERE id=$1", [oldMovie])).rowCount,
           0,
         );
+        const stale = await fetch(upgraded.base + "/api/media/" + oldMovie, { headers });
+        assert.equal(stale.status, 404);
+        const active = await fetch(upgraded.base + "/api/media/" + selected, { headers });
+        assert.equal(active.status, 200);
+        const page = await fetch(upgraded.base + "/api/profile-playlists", { headers });
+        assert.equal(page.status, 200);
+        assert.equal(
+          (await page.json()).find((p: { id: number }) => p.id === playlist).entries,
+          size + 10,
+        );
+        if (process.argv.includes("--cleanup")) {
+          await measure(
+            "picker while old rows are queued",
+            async (i) => {
+              const query =
+                i % 2 === 0
+                  ? { kind: "vod", title: "It", year: 2017, playlist }
+                  : {
+                      kind: "episode",
+                      title: "Series 1",
+                      year: 2024,
+                      season: 1,
+                      episode: 3,
+                      providers: ["tmdb:1000001:1:3"],
+                      playlist,
+                    };
+              const response = await fetch(upgraded.base + "/api/library/matches", {
+                method: "POST",
+                headers: { ...headers, "content-type": "application/json" },
+                body: JSON.stringify(query),
+              });
+              assert.equal(response.status, 200);
+              const { items } = await response.json();
+              assert.equal(items.length, 1);
+              if (i % 2 === 0) assert.equal(items[0].id, selected);
+            },
+            16,
+            96,
+          );
+          const found = await fetch(
+            upgraded.base + "/api/library?kind=vod&q=Movie&playlist=" + playlist,
+            { headers },
+          );
+          assert.equal(found.status, 200);
+          const entries = (await found.json()).items as { id: number }[];
+          assert.equal(entries.length, 50);
+          assert.ok(entries.every((entry) => entry.id !== oldMovie));
+          const before = await previous.query(
+            "SELECT sum(wal_bytes)::bigint AS wal,sum(temp_blks_written)::bigint AS temp FROM pg_stat_statements",
+          );
+          await measure(
+            "retired catalog cleanup",
+            async () => {
+              const deadline = Date.now() + 300000;
+              while (await pending()) {
+                assert.ok(Date.now() < deadline, "Background cleanup did not finish");
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+            },
+            1,
+            1,
+          );
+          const after = await previous.query(
+            "SELECT sum(wal_bytes)::bigint AS wal,sum(temp_blks_written)::bigint AS temp FROM pg_stat_statements",
+          );
+          console.log({
+            cleanupWal: after.rows[0].wal - before.rows[0].wal,
+            cleanupTemp: after.rows[0].temp - before.rows[0].temp,
+          });
+          assert.equal(
+            (await previous.query("SELECT 1 FROM media WHERE id=$1", [oldMovie])).rowCount,
+            0,
+          );
+          assert.equal(
+            (await previous.query("SELECT favorite FROM media WHERE id=$1", [selected])).rows[0]
+              .favorite,
+            true,
+          );
+        }
         assert.equal(
           (await previous.query("SELECT count(DISTINCT generation)::int n FROM playlists")).rows[0]
             .n,
           1,
         );
         if (!convert) {
+          const previousRequests = lists;
           duplicate = true;
           rename = !rename;
           await republish();
+          // A changed section may need a full parse, but never a second
+          // download of the same 200 response.
+          assert.ok(lists - previousRequests <= (validators ? 3 : 2));
           assert.equal(
             (await previous.query("SELECT count(*)::int n FROM lineup WHERE media=$1", [selected]))
               .rows[0].n,

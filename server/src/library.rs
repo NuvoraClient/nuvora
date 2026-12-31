@@ -40,13 +40,14 @@ async fn media(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> 
         .bind(id)
         .execute(&app.db)
         .await?;
-    let (seconds, revision): (f64, i32) =
-        sqlx::query_as("SELECT seconds,revision FROM media WHERE id=$1 AND owner=$2 AND visible")
-            .bind(id)
-            .bind(owner)
-            .fetch_optional(&app.db)
-            .await?
-            .ok_or(NOT_FOUND)?;
+    let (seconds, revision): (f64, i32) = sqlx::query_as(
+        "SELECT seconds,revision FROM current_media WHERE id=$1 AND owner=$2 AND visible",
+    )
+    .bind(id)
+    .bind(owner)
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or(NOT_FOUND)?;
     Ok(Json(json!({ "seconds":seconds,"revision":revision })).into_response())
 }
 
@@ -65,20 +66,23 @@ async fn favorite(
         return Err(INVALID);
     }
     let owner = scoped(&app, &h).await?.0;
+    let mut tx = app.db.begin().await?;
+    crate::managed::rebuild::activity(&mut tx, owner).await?;
     sqlx::query("SELECT catalog_pin($1,$2)")
         .bind(owner)
         .bind(id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
     let favorite: bool = sqlx::query_scalar(
-        "UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING favorite",
+        "UPDATE current_media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING favorite",
     )
     .bind(input.favorite)
     .bind(id)
     .bind(owner)
-    .fetch_optional(&app.db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(NOT_FOUND)?;
+    tx.commit().await?;
     Ok(Json(json!({"favorite":favorite})).into_response())
 }
 #[derive(Deserialize)]
@@ -105,17 +109,20 @@ async fn progress(
     if input.watched && input.seconds != 0.0 {
         return Err(Error(400, "A watched title has no resume point"));
     }
+    let mut tx = app.db.begin().await?;
+    crate::managed::rebuild::activity(&mut tx, owner).await?;
     sqlx::query("SELECT catalog_pin($1,$2)")
         .bind(owner)
         .bind(id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
-    let revision:i32=sqlx::query_scalar("UPDATE media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
+    let revision:i32=sqlx::query_scalar("UPDATE current_media SET seconds=$1,completed=$5,revision=revision+1,progress_updated=statement_timestamp()
         WHERE id=$2 AND owner=$3 AND visible AND revision=$4 AND EXISTS(
           SELECT 1 FROM active_items i JOIN playlists p ON p.id=i.playlist
           WHERE i.media=$2 AND p.owner=$3 AND p.enabled AND i.kind IN ('vod','episode'))
         RETURNING revision").bind(input.seconds).bind(id).bind(owner).bind(input.revision).bind(input.watched)
-        .fetch_optional(&app.db).await?.ok_or(Error(409,"Playback changed. Reopen this title to sync."))?;
+        .fetch_optional(&mut *tx).await?.ok_or(Error(409,"Playback changed. Reopen this title to sync."))?;
+    tx.commit().await?;
     crate::tracks::report(app, owner, id, input.seconds, input.watched, revision);
     Ok(
         Json(json!({"seconds":input.seconds,"revision":revision,"watched":input.watched}))
@@ -287,9 +294,9 @@ async fn attach(
 async fn home(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let owner = scoped(&app, &h).await?.0;
     // A single database snapshot keeps all four shelves consistent.
-    let media = format!("FROM media WHERE owner=$1 AND visible AND {SHOWN}");
+    let media = format!("FROM current_media WHERE owner=$1 AND visible AND {SHOWN}");
     let recent = r#"FROM (
-            (SELECT id,title,kind,category,provider,channel_number,channel_name,seconds,favorite,duration,revision,completed FROM media WHERE owner=$1 AND visible AND (kind<>'live' OR (
+            (SELECT id,title,kind,category,provider,channel_number,channel_name,seconds,favorite,duration,revision,completed FROM current_media WHERE owner=$1 AND visible AND (kind<>'live' OR (
                id NOT IN(SELECT media FROM hidden_channels WHERE owner=$1 AND media IS NOT NULL)
                AND category NOT IN(SELECT name FROM hidden_channels WHERE owner=$1 AND media IS NULL))) ORDER BY id DESC LIMIT 10)
             UNION ALL
@@ -487,7 +494,7 @@ async fn library(State(app): State<Shared>, h: HeaderMap, Query(f): Query<Filter
 }
 pub(super) fn source(scoped: bool, seek: bool) -> String {
     if !scoped {
-        return "media".into();
+        return "current_media".into();
     }
     let join = if seek {
         "JOIN LATERAL (SELECT * FROM media WHERE id=i.media AND owner=p.owner LIMIT 1) m ON true"
@@ -523,7 +530,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
             return Err(Error(400, "Use an ordered guide without an after cursor"));
         }
         after = sqlx::query_scalar(
-            "SELECT coalesce(channel_position,id)-1 FROM media WHERE owner=$1 AND id=$2",
+            "SELECT coalesce(channel_position,id)-1 FROM current_media WHERE owner=$1 AND id=$2",
         )
         .bind(owner)
         .bind(anchor)
@@ -577,7 +584,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     if let Some(custom) = w.custom_group {
         filter.push_str(&format!(" AND id IN (SELECT cm.media FROM channel_group_members cm JOIN channel_groups cg ON cg.id=cm.group_id WHERE cg.owner=$1 AND cg.id=${})",param!(custom)))
     }
-    let plain=ordered && f.playlist.is_some() && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM media WHERE owner=$1 AND visible AND channel_position IS NOT NULL)").bind(owner).fetch_one(&app.db).await?;
+    let plain=ordered && f.playlist.is_some() && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM current_media WHERE owner=$1 AND visible AND channel_position IS NOT NULL)").bind(owner).fetch_one(&app.db).await?;
     let membership = plain
         && w.favorites != Some(true)
         && w.number.is_none()
@@ -634,7 +641,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
                      AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term}))
                  ORDER BY {order} {sort} LIMIT page.fetch_count{offset}
              ) r ORDER BY r.{key} {sort}",
-            select("media")
+            select("current_media media")
         )
     } else if let Some(q) = &query {
         // Search the supplying table directly. Mixing playlist and media
@@ -653,7 +660,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
                 format!("{} AND {original} AND NOT (SELECT complete FROM enough)",select(PLAYLIST_SEARCH[0])),
                 format!("{} AND {original} AND NOT (SELECT complete FROM enough)
                     AND EXISTS(SELECT FROM playlists WHERE id=$3 AND owner=$1 AND enabled AND (quick OR canonical_search))
-                    AND EXISTS(SELECT FROM playlist_items i WHERE i.playlist=$3 AND i.media=media.id AND i.usable AND i.uses_media_text OFFSET 0)",select("media")),
+                    AND EXISTS(SELECT FROM playlist_items i WHERE i.playlist=$3 AND i.media=media.id AND i.usable AND i.uses_media_text OFFSET 0)",select("current_media media")),
             ]
         } else {
             PLAYLIST_SEARCH

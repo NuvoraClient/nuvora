@@ -33,8 +33,11 @@ async fn complete(
     list: i32,
     id: i32,
     count: i32,
+    stage: Option<crate::managed::stage::Stage>,
 ) -> ApiResult<()> {
-    if id > 0 {
+    if let Some(prepared) = stage {
+        prepared.attach(app, db).await?;
+    } else if id > 0 {
         compact::attach(app, db, id).await?;
     }
     compact::summarize(db, id, count).await?;
@@ -57,6 +60,7 @@ pub(super) async fn save(
     count: usize,
     changes: &Changes,
     old: Option<i32>,
+    copy: Option<crate::managed::stage::Copy>,
 ) -> ApiResult<bool> {
     if old.is_none() && (count<BULK_ROWS || sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM playlist_items WHERE playlist=$1) OR EXISTS(SELECT FROM playlist_shows WHERE playlist=$1)").bind(list).fetch_one(&mut *db).await?) {return Ok(false)}
     if old.is_some() && changes.full[0] {
@@ -66,49 +70,64 @@ pub(super) async fn save(
     sqlx::query("SAVEPOINT private_import")
         .execute(&mut *db)
         .await?;
-    let (id, table) = if let Some(id) = old {
-        sqlx::query("CREATE TEMP TABLE incoming_video (LIKE catalog_entries) ON COMMIT DROP")
+    let mut stage = None;
+    let (id, table, slot) = if let Some(copy) = copy {
+        let (built, slot) = copy.finish().await?;
+        let id = built.id;
+        stage = Some(built);
+        sqlx::query("INSERT INTO catalog_generations(id,personal,revision) VALUES($1,$2,1)")
+            .bind(id)
+            .bind(list)
             .execute(&mut *db)
             .await?;
-        (id, "incoming_video".to_owned())
+        (id, format!("catalog_part_{id}"), slot)
     } else {
-        create(db, list, count >= 100_000).await?
-    };
-    let mut sink = db
-        .copy_in_raw(&format!("COPY {table} FROM STDIN (FORMAT binary)"))
-        .await?;
-    let mut bytes = compact::HEADER.to_vec();
-    let mut slot = 0;
-    for n in 0..frames {
-        if old.is_some() && !changes.frames.contains(&(n as u32)) {
-            continue;
-        }
-        for line in uploads::frame(app, upload, n).await?.lines() {
-            let v = serde_json::from_str(line).map_err(|_| INTERNAL)?;
-            if old.is_some() && !changes.keys[0].contains(&private_identity(owner, &v)?) {
+        let (id, table) = if let Some(id) = old {
+            sqlx::query("CREATE TEMP TABLE incoming_video (LIKE catalog_entries) ON COMMIT DROP")
+                .execute(&mut *db)
+                .await?;
+            (id, "incoming_video".to_owned())
+        } else {
+            create(db, list, count >= 100_000).await?
+        };
+        let mut sink = db
+            .copy_in_raw(&format!("COPY {table} FROM STDIN (FORMAT binary)"))
+            .await?;
+        let mut bytes = compact::HEADER.to_vec();
+        let mut slot = 0;
+        for n in 0..frames {
+            if old.is_some() && !changes.frames.contains(&(n as u32)) {
                 continue;
             }
-            slot += 1;
-            compact::encode(
-                app,
-                compact::Source::Personal(owner),
-                &v,
-                id,
-                slot,
-                &mut bytes,
-            )?;
-            if bytes.len() >= 512 * 1024 {
-                sink.send(&bytes[..]).await?;
-                bytes.clear();
-                app.imports.pace(app).await;
+            for line in uploads::frame(app, upload, n).await?.lines() {
+                let v = serde_json::from_str(line).map_err(|_| INTERNAL)?;
+                if old.is_some() && !changes.keys[0].contains(&private_identity(owner, &v)?) {
+                    continue;
+                }
+                slot += 1;
+                compact::encode(
+                    app,
+                    compact::Source::Personal(owner),
+                    &v,
+                    id,
+                    slot,
+                    &mut bytes,
+                    None,
+                )?;
+                if bytes.len() >= 512 * 1024 {
+                    sink.send(&bytes[..]).await?;
+                    bytes.clear();
+                    app.imports.pace(app).await;
+                }
             }
         }
-    }
-    bytes.extend_from_slice(&(-1i16).to_be_bytes());
-    sink.send(&bytes[..]).await?;
-    if sink.finish().await? != slot as u64 {
-        return Err(INTERNAL);
-    }
+        bytes.extend_from_slice(&(-1i16).to_be_bytes());
+        sink.send(&bytes[..]).await?;
+        if sink.finish().await? != slot as u64 {
+            return Err(INTERNAL);
+        }
+        (id, table, slot)
+    };
     // Only a newly introduced identity can collide with another playlist.
     let check = (old.is_none() || changes.added > 0)
         && sqlx::query_scalar::<_, bool>(
@@ -159,7 +178,7 @@ pub(super) async fn save(
         if slot as usize != count {
             return Err(INTERNAL);
         }
-        complete(app, db, list, id, slot).await?;
+        complete(app, db, list, id, slot, stage).await?;
     }
     sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,high_slot) FROM catalog_generations WHERE id=$2")
         .bind(list).bind(id).execute(&mut *db).await?;
@@ -209,7 +228,7 @@ pub(crate) async fn convert_personal(app: &Shared, list: i32) -> ApiResult<()> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(STALE)?;
-    complete(app, &mut tx, list, id, count).await?;
+    complete(app, &mut tx, list, id, count, None).await?;
     sqlx::query("INSERT INTO catalog_ranges SELECT $1,min(slot),max(slot),media-slot FROM prior_slots GROUP BY media-slot").bind(list).execute(&mut *tx).await?;
     crate::managed::storage::retire(&mut tx, list).await?;
     tx.commit().await?;

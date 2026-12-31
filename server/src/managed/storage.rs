@@ -78,6 +78,12 @@ pub(crate) async fn flatten(
       WHERE ($1::int IS NULL OR p.connection=$1) AND ($2::int IS NULL OR p.owner=$2) AND ($3::int IS NULL OR p.id=$3)
       ORDER BY p.id FOR UPDATE OF p").bind(connection).bind(profile).bind(only).fetch_all(&mut *db).await?;
     for (id, owner, service, high) in lists {
+        if sqlx::query_scalar::<_, bool>("SELECT to_regclass('catalog_retired') IS NOT NULL")
+            .fetch_one(&mut *db)
+            .await?
+        {
+            while super::rebuild::prune(db, Some(id)).await? != 0 {}
+        }
         sqlx::query("INSERT INTO playlist_shows(playlist,ref,title,code,category,poster,provider,series,source_revision,modified,art_key)
               SELECT * FROM catalog_series_rows WHERE playlist=$1 ON CONFLICT DO NOTHING").bind(id).execute(&mut *db).await?;
         for lo in (1..=high).step_by(4096) {
@@ -137,7 +143,7 @@ pub async fn offline(url: &str) -> anyhow::Result<()> {
     let ledger = sqlx::query_scalar::<_, i32>("SELECT version FROM migrations ORDER BY version")
         .fetch_all(&mut *tx)
         .await?;
-    if matches!(ledger.len(), 55 | 56)
+    if matches!(ledger.len(), 55..=57)
         && ledger.iter().copied().eq(1..=ledger.len() as i32)
         && sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT FROM playlists WHERE generation IS NOT NULL)",
@@ -196,54 +202,6 @@ pub async fn assign_profiles(
 ) -> ApiResult<()> {
     let count = assign(db, connection).await?;
     app.imports.shared.fetch_add(count as u64, Relaxed);
-    Ok(())
-}
-
-// One-time conversion of an existing managed assignment. Match by the exact
-// decrypted stream identity, never by a title, display position or provider
-// number. The mapping table holds only digests and local ids.
-pub(super) async fn adopt(
-    db: &mut PgConnection,
-    list: i32,
-    generation: i32,
-    high: i32,
-) -> ApiResult<()> {
-    sqlx::query("CREATE TEMP TABLE prior_titles(media integer NOT NULL, identity bytea NOT NULL) ON COMMIT DROP").execute(&mut *db).await?;
-    sqlx::query(
-        "INSERT INTO prior_titles SELECT u.* FROM catalog_prior p CROSS JOIN LATERAL unnest(p.media,p.identities) u WHERE p.playlist=$1",
-    )
-    .bind(list)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("DELETE FROM catalog_checkpoint WHERE playlist=$1 AND complete RETURNING playlist")
-        .bind(list)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(INTERNAL)?;
-    sqlx::query("CREATE UNIQUE INDEX ON prior_titles(media)")
-        .execute(&mut *db)
-        .await?;
-    sqlx::query("ANALYZE prior_titles")
-        .execute(&mut *db)
-        .await?;
-    sqlx::query("CREATE TEMP TABLE prior_slots ON COMMIT DROP AS SELECT t.media,e.slot FROM prior_titles t LEFT JOIN catalog_entries e ON e.generation=$1 AND e.identity=t.identity").bind(generation).execute(&mut *db).await?;
-    sqlx::query("ANALYZE prior_slots").execute(&mut *db).await?;
-    // Keep every previous public id. Fill only genuinely new slots from the
-    // sequence, including gaps where the provider inserted a title.
-    sqlx::query("INSERT INTO catalog_ranges SELECT $1,min(slot),max(slot),delta FROM (
-        SELECT slot,media-slot delta,slot-row_number() OVER(PARTITION BY media-slot ORDER BY slot) island
-        FROM prior_slots WHERE slot IS NOT NULL) q GROUP BY delta,island").bind(list).execute(&mut *db).await?;
-    sqlx::query("SELECT catalog_allocate($1,lo,hi) FROM (
-        SELECT 1+lag(hi,1,0) OVER(ORDER BY lo) lo,lo-1 hi FROM catalog_ranges WHERE playlist=$1) gaps WHERE lo<=hi")
-        .bind(list).execute(&mut *db).await?;
-    sqlx::query("SELECT catalog_allocate($1,1+coalesce(max(hi),0),$2) FROM catalog_ranges WHERE playlist=$1")
-        .bind(list).bind(high).execute(&mut *db).await?;
-    retire(db, list).await?;
-    sqlx::query("UPDATE media m SET fingerprint=encode(t.identity,'hex') FROM catalog_pins k JOIN prior_titles t USING(media) WHERE k.playlist=$1 AND k.media=m.id")
-        .bind(list).execute(&mut *db).await?;
-    sqlx::query("DROP TABLE pg_temp.prior_titles,pg_temp.prior_slots")
-        .execute(db)
-        .await?;
     Ok(())
 }
 

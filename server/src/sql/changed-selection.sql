@@ -2,9 +2,9 @@
 -- categories that were not part of the edit.
 WITH choices AS (
   SELECT a.media,active.category
-  FROM affected a JOIN playlist_items i ON i.playlist=$1 AND i.media=a.media
+  FROM affected a JOIN current_items i ON i.playlist=$1 AND i.media=a.media
   LEFT JOIN LATERAL (
-    SELECT l.category FROM lineup l
+    SELECT l.category FROM current_lineup l
     LEFT JOIN group_order o ON o.playlist=l.playlist AND o.kind=l.kind AND o.category=l.category
     WHERE l.playlist=$1 AND l.media=a.media AND l.kind=i.kind
       AND (NOT EXISTS (SELECT 1 FROM lineup_selection WHERE playlist=$1 AND kind=l.kind AND code='')

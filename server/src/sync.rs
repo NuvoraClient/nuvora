@@ -370,7 +370,7 @@ impl Session {
                 .execute(&mut *self.tx)
                 .await?;
             if let Some(fav) = value.as_bool() {
-                if sqlx::query("UPDATE media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING id")
+                if sqlx::query("UPDATE current_media SET favorite=$1 WHERE id=$2 AND owner=$3 AND visible RETURNING id")
                     .bind(fav).bind(media).bind(owner).fetch_optional(&mut *self.tx).await?.is_none(){status="stale"}
             } else if let Some(seconds) = value["seconds"].as_f64()
                 && let Some(watched) = value["watched"].as_bool()

@@ -7,7 +7,7 @@
         m.channel_name,m.channel_number,m.channel_position,m.live_watched
  FROM (
    SELECT media,title,kind,category,provider,duration,usable
-   FROM playlist_items WHERE playlist=$3 AND media>$2 ORDER BY media LIMIT 1024
+   FROM current_items WHERE playlist=$3 AND media>$2 ORDER BY media LIMIT 1024
  ) i
  JOIN LATERAL (SELECT * FROM media WHERE id=i.media AND owner=$1 LIMIT 1) m ON true
  WHERE i.usable AND EXISTS(SELECT FROM playlists WHERE id=$3 AND owner=$1 AND enabled)

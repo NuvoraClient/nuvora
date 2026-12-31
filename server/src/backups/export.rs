@@ -146,11 +146,12 @@ async fn write(
             // through the existing allowlist, redaction and encryption path.
             let source=match table {
                 "playlist_shows"=>"library_shows",
-                "media" if library=>"(SELECT owner,id,fingerprint,address,content_ref,title,kind,category,provider,duration,visible,channel_name,channel_number,channel_position,favorite,seconds,completed,progress_updated,live_watched FROM media
+                "media" if library=>"(SELECT owner,id,fingerprint,address,content_ref,title,kind,category,provider,duration,visible,channel_name,channel_number,channel_position,favorite,seconds,completed,progress_updated,live_watched FROM current_media
                     UNION ALL SELECT owner,id,encode(identity,'hex'),address,content_ref,title,kind,category,provider,duration,enabled AND usable,NULL,NULL,NULL,false,0,false,NULL,NULL FROM catalog_available) m",
-                "playlist_items"=>"(SELECT playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,usable FROM playlist_items
+                "playlist_items"=>"(SELECT playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,usable FROM current_items
                     UNION ALL SELECT playlist,id,title,kind,category,provider,duration,logo,NULL,NULL,series,season,episode,connections,usable FROM catalog_available) i",
-                "lineup"=>"(SELECT playlist,media,kind,code,category FROM lineup UNION ALL SELECT playlist,id,kind,code,category FROM catalog_available) l",
+                "lineup"=>"(SELECT playlist,media,kind,code,category FROM current_lineup UNION ALL SELECT playlist,id,kind,code,category FROM catalog_available) l",
+                "media"=>"current_media",
                 _=>table
             };
             writer.push(&format!(r#"{comma}"{table}":"#))?;

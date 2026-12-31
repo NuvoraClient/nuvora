@@ -224,9 +224,9 @@ impl Library<'_> {
         rows: Vec<Value>,
     ) -> ApiResult<()> {
         let query = if self.activity {
-            "UPDATE media m SET favorite=b.favorite,seconds=b.seconds,completed=b.completed,progress_updated=b.progress_updated,revision=m.revision+1 FROM jsonb_populate_recordset(NULL::media,$2) b WHERE m.owner=$1 AND m.fingerprint=b.fingerprint RETURNING b.id,m.id"
+            "UPDATE current_media m SET favorite=b.favorite,seconds=b.seconds,completed=b.completed,progress_updated=b.progress_updated,revision=m.revision+1 FROM jsonb_populate_recordset(NULL::media,$2) b WHERE m.owner=$1 AND m.fingerprint=b.fingerprint RETURNING b.id,m.id"
         } else {
-            "SELECT b.id,m.id FROM media m JOIN jsonb_populate_recordset(NULL::media,$2) b ON m.fingerprint=b.fingerprint WHERE m.owner=$1"
+            "SELECT b.id,m.id FROM current_media m JOIN jsonb_populate_recordset(NULL::media,$2) b ON m.fingerprint=b.fingerprint WHERE m.owner=$1"
         };
         let mut rows = Value::Array(rows);
         let found = sqlx::query_as::<_, (i32, i32)>(query)

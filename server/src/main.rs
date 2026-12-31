@@ -82,14 +82,17 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-upgrade"]
+    if args == ["rollback-rebuild"]
+        || args == ["rollback-upgrade"]
         || args == ["rollback-storage"]
         || args == ["rollback-catalog"]
         || args == ["rollback-refresh"]
         || args == ["rollback-imports"]
     {
         managed::storage::offline(&url).await?;
-        let target = if args == ["rollback-upgrade"] {
+        let target = if args == ["rollback-rebuild"] {
+            56
+        } else if args == ["rollback-upgrade"] {
             55
         } else if args == ["rollback-storage"] {
             54
@@ -229,6 +232,7 @@ async fn main() -> Result<()> {
         .with_state(state);
     let listener = TcpListener::bind((host.as_str(), port)).await?;
     managed::upgrade::register(&scheduler).await?;
+    let reclaim = tokio::spawn(managed::rebuild::reclaim(scheduler.clone()));
     let refresh = tokio::spawn(managed::schedule(scheduler));
     println!(
         "{}",
@@ -243,6 +247,7 @@ async fn main() -> Result<()> {
         signals.stop();
         sweeper.abort();
         refresh.abort();
+        reclaim.abort();
         backup.abort();
     })
     .await?;

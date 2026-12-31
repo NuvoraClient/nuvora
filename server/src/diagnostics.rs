@@ -65,6 +65,7 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
           'radio', coalesce(sum(entries) FILTER (WHERE kind='radio'),0)
         ) AS library, (SELECT count(*) FROM playlists WHERE generation IS NOT NULL) AS "compactAssignments"
         FROM (SELECT kind,entries FROM media_stats UNION ALL
+           SELECT kind,-entries FROM catalog_retired UNION ALL
            SELECT 'vod',movies FROM catalog_generations g JOIN playlists p ON p.generation=g.id UNION ALL
            SELECT 'episode',episodes FROM catalog_generations g JOIN playlists p ON p.generation=g.id UNION ALL
            SELECT m.kind,-count(*) FROM catalog_pins k JOIN media m ON m.id=k.media GROUP BY m.kind
@@ -82,7 +83,7 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
        'running',count(*) FILTER(WHERE state='running'),'pending',count(*) FILTER(WHERE state='queued'),
        'retrying',count(*) FILTER(WHERE state='retry'),'failed',count(*) FILTER(WHERE state='failed'),
        'nextRetry',min(due) FILTER(WHERE state='retry'),
-       'checkpointEntries',(SELECT coalesce(sum(mapped),0) FROM catalog_checkpoint))
+       'checkpointEntries',0,'cleanupEntries',(SELECT coalesce(sum(entries),0) FROM catalog_retired))
        FROM catalog_jobs WHERE version=$1").bind(crate::managed::upgrade::VERSION).fetch_one(&app.db).await?;
     stats["cpuPercent"] =
         json!(((cpu() - begin) * 1000.0 / start.elapsed().as_secs_f64()).round() / 10.0);

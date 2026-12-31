@@ -53,6 +53,9 @@ pub(super) struct Snapshot {
     pub mixed: bool,
     pub compact: bool,
     pub repeated: bool,
+    pub pipeline: bool,
+    pub copy: Option<super::stage::Copy>,
+    pub ready: Option<(super::stage::Stage, i32)>,
     pub received: usize,
 }
 
@@ -79,6 +82,9 @@ impl Snapshot {
             mixed,
             compact: false,
             repeated: false,
+            pipeline: false,
+            copy: None,
+            ready: None,
             received: 0,
         })
     }
@@ -120,17 +126,13 @@ impl Snapshot {
         serde_json::to_writer(&mut self.data, &row).map_err(|_| INTERNAL)?;
         let line = &self.data[start..];
         let frame = u32::try_from(self.frames.len()).map_err(|_| INTERNAL)?;
+        let mut prepared = None;
         if !self.legacy {
             let hash = Sha256::digest(line).into();
             for (target, manifest) in targets.iter().zip(manifests) {
-                manifest
-                    .record(
-                        section,
-                        identity(if self.compact { 0 } else { target.owner }, service.id, row)?,
-                        &hash,
-                        frame,
-                    )
-                    .await?;
+                let key = identity(if self.compact { 0 } else { target.owner }, service.id, row)?;
+                prepared = Some(key);
+                manifest.record(section, key, &hash, frame).await?;
             }
             let kind = row["kind"].as_str().ok_or(INTERNAL)?;
             let group = row["group"].as_str().ok_or(INTERNAL)?;
@@ -155,20 +157,40 @@ impl Snapshot {
         if self.data.len() >= 512 * 1024 {
             self.flush(app).await?;
         }
+        if self.pipeline && self.received == super::compact::LARGE {
+            if let Some(stage) = super::stage::Stage::start(app).await? {
+                let mut copy = super::stage::Copy::new(stage, app);
+                {
+                    use futures_util::TryStreamExt;
+                    let all = super::Changes {
+                        full: ALL,
+                        ..Default::default()
+                    };
+                    let mut stream = std::pin::pin!(self.videos(app, service, &all));
+                    while let Some(video) = stream.try_next().await? {
+                        copy.push(app, super::compact::Source::Managed(service), &video, None)
+                            .await?;
+                    }
+                }
+                self.file.seek(std::io::SeekFrom::End(0)).await?;
+                self.copy = Some(copy);
+            }
+        } else if section != 0
+            && let Some(copy) = self.copy.as_mut()
+        {
+            copy.push(app, super::compact::Source::Managed(service), row, prepared)
+                .await?;
+        }
         Ok(())
     }
 
     async fn flush(&mut self, app: &Shared) -> ApiResult<()> {
         if !self.data.is_empty() {
             let file = &mut self.file;
-            let frame = app
-                .vault
-                .seal(std::str::from_utf8(&self.data).map_err(|_| INTERNAL)?)?;
-            file.write_all(frame.as_bytes()).await?;
-            file.write_all(b"\n").await?;
-            self.data.clear();
+            let frame = app.vault.seal_bytes(std::mem::take(&mut self.data))?;
+            file.write_all(&frame).await?;
             self.frames.push((self.section, self.offset, frame.len()));
-            self.offset += frame.len() as u64 + 1;
+            self.offset += frame.len() as u64;
         }
         Ok(())
     }
@@ -194,9 +216,9 @@ impl Snapshot {
         for (index,&(section,offset,size)) in self.frames.iter().enumerate() {
             if section==0 || !(change.full[section]||change.frames.contains(&(index as u32))) {continue}
             if previous!=Some(offset){self.file.seek(std::io::SeekFrom::Start(offset)).await?;}
-            let mut frame=vec![0;size+1]; self.file.read_exact(&mut frame).await?;
-            previous=Some(offset+size as u64+1);
-            let plain=app.vault.open(std::str::from_utf8(&frame[..size]).map_err(|_|INTERNAL)?)?;
+            let mut frame=vec![0;size]; self.file.read_exact(&mut frame).await?;
+            previous=Some(offset+size as u64);
+            let plain=String::from_utf8(app.vault.open_bytes(frame)?).map_err(|_|INTERNAL)?;
             for line in plain.lines(){
                 let row=serde_json::from_str(line).map_err(|_|INTERNAL)?;
                 if change.includes(section,0,service.id,&row)?{yield row;}
@@ -216,11 +238,9 @@ impl Snapshot {
         let mut classic = Self::new(app, service.catalog_revision, self.mixed)?;
         self.file.rewind().await?;
         for (section, _, size) in self.frames {
-            let mut frame = vec![0; size + 1];
+            let mut frame = vec![0; size];
             self.file.read_exact(&mut frame).await?;
-            let plain = app
-                .vault
-                .open(std::str::from_utf8(&frame[..size]).map_err(|_| INTERNAL)?)?;
+            let plain = String::from_utf8(app.vault.open_bytes(frame)?).map_err(|_| INTERNAL)?;
             for line in plain.lines() {
                 let mut row: Value = serde_json::from_str(line).map_err(|_| INTERNAL)?;
                 if !self.mixed {
@@ -261,12 +281,10 @@ impl Snapshot {
             if cursor != Some(offset) {
                 file.seek(std::io::SeekFrom::Start(offset)).await?;
             }
-            let mut frame = vec![0; size + 1];
+            let mut frame = vec![0; size];
             file.read_exact(&mut frame).await?;
-            cursor = Some(offset + size as u64 + 1);
-            frame.pop();
-            let frame = String::from_utf8(frame).map_err(|_| INTERNAL)?;
-            let plain = app.vault.open(&frame)?;
+            cursor = Some(offset + size as u64);
+            let plain = String::from_utf8(app.vault.open_bytes(frame)?).map_err(|_| INTERNAL)?;
             for line in plain.lines() {
                 let row: Value = serde_json::from_str(line).map_err(|_| INTERNAL)?;
                 if let [batch] = batches

@@ -1,7 +1,6 @@
 //! The startup inventory is fixed once per release. Restarting an interrupted
 //! deployment resumes pending work, without re-enrolling newly added sources.
 use super::*;
-use std::sync::atomic::Ordering::Relaxed;
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub async fn register(app: &Shared) -> anyhow::Result<()> {
@@ -128,92 +127,6 @@ pub(super) async fn pending(app: &Shared) -> ApiResult<()> {
             let result = crate::playlists::convert_personal(app, list).await;
             finish(app, job, result.is_ok()).await?;
         }
-    }
-    Ok(())
-}
-
-// Prepare stable keys in short transactions before taking any profile lock.
-// An edit or a restore invalidates the cursor. A failed provider read does not.
-pub(super) async fn prepare(app: &Shared, service: &Service, t: &Target) -> ApiResult<()> {
-    use sha2::{Digest, Sha256};
-    let (Some(id), Some(revision), None) = (t.id, t.revision, t.generation) else {
-        return Ok(());
-    };
-    let _guard = app.imports.bulk().await;
-    // A restored database can still have the estimates of an empty table.
-    // Refresh just the lookup columns before the first legacy conversion.
-    if app.imports.mapped.load(Relaxed) == 0
-        && sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT FROM playlist_items WHERE playlist=$1)",
-        )
-        .bind(id)
-        .fetch_one(&app.db)
-        .await?
-    {
-        sqlx::query("ANALYZE playlist_items(playlist,media,kind,series),media(id),playlist_shows(playlist,series)")
-            .execute(&app.db).await?;
-    }
-    sqlx::query("DELETE FROM catalog_checkpoint WHERE playlist=$1 AND revision<>$2")
-        .bind(id)
-        .bind(revision)
-        .execute(&app.db)
-        .await?;
-    sqlx::query(
-        "INSERT INTO catalog_checkpoint(playlist,revision) VALUES($1,$2) ON CONFLICT DO NOTHING",
-    )
-    .bind(id)
-    .bind(revision)
-    .execute(&app.db)
-    .await?;
-    loop {
-        let (cursor, done) = sqlx::query_as::<_, (i32, bool)>(
-            "SELECT last_media,complete FROM catalog_checkpoint WHERE playlist=$1 AND revision=$2",
-        )
-        .bind(id)
-        .bind(revision)
-        .fetch_optional(&app.db)
-        .await?
-        .ok_or(UNAVAILABLE)?;
-        if done {
-            break;
-        }
-        let rows = sqlx::query_as::<_, (i32, String)>(
-            "SELECT i.media, (SELECT address FROM media m WHERE m.id=i.media) AS address
-          FROM playlist_items i WHERE i.playlist=$1 AND i.media>$2 AND i.kind IN ('vod','episode')
-          AND (i.series IS NULL OR NOT EXISTS(SELECT FROM playlist_shows s WHERE s.playlist=$1 AND s.series=i.series OFFSET 0))
-          ORDER BY i.media LIMIT 4096",
-        )
-        .bind(id)
-        .bind(cursor)
-        .fetch_all(&app.db)
-        .await?;
-        let mut keys = Vec::with_capacity(rows.len());
-        let mut ids = Vec::with_capacity(rows.len());
-        for (media, sealed) in rows {
-            ids.push(media);
-            keys.push(
-                Sha256::digest(format!("0|{}|{}", service.id, app.vault.open(&sealed)?)).to_vec(),
-            );
-        }
-        let last = ids.last().copied().unwrap_or(cursor);
-        let mut db = app.db.begin().await?;
-        sqlx::query("UPDATE catalog_checkpoint SET complete=$3,last_media=$4,mapped=mapped+$6 WHERE playlist=$1 AND revision=$2 AND last_media=$5
-           AND EXISTS(SELECT FROM playlists WHERE id=$1 AND revision=$2 AND generation IS NULL) RETURNING playlist")
-            .bind(id).bind(revision).bind(ids.len()<4096).bind(last).bind(cursor).bind(ids.len() as i64).fetch_optional(&mut *db).await?.ok_or(UNAVAILABLE)?;
-        // One row and one cascading foreign key per committed batch,
-        // independent of the number of entries in the installation.
-        if let Some(first) = ids.first() {
-            sqlx::query("INSERT INTO catalog_prior VALUES($1,$2,$3,$4)")
-                .bind(id)
-                .bind(first)
-                .bind(&ids)
-                .bind(keys)
-                .execute(&mut *db)
-                .await?;
-        }
-        db.commit().await?;
-        app.imports.mapped.fetch_add(ids.len() as u64, Relaxed);
-        app.imports.pace(app).await;
     }
     Ok(())
 }

@@ -18,7 +18,7 @@ use sqlx::PgConnection;
 use std::sync::atomic::Ordering::Relaxed;
 
 const STALE: Error = Error(409, "The catalog changed. Refresh again.");
-const LARGE: usize = 100_000;
+pub(super) const LARGE: usize = 100_000;
 pub(crate) const HEADER: &[u8] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
 
 fn field(out: &mut Vec<u8>, v: Option<&[u8]>) {
@@ -51,11 +51,16 @@ pub(crate) fn encode(
     generation: i32,
     slot: i32,
     out: &mut Vec<u8>,
+    prepared: Option<[u8; 32]>,
 ) -> ApiResult<()> {
     let _time = timer(&app.imports.encode);
-    let key = match source {
-        Source::Managed(service) => manifest::identity(0, service.id, v)?,
-        Source::Personal(owner) => crate::playlists::private_identity(owner, v)?,
+    let key = if let Some(key) = prepared {
+        key
+    } else {
+        match source {
+            Source::Managed(service) => manifest::identity(0, service.id, v)?,
+            Source::Personal(owner) => crate::playlists::private_identity(owner, v)?,
+        }
     };
     let group = v["group"].as_str().ok_or(INTERNAL)?;
     let code = v["categoryId"]
@@ -156,6 +161,7 @@ async fn load(
             generation,
             count,
             &mut data,
+            None,
         )?;
         if data.len() >= 512 * 1024 {
             app.imports.pace(app).await;
@@ -190,38 +196,29 @@ async fn load(
 // avoids a second full scan under the partition attachment lock.
 pub(crate) async fn attach(app: &Shared, db: &mut PgConnection, id: i32) -> ApiResult<()> {
     let _time = timer(&app.imports.index);
-    let table = format!("catalog_part_{id}");
-    let defs=sqlx::query_as::<_,(bool,String)>("SELECT indisunique,pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid='catalog_entries'::regclass ORDER BY indexrelid").fetch_all(&mut *db).await?;
-    for (unique, def) in defs {
-        // Keep the operator's maintenance limits. Fall back to a single
-        // worker when interactive requests have waited for the pool.
+    for sql in super::stage::definitions(db, id).await? {
         if !app.imports.spare(app) {
             sqlx::query("SET LOCAL max_parallel_maintenance_workers=0")
                 .execute(&mut *db)
                 .await?;
         }
         app.imports.pace(app).await;
-        let (_, body) = def.split_once(" USING ").ok_or(INTERNAL)?;
-        let kind = if unique { "UNIQUE" } else { "" };
-        sqlx::query(&format!("CREATE {kind} INDEX ON {table} USING {body}"))
+        sqlx::query(&sql)
+            .persistent(false)
             .execute(&mut *db)
             .await?;
     }
-    sqlx::query(&format!("ANALYZE {table}"))
-        .execute(&mut *db)
-        .await?;
-    sqlx::query(&format!(
-        "ALTER TABLE catalog_entries ATTACH PARTITION {table} FOR VALUES FROM ({id}) TO ({})",
-        id.checked_add(1).ok_or(INTERNAL)?
-    ))
-    .execute(db)
-    .await?;
-    Ok(())
+    super::stage::attach(db, id).await
 }
 pub(crate) async fn summarize(db: &mut PgConnection, id: i32, high: i32) -> ApiResult<()> {
-    sqlx::query("INSERT INTO catalog_groups SELECT generation,kind,code,category,count(*)::int FROM catalog_entries WHERE generation=$1 GROUP BY generation,kind,code,category")
-        .bind(id).execute(&mut *db).await?;
-    sqlx::query("UPDATE catalog_generations SET high_slot=$2,(movies,episodes,shows)=(SELECT count(*) FILTER(WHERE kind='vod')::int,count(*) FILTER(WHERE kind='episode' AND ref IS NULL)::int,count(ref)::int FROM catalog_entries WHERE generation=$1) WHERE id=$1").bind(id).bind(high).execute(db).await?;
+    sqlx::query("WITH counts AS (
+        INSERT INTO catalog_groups SELECT generation,kind,code,category,count(*)::int
+        FROM catalog_entries WHERE generation=$1 GROUP BY generation,kind,code,category RETURNING kind,entries
+    ), totals AS (SELECT coalesce(sum(entries) FILTER(WHERE kind='vod'),0)::int movies,
+        coalesce(sum(entries) FILTER(WHERE kind='episode'),0)::int episodes,
+        (SELECT count(*)::int FROM catalog_entries WHERE generation=$1 AND ref IS NOT NULL) shows FROM counts)
+        UPDATE catalog_generations g SET high_slot=$2,movies=t.movies,episodes=t.episodes-t.shows,shows=t.shows
+        FROM totals t WHERE g.id=$1").bind(id).bind(high).execute(db).await?;
     Ok(())
 }
 
@@ -232,6 +229,18 @@ async fn build(
     feed: &mut Snapshot,
     old: Option<i32>,
 ) -> ApiResult<i32> {
+    if let Some((stage, high)) = feed.ready.take() {
+        let id = stage.id;
+        sqlx::query("INSERT INTO catalog_generations(id,connection,revision) VALUES($1,$2,$3)")
+            .bind(id)
+            .bind(service.id)
+            .bind(service.catalog_revision)
+            .execute(&mut *db)
+            .await?;
+        stage.attach(app, db).await?;
+        summarize(db, id, high).await?;
+        return Ok(id);
+    }
     let next: i32 = sqlx::query_scalar("SELECT nextval('catalog_generation_seq')::integer")
         .fetch_one(&mut *db)
         .await?;
@@ -553,6 +562,15 @@ pub(super) async fn publish(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(STALE)?;
+    if targets
+        .iter()
+        .any(|t| t.id.is_some() && t.generation.is_none())
+    {
+        // The upgrade can run before autovacuum ever sees the restored rows.
+        sqlx::query("ANALYZE playlist_items(playlist,media,kind,series),media(id,owner),playlist_shows(playlist,series)")
+            .execute(&mut *tx).await?;
+        super::rebuild::prepare(app, &mut tx, targets).await?;
+    }
     let mut anchor = None;
     for t in targets {
         sqlx::query("CREATE TEMP TABLE affected(media integer PRIMARY KEY) ON COMMIT DROP")
@@ -584,7 +602,7 @@ pub(super) async fn publish(
                 .await?;
         }
         if t.id.is_some() && t.generation.is_none() {
-            super::storage::adopt(&mut tx, id, generation, high).await?;
+            super::rebuild::replace(app, &mut tx, id, t.owner, service.id, generation).await?;
         }
         sqlx::query("SELECT catalog_allocate($1,coalesce((SELECT max(hi) FROM catalog_ranges WHERE playlist=$1),0)+1,$2)").bind(id).bind(high).execute(&mut *tx).await?;
         if t.id.is_some() {
@@ -614,6 +632,15 @@ pub(super) async fn publish(
         }
         if live {
             playlists::publish_live(&mut tx, t, id, &feed.groups, incremental_live).await?;
+        }
+        // The new lineup must still serve any active item, including a
+        // removed live channel or an expired Xtream expansion. Roll back
+        // before reconcile can release the media reference on a lease.
+        if t.id.is_some() && t.generation.is_none() && sqlx::query(
+            "SELECT FROM playbacks b JOIN affected a ON a.media=b.media WHERE b.expires>now()
+             AND NOT EXISTS(SELECT FROM playlist_items i WHERE i.media=b.media AND i.playlist=$1 AND i.usable) LIMIT 1")
+            .bind(id).fetch_optional(&mut *tx).await?.is_some(){
+            return Err(Error(409, "Retry after active playback finishes"));
         }
         playlists::reconcile(&mut tx).await?;
         super::storage::reconnect(&mut tx, t.owner, id).await?;

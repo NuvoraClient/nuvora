@@ -290,6 +290,30 @@ try {
       }
     }
   }
+  if (process.argv.includes("--mixed-search")) {
+    for (const term of ["Movie", "Star"]) {
+      const last = (
+        await q<{ id: number }>(
+          "SELECT media AS id FROM playlist_items WHERE playlist=1 AND kind='vod' ORDER BY media DESC OFFSET 2048 LIMIT 1",
+        )
+      )[0];
+      assert.ok(last);
+      const before = await pageStats();
+      await measure("deep playlist " + term, async () => {
+        const page = await call(`library?kind=vod&playlist=1&q=${term}&after=${last.id}`);
+        assert.equal(page.items.length, 50);
+        assert.ok(
+          page.items.every(
+            (row: { id: number }, n: number) => row.id > (n === 0 ? last.id : page.items[n - 1].id),
+          ),
+        );
+      });
+      const after = await pageStats();
+      assert.equal(after.calls - before.calls, samples);
+      assert.equal(after.temp, before.temp);
+      assert.ok((after.buffers - before.buffers) / samples < 10000);
+    }
+  }
   await measure("playlist totals", async () =>
     assert.equal((await call("playlists")).length, lists),
   );

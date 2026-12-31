@@ -177,7 +177,7 @@ pub(crate) async fn refresh_groups(
         // the earliest one can change another stream's winning category.
         let (types, names): (Vec<_>, Vec<_>) = moved.into_iter().unzip();
         sqlx::query("INSERT INTO affected SELECT l.media FROM unnest($2::text[],$3::text[]) m(kind,category)
-            JOIN lineup l USING(kind,category) WHERE l.playlist=$1 ON CONFLICT DO NOTHING")
+            JOIN current_lineup l USING(kind,category) WHERE l.playlist=$1 ON CONFLICT DO NOTHING")
             .bind(id).bind(types).bind(names).execute(&mut *conn).await?;
     }
     Ok(())
@@ -851,7 +851,7 @@ async fn select(
     }
     sqlx::query(AFFECTED).execute(&mut *tx).await?;
     if let Some(code) = &q.code {
-        sqlx::query("INSERT INTO affected SELECT media FROM lineup WHERE playlist=$1 AND kind=$2 AND code=$3")
+        sqlx::query("INSERT INTO affected SELECT media FROM current_lineup WHERE playlist=$1 AND kind=$2 AND code=$3")
             .bind(id).bind(kind).bind(code).execute(&mut *tx).await?;
         sqlx::query("ANALYZE affected").execute(&mut *tx).await?;
         sqlx::query(include_str!("sql/changed-selection.sql"))
@@ -861,7 +861,7 @@ async fn select(
             .await?;
     } else {
         sqlx::query(
-            "INSERT INTO affected SELECT media FROM playlist_items WHERE playlist=$1 AND kind=$2",
+            "INSERT INTO affected SELECT media FROM current_items WHERE playlist=$1 AND kind=$2",
         )
         .bind(id)
         .bind(kind)

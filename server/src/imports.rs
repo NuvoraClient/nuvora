@@ -10,6 +10,10 @@ use tokio::sync::{Mutex, MutexGuard};
 
 #[derive(Default)]
 pub struct Imports {
+    pub stage_gate: std::sync::Arc<Mutex<()>>,
+    pub transfer: std::sync::Arc<nuvora_providers::feeds::Transfer>,
+    pub cleaned: AtomicU64,
+    pub rebuild: AtomicU64,
     pub mapped: AtomicU64,
     pub skipped_blocks: AtomicU64,
     pub raw_bytes: AtomicU64,
@@ -79,7 +83,11 @@ impl Imports {
     }
     pub fn counters(&self) -> Value {
         let ms = |v: &AtomicU64| v.load(Relaxed) / 1000;
+        let wire = self.transfer.wire.load(Relaxed);
+        let decoded = self.transfer.decoded.load(Relaxed);
         json!({
+            "downloadBytes":wire,"decodedBytes":decoded,"savedBytes":decoded.saturating_sub(wire),
+            "cleanedEntries":self.cleaned.load(Relaxed),"rebuildMs":ms(&self.rebuild),
             "compactEnabled":true, "mappedEntries":self.mapped.load(Relaxed), "skippedBlocks": self.skipped_blocks.load(Relaxed), "validatedBytes":self.raw_bytes.load(Relaxed), "unchangedGuides":self.guide_skips.load(Relaxed), "alternateEntries":self.alternate.load(Relaxed),"catalogBuildMs":ms(&self.build),"indexMs":ms(&self.index),"cleanupMs":ms(&self.cleanup),
             "sharedAssignments": self.shared.load(Relaxed),"generations":self.generations.load(Relaxed),
             "queueMs":ms(&self.queued),"providerMs":ms(&self.download),

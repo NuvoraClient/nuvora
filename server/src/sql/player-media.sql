@@ -6,4 +6,4 @@ SELECT m.address,m.seconds,m.revision,m.completed,(m.visible AND m.kind='live' A
           ORDER BY l.quick DESC,l.id LIMIT 1) AS handle,
          (SELECT min(i.connections) FROM playlist_items i JOIN playlists l ON l.id=i.playlist
           WHERE i.media=m.id AND l.enabled) AS connections
-         FROM media m JOIN accounts a ON a.id=$3 WHERE m.id=$1 AND m.owner=$2 AND m.visible
+         FROM current_media m JOIN accounts a ON a.id=$3 WHERE m.id=$1 AND m.owner=$2 AND m.visible

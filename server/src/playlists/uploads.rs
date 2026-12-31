@@ -132,6 +132,16 @@ pub(super) async fn apply(
     let mut stamps = Vec::new();
     let mut manifest = Manifest::new(app, true)?;
     let mut groups = Groups::new();
+    // Most frames contain 1,024 records. Large private uploads can feed
+    // COPY while verifying each encrypted frame and building the manifest.
+    use crate::managed::{compact::Source, stage};
+    let mut copy = if old.is_none() && !append && frames >= 98 {
+        stage::Stage::start(app)
+            .await?
+            .map(|s| stage::Copy::new(s, app))
+    } else {
+        None
+    };
     let mut count = 0;
     let mut shows = false;
     let mut video = true;
@@ -158,6 +168,13 @@ pub(super) async fn apply(
                     .and_modify(|p| *p = (*p).min(pos))
                     .or_insert(pos);
                 let key = identity(owner, &row)?;
+                if !video || shows {
+                    copy = None;
+                }
+                if let Some(c) = copy.as_mut() {
+                    c.push(app, Source::Personal(owner), &row, Some(key))
+                        .await?;
+                }
                 shape(&mut ordered, &key, &row);
                 manifest
                     .record(0, key, &Sha256::digest(line).into(), n as u32)
@@ -193,7 +210,20 @@ pub(super) async fn apply(
     }
     if video && !append && !shows && manifest.unique().await? {
         drop(scan);
-        if personal::save(app, db, owner, id, upload, frames, count, &changes, old).await? {
+        if personal::save(
+            app,
+            db,
+            owner,
+            id,
+            upload,
+            frames,
+            count,
+            &changes,
+            old,
+            copy.take(),
+        )
+        .await?
+        {
             if !partial {
                 refresh_groups(db, id, &groups, ALL_KINDS).await?;
             }
@@ -216,6 +246,7 @@ pub(super) async fn apply(
     } else {
         drop(scan);
     }
+    drop(copy);
     if partial {
         return Err(INTERNAL);
     }

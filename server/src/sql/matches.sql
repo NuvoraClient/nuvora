@@ -2,7 +2,7 @@ WITH /* catalog.matches */ hits AS MATERIALIZED (
   -- Resolve identities before ordering by media. Otherwise a short page
   -- can walk the whole catalog when statistics are stale during an import.
   SELECT i.media,i.playlist,i.title,i.kind,i.provider,i.category,i.duration,i.series,i.season,i.episode
-  FROM playlist_items i
+  FROM current_items i
   WHERE i.usable AND i.kind IN ('vod','episode')
     AND i.media>$2 AND i.kind=$3 AND ($8::int IS NULL OR i.playlist=$8)
     AND NOT (i.playlist=ANY($9::int[]))

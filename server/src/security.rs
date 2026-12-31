@@ -54,16 +54,21 @@ impl Vault {
         Ok(Self(Aes256Gcm::new((&bytes).into())))
     }
     pub fn seal(&self, value: &str) -> ApiResult<String> {
+        Ok(STANDARD.encode(self.seal_bytes(value.as_bytes().to_vec())?))
+    }
+    pub(crate) fn seal_bytes(&self, mut data: Vec<u8>) -> ApiResult<Vec<u8>> {
         let nonce = random::<12>();
-        let mut data = value.as_bytes().to_vec();
         let tag = self
             .0
             .encrypt_in_place_detached(Nonce::from_slice(&nonce), b"", &mut data)
             .map_err(|_| INTERNAL)?;
-        Ok(STANDARD.encode([nonce.as_slice(), tag.as_slice(), &data].concat()))
+        Ok([nonce.as_slice(), tag.as_slice(), &data].concat())
     }
     pub fn open(&self, value: &str) -> ApiResult<String> {
-        let mut data = STANDARD.decode(value).map_err(|_| INTERNAL)?;
+        let data = STANDARD.decode(value).map_err(|_| INTERNAL)?;
+        String::from_utf8(self.open_bytes(data)?).map_err(|_| INTERNAL)
+    }
+    pub(crate) fn open_bytes(&self, mut data: Vec<u8>) -> ApiResult<Vec<u8>> {
         if data.len() < 28 {
             return Err(INTERNAL);
         }
@@ -76,7 +81,8 @@ impl Vault {
                 Tag::from_slice(&head[12..]),
             )
             .map_err(|_| INTERNAL)?;
-        String::from_utf8(body.to_owned()).map_err(|_| INTERNAL)
+        data.drain(..28);
+        Ok(data)
     }
 }
 #[cfg(test)]

@@ -242,7 +242,7 @@ test("restricted schema upgrades backfill counts and searchable identities witho
     const keys = async () =>
       (
         await db.query(
-          `SELECT title,provider,catalog_key(title,provider,'vod',null,null) AS key
+          `SELECT title,provider,catalog_show(title) AS show,catalog_key(title,provider,'vod',null,null) AS key
       FROM unnest($1::text[]) title CROSS JOIN unnest(ARRAY['','tmdb:123']) provider ORDER BY title,provider`,
           [
             [

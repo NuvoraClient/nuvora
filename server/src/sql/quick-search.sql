@@ -1,7 +1,7 @@
 -- Quick imports and connection-specific identities supply the canonical library text. Test the playlist grant
 -- once and probe membership by ID only after finding matching media.
 (
-  SELECT * FROM media m
+  SELECT * FROM current_media m
   WHERE m.owner=$1 AND EXISTS (
     SELECT 1 FROM playlists WHERE owner=$1 AND id=$3 AND enabled AND (quick OR canonical_search)
   )
