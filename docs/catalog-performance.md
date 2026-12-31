@@ -621,3 +621,19 @@ NUVORA_SOAK_SECONDS=0 npm run bench:rust -- 2600000 1 --rust-only --batch
 These measurements used local Linux amd64, PostgreSQL 18.7, Podman and [pg_trgm](https://www.postgresql.org/docs/18/pgtrgm.html). A separate restricted-role test covers migration without the extension. The benchmark prints PostgreSQL CPU and memory only when it can read the local container's cgroup. Memory sampling runs every 20 ms plus the endpoints and can miss short peaks. CPU includes worker processes and background maintenance, so divide by the number of operations only for a single workload. The full replacement and concurrent lookup run intentionally overlap. For each scoped search term the catalog test prints mean shared buffer accesses and total temporary blocks written across the samples. The counts come from differences in `pg_stat_statements` inside the private fixture. A shared buffer access can be a cache hit.
 
 The Android tests exercise blocking reads, retries, dismissal and isolation between pickers. An Android HTTPS test uses a Server-managed assignment and checks that the picker sends one match request for a movie or a miss, and three scoped catalog requests for a cached episode. These counts exclude the small playlist and assignment listings. All four picker invocations finish without paging through the library. Timings above exclude device rendering, network latency outside the fixture and third-party provider response times. No live subscription, production database or physical Android device was used.
+
+## Stabilization measurements
+
+Run `npm run bench:managed -- 1000000 2 --home` on a disposable installation with PostgreSQL 18. The fixture has 900,000 movies and 100,000 series shared by two profiles. The baseline used the preceding release binary with the same fixture and `--baseline`. These short warm runs overlap background indexing. CPU and memory include other database work. Execution times use per-call pg_stat_statements deltas in a separate loop from HTTP timing.
+
+| Home | Before (3 requests) | After (30 requests) |
+| --- | ---: | ---: |
+| SQL p95 | 1,241 ms | 0.143 ms |
+| API p95 | 1,293 ms | 7.65 ms |
+| Shared hits per read | 3,604,613 | 32 |
+| Temporary blocks per read | 5,248 | 0 |
+| PostgreSQL CPU per API call | 2,267 ms | 6.23 ms |
+| Peak anonymous database memory | 98 MiB | 92 MiB |
+| Server high water including import | 55,948 KiB | 59,564 KiB |
+
+The earlier review's 2,343 ms and 87.6 MiB were a separate read on the populated installation. No persistent tables, indexes, container limits or database settings changed. The Android idle policy now requests one reconciliation per 120 seconds after the first successful sync instead of four per 120 seconds on a healthy socket. Changes and reconnection bypass that interval.

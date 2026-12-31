@@ -94,3 +94,11 @@ internal class SyncEvents(private val wake:()->Unit) {
         if(socket===connection) { socket=null;live=false }
     }
 }
+
+// A socket invalidation may cover playlist visibility outside the journal.
+// Only suppress idle polling. Reconcile even if a notification was lost.
+internal class HomeReads {
+    private var last: Long? = null
+    fun due(now: Long, changed: Boolean) = changed || last?.let { now - it >= 120_000L } != false
+    fun completed(now: Long) { last = now }
+}

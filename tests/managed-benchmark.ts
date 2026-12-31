@@ -183,7 +183,7 @@ async function play(id: number) {
   await call(`playback/${slot.playbackId}`, undefined, "DELETE", 204);
 }
 
-try {
+async function runBenchmark() {
   fixture.listen(0, host);
   await once(fixture, "listening");
   const at = fixture.address();
@@ -345,6 +345,42 @@ try {
     assert.equal(result.items.length, 1);
     return result.items[0].id;
   };
+
+  if (process.argv.includes("--home")) {
+    const home = async () => assert.equal((await call("home")).recent.length, 10);
+    await home();
+    const sample = async () => {
+      const [row] = await db.query<{
+        ms: string;
+        temp: string;
+        hits: string;
+      }>(`SELECT sum(total_exec_time) ms,
+        sum(temp_blks_written) temp,sum(shared_blks_hit) hits FROM pg_stat_statements
+        WHERE query LIKE 'SELECT jsonb_build_object(%' AND query LIKE '%catalog_ranges%'`);
+      assert.ok(row?.ms);
+      return row;
+    };
+    let prev = await sample();
+    const start = prev;
+    const times: number[] = [];
+    const n = process.argv.includes("--baseline") ? 3 : 30;
+    await measure("Home API", home, 1, n);
+    const end = await sample();
+    for (let i = 0; i < n; i++) {
+      prev = await sample();
+      await home();
+      const next = await sample();
+      times.push(+next.ms - +prev.ms);
+    }
+    console.log({
+      homeSqlP95: times.sort((a, b) => a - b)[Math.ceil(n * 0.95) - 1],
+      hits: (+end.hits - +start.hits) / n,
+      tempBlocks: +end.temp - +start.temp,
+      peakKiB: await peakKiB(),
+    });
+    if (!process.argv.includes("--baseline")) assert.equal(+end.temp, +start.temp);
+    return;
+  }
   const selected = await movie();
   const duringIndex = process.argv.includes("--during-index");
   if (duringIndex) {
@@ -1005,6 +1041,9 @@ try {
       await previous.end();
     }
   }
+}
+try {
+  await runBenchmark();
 } finally {
   fixture.close();
   fixture.closeAllConnections();

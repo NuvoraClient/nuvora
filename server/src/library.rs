@@ -298,22 +298,23 @@ async fn attach(
 async fn home(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let owner = profile_id(&app, &h).await?;
     // A single database snapshot keeps all four shelves consistent.
-    let media = format!("FROM current_media WHERE owner=$1 AND visible AND {SHOWN}");
-    let recent = r#"FROM (
-            (SELECT id,title,kind,category,provider,channel_number,channel_name,seconds,favorite,duration,revision,completed FROM current_media WHERE owner=$1 AND visible AND (kind<>'live' OR (
-               id NOT IN(SELECT media FROM hidden_channels WHERE owner=$1 AND media IS NOT NULL)
-               AND category NOT IN(SELECT name FROM hidden_channels WHERE owner=$1 AND media IS NULL))) ORDER BY id DESC LIMIT 10)
-            UNION ALL
-            (SELECT e.slot+r.delta AS id,e.title,e.kind,e.category,e.provider,NULL,NULL,0,false,e.duration,0,false
-              FROM playlists p JOIN catalog_ranges r ON r.playlist=p.id CROSS JOIN LATERAL (
-                SELECT * FROM catalog_available WHERE playlist=p.id AND slot BETWEEN r.lo AND r.hi AND enabled AND usable ORDER BY slot DESC LIMIT 10
-              ) e WHERE p.owner=$1 ORDER BY id DESC LIMIT 10)
-        ) mixed"#;
+    // Pinned history survives revocation. Recheck its assignment even if
+    // visibility has not been reconciled yet.
+    let shown = format!(
+        r#"{SHOWN} AND NOT EXISTS (
+      SELECT FROM catalog_pins pin JOIN playlists p ON p.id=pin.playlist
+      JOIN connections c ON c.id=p.connection
+      LEFT JOIN profile_connections x ON x.profile=p.owner AND x.connection=c.id
+      WHERE pin.media=current_media.id AND (p.owner<>$1 OR NOT p.enabled OR c.mode='direct' OR x.enabled IS NOT TRUE)
+      OFFSET 0)"#
+    );
+    let media = format!("FROM current_media WHERE owner=$1 AND visible AND {shown}");
+    let recent = include_str!("sql/recent.sql").replace("{shown}", &shown);
     let shelves=[
         ("continueWatching","AND seconds>0 AND kind IN ('vod','episode')","progress_updated DESC NULLS LAST,id DESC"),
         ("liveHistory","AND kind='live' AND live_watched IS NOT NULL","live_watched DESC"),
         ("favorites","AND favorite","id DESC"),("recent","","id DESC")
-    ].map(|(name,filter,order)|{let source=if name=="recent"{recent}else{&media};format!(r#"'{name}',(
+    ].map(|(name,filter,order)|{let source=if name=="recent"{&recent}else{&media};format!(r#"'{name}',(
     SELECT COALESCE(jsonb_agg(CASE WHEN items."movieId" IS NULL THEN to_jsonb(items)-'movieId' ELSE to_jsonb(items) END),'[]'::jsonb) FROM (
       SELECT id,{TITLE} AS title,kind,category AS "group",seconds,favorite,duration,revision,completed AS watched,
         CASE WHEN kind='vod' AND provider ~ '^tt[0-9]{{7,10}}$' THEN provider END AS "movieId"

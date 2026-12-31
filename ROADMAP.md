@@ -1,5 +1,10 @@
 # Nuvora roadmap
 
+## Stabilization
+
+- [x] Bound Home lookups and reconcile idle Android shelves periodically.
+- [ ] Verify playback cleanup, source checks, streamed recovery and scheduling. Keep new feature work paused.
+
 ## Nuvora Server beta 5
 
 This checkout targets Server beta 5 and includes companion Android source picker improvements for a future client build. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback and use the [Rust migration guide](docs/rust-migration.md) for acceptance checks.

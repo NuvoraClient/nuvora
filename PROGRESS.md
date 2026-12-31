@@ -1778,3 +1778,7 @@ Investigated high PostgreSQL load and reports of **Checking…** on server-manag
 - [x] Updated the idle LAN server and SHIELD in place. A live episode search grew from 131 choices to 187 without input and took 201.62 seconds overall. The first result appeared in 251 ms. Verified the empty message with the remote and the clean result count on All. The final build showed 33 remaining checks, then one, then 173 sources with the counter cleared. See [the measurements](docs/catalog-performance.md#automatic-episode-checks).
 - [x] Passed `npm run check` with 25 Rust tests and 163 project tests. The conditional signed SMB fixture was skipped. Passed 97 Android tests, seven HTTPS contracts, debug assembly, `npm test` and `npm run test:picker`. Physical touch devices and pointer hover remain untested. TV focus and the Android tooltip text have regression coverage.
 - [ ] Continue with isolated large-library recovery checks for the 128 MiB archive limit.
+
+## 2026-12-31 · Stabilization
+
+- Home now seeks each authorized range. The isolated million-title test measured 0.143 ms SQL and 7.65 ms API warm p95 with zero temporary blocks. Passed the mixed ranges, disabled assignment, category, pin and Android idle policy tests. See [measurements](docs/catalog-performance.md#stabilization-measurements).

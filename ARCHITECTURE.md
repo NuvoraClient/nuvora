@@ -608,3 +608,7 @@ The selected performance setting follows the profile. Apply device ceilings when
 Catalog bitmaps share an 8, 16 or 32 MiB budget before device limits, split equally between backdrops and smaller images. The private cache directory holds at most 4,096 encrypted originals under one 64, 192 or 384 MiB limit. Entries use hashed filenames, a library key and an authenticated timestamp. Evict in least-recently-used order, accept OS reclamation and reuse compatible older encrypted feed entries. Serve a usable stale image immediately while refreshing it in the background after 24 hours. Profile removal invalidates active handles and removes that scope’s files. Network access rules still apply to cache reads.
 
 Diagnostics export uses an allowlist of process counters and version numbers. No provider data or raw exception messages are collected for that report.
+
+## Stabilization
+
+Home reads the current profile and a maximum of ten eligible unpinned entries per generation, kind and range before merging by public ID. Android still checks membership and sync on every wake. Changes, WebSocket invalidations and reconnects bypass the two-minute shelf interval. Read-only match POSTs no longer trigger sync invalidations.

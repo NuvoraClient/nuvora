@@ -33,6 +33,16 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk=[34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CinemaTest {
+    @Test fun idleSyncReconcilesHomeButPermissionsAndEventsAreImmediate() {
+        val reads = HomeReads()
+        assertTrue(reads.due(0, false))
+        reads.completed(0)
+        assertFalse(reads.due(30_000, false))
+        assertTrue(reads.due(30_001, true))
+        assertFalse(reads.due(119_999, false))
+        assertTrue(reads.due(120_000, false))
+    }
+
     private val app:Application=RuntimeEnvironment.getApplication()
     private val key=KeyGenerator.getInstance("AES").generateKey()
     private val model=LibraryModel(app,SessionStore(app,key),localKey={key},playlistKey={key},metadataKey={key},

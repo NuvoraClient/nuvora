@@ -513,3 +513,36 @@ test("personal M3U patches are revision-bound, preserve pins and guard incomplet
   await db.query("UPDATE profile_access SET sources=false");
   await api(session, path, { revision: 3 }, 403);
 });
+
+test("Home merges authorized ranges and personal activity without repeating pins", async (t) => {
+  const { db, api } = await rustInstallation(t);
+  const login = { username: "admin", password: token() };
+  await api("", "setup", login, 201);
+  const cookie = await api("", "login", login);
+  await db.query(
+    "INSERT INTO connections(label,kind,secret,mode,expose,lan) VALUES('Fixture','xtream','private','api',true,false)",
+  );
+  await db.query("INSERT INTO profile_connections(profile,connection) VALUES(1,1)");
+  await db.query(
+    "INSERT INTO catalog_generations(id,connection,revision,movies,episodes,shows,high_slot) VALUES(-1,1,1,10,9,1,20)",
+  );
+  await db.query(
+    "INSERT INTO playlists(owner,name,connection,generation) VALUES(1,'Fixture',1,-1)",
+  );
+  await db.query("INSERT INTO catalog_ranges VALUES(1,1,10,10),(1,11,20,30)");
+  await db.query(`INSERT INTO catalog_entries(generation,slot,identity,address,title,kind,category,code,provider,ref)
+   SELECT -1,n,sha256(n::text::bytea),'private','Title '||n,CASE WHEN n%2=1 THEN 'vod' ELSE 'episode' END,
+   'Group',CASE WHEN n=19 THEN 'hidden' ELSE 'ok' END,'',CASE WHEN n=20 THEN 'series' END FROM generate_series(1,20)n`);
+  await db.query("INSERT INTO lineup_selection VALUES(1,'vod',''),(1,'vod','ok')");
+  await db.query("SELECT catalog_pin(1,48)");
+  await db.query("UPDATE media SET favorite=true WHERE id=48");
+  const recent = async () =>
+    (await api(cookie, "home")).recent.map((row: { id: number }) => row.id);
+  assert.deepEqual(await recent(), [48, 47, 46, 45, 44, 43, 42, 41, 20, 19]);
+  assert.equal((await api(cookie, "home")).favorites[0].id, 48);
+  await db.query("UPDATE profile_connections SET enabled=false");
+  assert.deepEqual(await recent(), []);
+  await db.query("UPDATE profile_connections SET enabled=true");
+  await db.query("UPDATE playlists SET enabled=false");
+  assert.deepEqual(await recent(), []);
+});

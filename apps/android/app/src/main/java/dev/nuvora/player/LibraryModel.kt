@@ -238,7 +238,8 @@ class LibraryModel @JvmOverloads internal constructor(
     internal var startedScope:String?=null
     private val layouts=LayoutSettings(application)
     private val syncWake=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-    private val events=SyncEvents { syncNow() }
+    private val invalidated = java.util.concurrent.atomic.AtomicBoolean()
+    private val events=SyncEvents { invalidated.set(true); syncNow() }
     private var syncing:Job?=null
     private var disconnected=false
     internal val syncStatus=MutableStateFlow("Connecting…")
@@ -465,6 +466,7 @@ class LibraryModel @JvmOverloads internal constructor(
         if(!active)return
         syncing=viewModelScope.launch {
             var retry=1000L
+            val homeReads = HomeReads()
             while(true) {
                 val api=client
                 var wait=1000L
@@ -564,10 +566,16 @@ class LibraryModel @JvmOverloads internal constructor(
                         if (changes.any { it.startsWith("watch:") || it.startsWith("episode:") ||
                             it.startsWith("dismissed:") || it.startsWith("pick:watchlist:") || it == "reset" })
                             tvChannels.changed()
-                        val shelves=if(state.value is Screen.Home)withContext(Dispatchers.IO) { api.home() } else null
+                        val home = state.value as? Screen.Home
+                        val shelves=if(home != null && homeReads.due(SystemClock.elapsedRealtime(),
+                                invalidated.getAndSet(false) || disconnected || home.member != remote || changes.isNotEmpty())) {
+                            withContext(Dispatchers.IO) { api.home() }.also {
+                                homeReads.completed(SystemClock.elapsedRealtime())
+                            }
+                        } else null
                         if(client!==api)continue
                         val visible=state.value
-                        if(visible is Screen.Home && shelves!=null) {
+                        if(visible is Screen.Home && visible === home && shelves!=null) {
                             withContext(io) { store.remember(api) }
                             if(state.value===visible && (visible.settingsPage == null || visible.member != remote)) {
                                 val redraw=disconnected || changes.any { it in styleKeys || it=="metadataProvider" || it=="locks" || it=="defaults" || it=="reset" ||  it=="tabs" || it=="rows" || it.startsWith("watch:") || it.startsWith("dismissed:") || it.startsWith("pick:") }
