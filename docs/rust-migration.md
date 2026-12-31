@@ -1,6 +1,6 @@
 # Nuvora Server Rust migration
 
-Rust is the server implementation in this checkout. The beta 5 candidate preserves the published beta 4 API and adds catalog lookup version 4. This checkout includes Android picker changes. PostgreSQL advances from schema 51 to 59. The earlier Android build remains compatible. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback. Never run both binaries against the same writable library.
+Rust is the server implementation in this checkout. The beta 5 candidate preserves the published beta 4 API and adds catalog lookup version 4. This checkout includes Android picker changes. PostgreSQL advances from schema 51 to 60. The earlier Android build remains compatible. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback. Never run both binaries against the same writable library.
 
 ## Development
 
@@ -35,7 +35,7 @@ For owner recovery or transfer, stop the service and follow [the maintenance com
 | --- | --- |
 | 1. Baseline | Beta 4 OpenAPI snapshot, all 174 HTTP operations on 145 paths, SQL and validation schema checks |
 | 2. Foundation | Health, startup, shutdown, request IDs and slow query correlation without user data |
-| 3. Database | All 59 populated upgrade boundaries, advisory lock, PGlite transfer, login and restart |
+| 3. Database | All 60 populated upgrade boundaries, advisory lock, PGlite transfer, login and restart |
 | 4. Accounts | Owner recovery and transfer, session renewal and replay, pairing, password reset during login |
 | 5. Administration | Profiles, grants, devices, templates, atomic changes, audit and overview |
 | 6. Library | Home shelves, search, paging, series, favorites, progress and opt-in provider reports |
@@ -136,16 +136,18 @@ Before releasing, require compatibility, preserved grants and private data on up
 ## Rollout and rollback
 
 1. Record the beta 4 image digest, configuration, media key and backup directory. Take a consistent PostgreSQL backup and verify recovery on an isolated installation. For PGlite retain the stopped source and its key separately.
-2. After qualification, stop beta 4 and start only the candidate against the same PostgreSQL database, media key and backup volume. Preserve the public origin and port. Allow a maintenance window for [migrations 52–59](catalog-performance.md#deployment), including the first index build. The [one-time background refresh](catalog-performance.md#automatic-library-upgrades) can contact providers as soon as the server starts, including those with automatic refresh disabled. Keep the endpoint private until the checks pass.
+2. After qualification, stop beta 4 and start only the candidate against the same PostgreSQL database, media key and backup volume. Preserve the public origin and port. Allow a maintenance window for [migrations 52–60](catalog-performance.md#deployment), including the first index build. The [one-time background refresh](catalog-performance.md#automatic-library-upgrades) can contact providers as soon as the server starts, including those with automatic refresh disabled. Keep the endpoint private until the checks pass.
 3. Check health, the Dashboard, an existing sign-in, a restricted profile, encrypted media, sync, an archive preview and a scheduled refresh. Review redacted logs and memory. Stop on missing data, unexpected permissions, recurrent errors or a failed gate.
-4. To return from schema 59, 58, 57, 56, 55, 54, 53 or 52 to beta 4, keep the new image selected. Stop all server processes and leave PostgreSQL running. Take a fresh backup. Run the following commands with the same Compose project, private environment and volumes.
+4. To return from schema 60, 59, 58, 57, 56, 55, 54, 53 or 52 to beta 4, keep the new image selected. Stop all server processes and leave PostgreSQL running. Take a fresh backup. Run the following commands with the same Compose project, private environment and volumes.
 
 ```sh
 docker compose stop server
 docker compose run --rm --no-deps server /srv/server rollback-catalog
 ```
 
-For schemas 55 through 59 the command first drains any pending row cleanup and expands shared catalogs in a locked transaction. It requires the original media key for these catalogs, and enough free space and WAL capacity to maintain one copy per profile. It preserves current media IDs and activity. It cannot restore old device-only matches for titles that received new IDs during an upgrade. The next locked transaction checks the migration ledger and removes derived objects. If expansion succeeds and the second step fails, the expanded data remains valid on the starting schema. Retry the command before switching binaries. Wait for the schema 51 success message before selecting the pinned beta 4 image and starting the server again. If the migration never ran, no downgrade is needed. A failed downgrade must be investigated before switching images.
+For schemas 55 through 60 the command first drains any pending row cleanup and expands shared catalogs in a locked transaction. It requires the original media key for these catalogs, and enough free space and WAL capacity to maintain one copy per profile. It preserves current media IDs and activity. It cannot restore old device-only matches for titles that received new IDs during an upgrade. The next locked transaction checks the migration ledger and removes derived objects. If expansion succeeds and the second step fails, the expanded data remains valid on the starting schema. Retry the command before switching binaries. Wait for the schema 51 success message before selecting the pinned beta 4 image and starting the server again. If the migration never ran, no downgrade is needed. A failed downgrade must be investigated before switching images.
+
+To return only to schema 59, run `rollback-recovery`. Any rollback below schema 60 removes unresolved activity and setting references. Save a configuration backup first. Older versions cannot read v3 files, so preserve the database copy as well.
 
 To return only to schema 58, run `rollback-search`. This removes personal comparison records and restores the parent search indexes. PostgreSQL can reuse valid partition indexes. Allow time and disk for missing indexes and the exact key rebuild. To return only to schema 57, use `rollback-keys`. This replaces the lookup index and restores text encoding for unclaimed encrypted uploads without expanding shared catalogs. Allow time and space for index creation. To return only to schema 56, use `rollback-rebuild`. To return only to schema 55, use `rollback-upgrade`. To return only to schema 54, substitute `rollback-storage` for `rollback-catalog` above. Keep the current server image selected until this succeeds. Pending encrypted upload tokens are discarded. Submit those uploads again after startup.
 

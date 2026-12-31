@@ -47,6 +47,7 @@ pub(crate) async fn assign(db: &mut PgConnection, connection: i32) -> ApiResult<
 }
 
 pub(super) async fn reconnect(db: &mut PgConnection, owner: i32, id: i32) -> ApiResult<()> {
+    crate::backups::personal::reconnect(db, owner).await?;
     if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM retained_activity WHERE owner=$1)")
         .bind(owner)
         .fetch_one(&mut *db)
@@ -143,7 +144,7 @@ pub async fn offline(url: &str) -> anyhow::Result<()> {
     let ledger = sqlx::query_scalar::<_, i32>("SELECT version FROM migrations ORDER BY version")
         .fetch_all(&mut *tx)
         .await?;
-    if matches!(ledger.len(), 55..=59)
+    if matches!(ledger.len(), 55..=60)
         && ledger.iter().copied().eq(1..=ledger.len() as i32)
         && sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT FROM playlists WHERE generation IS NOT NULL)",

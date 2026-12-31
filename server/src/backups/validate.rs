@@ -33,17 +33,41 @@ pub const TABLES: &[(&str, &str)] = &[
     ("channel_group_members", "group_id media"),
     ("channel_logos", "media revision pixels"),
 ];
-pub const OWNED: &[&str] = &["playlists", "media", "channel_groups", "hidden_channels"];
-pub const ACTIVITY: &[&str] = &[
-    "favorite",
-    "seconds",
-    "completed",
-    "progress_updated",
-    "live_watched",
-];
 static SCHEMA: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schema.json")).unwrap());
 static MODEL: LazyLock<Validator> = LazyLock::new(|| jsonschema::validator_for(&SCHEMA).unwrap());
+// Extend the frozen v1/v2 compatibility schema without changing its contract.
+static CONFIG: LazyLock<Validator> = LazyLock::new(|| {
+    let mut schema = SCHEMA.clone();
+    let root = &mut schema["properties"];
+    root["version"] = json!({"const":3});
+    root["sections"]["items"]["enum"] = json!(PARTS);
+    root["users"] = json!({"type":"array","items":{"type":"object","required":["username","disabled","canImport","deviceLimit","playbackLimit"],"additionalProperties":false,"properties":{
+        "username":{"type":"string"},"disabled":{"type":"boolean"},"canImport":{"type":"boolean"},
+        "deviceLimit":{"type":["integer","null"],"minimum":1,"maximum":2147483647},
+        "playbackLimit":{"type":["integer","null"],"minimum":1,"maximum":2147483647}
+    }}});
+    let member = &mut root["accounts"]["items"];
+    member["required"] = json!([
+        "username",
+        "preferred_theme",
+        "locked_theme",
+        "records",
+        "locks",
+        "personal"
+    ]);
+    member["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("tables");
+    member["properties"]["personal"] = json!({"type":"array"});
+    member["properties"]["createdFor"] = json!({"type":"string","minLength":1,"maxLength":64});
+    member["properties"]["connections"]["items"]["required"] =
+        json!(["label", "kind", "id", "identity", "enabled", "personal"]);
+    let services = member["properties"]["connections"].clone();
+    root["unassigned"] = services;
+    Validator::new(&schema).unwrap()
+});
 static BULK: LazyLock<HashMap<&str, Validator>> = LazyLock::new(|| {
     let account = &SCHEMA["properties"]["accounts"]["items"]["properties"];
     ["records", "direct", "retained"]
@@ -108,7 +132,7 @@ fn address(raw: &str, member: &Value) -> Result<()> {
     );
     Ok(())
 }
-fn service(row: &mut Value, scoped: bool) -> Result<()> {
+fn service(row: &mut Value, scoped: bool, secrets: bool) -> Result<()> {
     let fields = &SCHEMA["properties"]["accounts"]["items"]["properties"]["connections"]["items"]["properties"];
     for (key, rule) in fields.as_object().unwrap() {
         if let Some(v) = rule.get("default") {
@@ -130,11 +154,34 @@ fn service(row: &mut Value, scoped: bool) -> Result<()> {
     ensure!(
         !matches!(kind, "jellyfin" | "emby" | "plex") || row["endpoint"].get("password").is_none()
     );
-    ensure!(endpoint(kind, mode, &row["endpoint"]).is_ok());
+    if secrets {
+        ensure!(endpoint(kind, mode, &row["endpoint"]).is_ok());
+    } else {
+        ensure!(row.get("endpoint").is_none());
+    }
     Ok(())
 }
 pub fn check(data: &mut Value, store: &mut stage::Store) -> Result<()> {
-    ensure!(MODEL.is_valid(data));
+    let modern = data["version"] == 3;
+    if modern {
+        ensure!(CONFIG.is_valid(data));
+        let mut names = HashSet::new();
+        for user in array(&data["users"]) {
+            let login = text(&user["username"]);
+            ensure!(nuvora_core::valid_username(login) && names.insert(login.to_lowercase()));
+        }
+        ensure!(data.get("users").is_none() || has(data, "settings"));
+        ensure!(data.get("unassigned").is_none() || has(data, "providers"));
+        let secrets = data["secrets"] == true;
+        if let Some(rows) = data.get_mut("unassigned").and_then(Value::as_array_mut) {
+            for c in rows {
+                ensure!(c["personal"] == false);
+                service(c, false, secrets)?;
+            }
+        }
+    } else {
+        ensure!(MODEL.is_valid(data));
+    }
     let mut config = data.take();
     let scoped = config["username"].is_string();
     let secrets = config["secrets"] == true;
@@ -148,6 +195,8 @@ pub fn check(data: &mut Value, store: &mut stage::Store) -> Result<()> {
             "templates",
             "defaultTheme",
             "addons",
+            "users",
+            "unassigned",
         ] {
             ensure!(config.get(field).is_none());
         }
@@ -182,9 +231,9 @@ pub fn check(data: &mut Value, store: &mut stage::Store) -> Result<()> {
             }
         }
         if let Some(connections) = m.get_mut("connections").and_then(Value::as_array_mut) {
-            ensure!(secrets || connections.is_empty());
+            ensure!(modern || secrets || connections.is_empty());
             for c in connections {
-                service(c, scoped)?;
+                service(c, scoped, secrets)?;
             }
         }
         for r in array(&m["locks"]) {
@@ -204,6 +253,17 @@ pub fn check(data: &mut Value, store: &mut stage::Store) -> Result<()> {
                     }
                 }
             }
+        }
+        if modern {
+            for batch in store.batches(i, "personal") {
+                ensure!(
+                    batch
+                        .map_err(|_| anyhow::anyhow!("Stage"))?
+                        .iter()
+                        .all(personal::valid)
+                );
+            }
+            continue;
         }
         let tables = m["tables"].as_object().unwrap();
         ensure!(!library || TABLES.iter().all(|(t, _)| tables.contains_key(*t)));

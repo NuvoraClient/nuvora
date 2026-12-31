@@ -674,4 +674,4 @@ Saved titles and collections, catalog progress, episode indicators, provider ord
 
 Use **Dashboard → Connections** to share credentials. Android integrations configured directly on a device remain separate.
 
-Use **Dashboard → Backups** for connected accounts or **Settings → System → Backups and restore** in Offline mode. Both can schedule daily encrypted copies with seven retained by default. See [backup and recovery](docs/backups.md) before choosing a storage location.
+Use **Dashboard → Backups** for connected accounts or **Settings → System → Backups and restore** in Offline mode. Both can schedule daily encrypted copies with seven retained by default. These files contain configuration and personal changes. Reconnect sources to fetch catalogs and reimport local files separately. See [backup and recovery](docs/backups.md) before choosing a storage location.

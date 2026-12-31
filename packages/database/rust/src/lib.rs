@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
-pub const SCHEMA: i32 = 59;
+pub const SCHEMA: i32 = 60;
 const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/001.sql"),
     include_str!("../../migrations/002.sql"),
@@ -62,6 +62,7 @@ const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/057.sql"),
     include_str!("../../migrations/058.sql"),
     include_str!("../../migrations/059.sql"),
+    include_str!("../../migrations/060.sql"),
 ];
 
 #[derive(PartialEq, Eq)]
@@ -104,7 +105,7 @@ pub async fn connect(url: &str, mode: Mode) -> Result<PgPool> {
     Ok(db)
 }
 
-/// Remove derived data only, with the same lock and version checks as startup.
+/// Return to a supported schema with the same lock and version checks as startup.
 pub async fn rollback_catalog(url: &str, target: i32) -> Result<()> {
     let db = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut tx = db.begin().await?;
@@ -116,13 +117,18 @@ pub async fn rollback_catalog(url: &str, target: i32) -> Result<()> {
         .await?;
     let version = applied.len() as i32;
     ensure!(
-        matches!(target, 51..=58)
+        matches!(target, 51..=59)
             && version > target
             && version <= SCHEMA
             && applied.iter().copied().eq(1..=version),
         "Unsupported catalog rollback"
     );
-    if version >= 59 {
+    if version >= 60 {
+        sqlx::raw_sql(include_str!("../../migrations/060-down.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version >= 59 && target < 59 {
         sqlx::raw_sql(include_str!("../../migrations/059-down.sql"))
             .execute(&mut *tx)
             .await?;

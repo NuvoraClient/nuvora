@@ -261,6 +261,9 @@ async fn publish(
             }
         }
         replace_memberships(conn, owner, id, upload, kinds, patch).await?;
+        if !append && patch.is_none() {
+            crate::backups::personal::reconnect(conn, owner).await?;
+        }
     }
     sqlx::query("DELETE FROM playlist_uploads WHERE token=$1 AND owner=$2")
         .bind(upload)
@@ -1013,6 +1016,7 @@ pub async fn finish_initial(
     rows: usize,
 ) -> ApiResult<()> {
     analyze_initial(tx, rows).await?;
+    crate::backups::personal::reconnect(tx, owner).await?;
     if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM retained_activity WHERE owner=$1)")
         .bind(owner)
         .fetch_one(&mut *tx)
@@ -1157,6 +1161,7 @@ pub async fn managed(
         .bind(owner)
         .execute(&mut *tx)
         .await?;
+    crate::backups::personal::reconnect(tx, owner).await?;
     analyze_affected(tx).await?;
     Ok(id)
 }

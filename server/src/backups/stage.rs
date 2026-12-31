@@ -128,7 +128,9 @@ impl<'de> Visitor<'de> for Seed<'_> {
             let at = match (&self.1, key.as_str()) {
                 (At::Root, "accounts") => At::Accounts,
                 (At::Member(i), "tables") => At::Tables(*i),
-                (At::Member(i), "records" | "direct" | "retained") => At::Bulk(*i, key.clone()),
+                (At::Member(i), "records" | "direct" | "retained" | "personal") => {
+                    At::Bulk(*i, key.clone())
+                }
                 (At::Tables(i), _) => At::Bulk(*i, format!("tables/{key}")),
                 _ => At::Other,
             };

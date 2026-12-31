@@ -1,6 +1,7 @@
 mod envelope;
 mod export;
 mod family;
+pub(crate) mod personal;
 mod restore;
 mod stage;
 mod validate;
@@ -50,7 +51,18 @@ const UNKNOWN: Error = Error(404, "Unknown backup");
 const BAD: Error = Error(400, "Invalid backup");
 const AGAIN: Error = Error(409, "Preview the backup again");
 const BUSY: Error = Error(409, "Automatic backup in progress");
-const PARTS: [&str; 5] = ["settings", "lists", "providers", "activity", "library"];
+const PARTS: [&str; 4] = ["settings", "lists", "providers", "activity"];
+// Old schedules and callers used Library for connection configuration too.
+fn normalize(v: &mut Value) {
+    if let Some(parts) = v["sections"].as_array_mut()
+        && parts.iter().any(|s| s == "library")
+    {
+        parts.retain(|s| s != "library");
+        if !parts.iter().any(|s| s == "providers") {
+            parts.push(json!("providers"));
+        }
+    }
+}
 static NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(auto|manual|recovery)-[0-9]{13}-[0-9a-f-]{36}\.nuvora$").unwrap()
 });
@@ -170,7 +182,13 @@ impl Storage {
     }
     fn plan(&self) -> ApiResult<Value> {
         match fs::read(self.folder.join("schedule.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| INTERNAL),
+            Ok(bytes) => {
+                let mut v: Value = serde_json::from_slice(&bytes).map_err(|_| INTERNAL)?;
+                if v.is_object() {
+                    normalize(&mut v);
+                }
+                Ok(v)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
             Err(_) => Err(INTERNAL),
         }
@@ -220,12 +238,14 @@ async fn list(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
             )
         });
     }
+    let progress=sqlx::query_scalar::<_,Value>("SELECT json_build_object('unmatched',(SELECT count(*) FROM recovery_pending),'queued',count(*) FILTER(WHERE state IN ('queued','running','retry')),'failed',count(*) FILTER(WHERE state='failed')) FROM catalog_jobs WHERE connection IS NOT NULL").fetch_one(&app.db).await?;
     Ok(
-        Json(json!({"files":app.backups.files()?,"schedule":p,"archiveLimit":app.backups.limit}))
+        Json(json!({"progress":progress,"files":app.backups.files()?,"schedule":p,"archiveLimit":app.backups.limit}))
             .into_response(),
     )
 }
-async fn create(State(app): State<Shared>, h: HeaderMap, Body(v): Body<Value>) -> ApiResult {
+async fn create(State(app): State<Shared>, h: HeaderMap, Body(mut v): Body<Value>) -> ApiResult {
+    normalize(&mut v);
     let actor = admin(&app, &h).await?;
     if !config(&v)
         || !keys(&v, "password sections secrets username")
@@ -390,6 +410,7 @@ async fn change(State(app): State<Shared>, h: HeaderMap, Body(mut v): Body<Value
     if v == json!({"enabled":false}) {
         app.backups.save(&Value::Null)?;
     } else {
+        normalize(&mut v);
         if !config(&v)
             || !keys(&v, "days keep schedule password sections secrets")
             || !matches!(v["days"].as_i64(), Some(1..=30))
@@ -523,6 +544,9 @@ async fn inspect(State(app): State<Shared>, req: Request) -> ApiResult {
         .try_acquire_owned()
         .map_err(|_| Error(429, "Backup in progress"))?;
     let Body(mut v) = Body::<Value>::from_request(req, &app).await?;
+    if apply {
+        normalize(&mut v);
+    }
     if !password(&v)
         || v.get("file")
             .is_some_and(|f| !(64..=INLINE_LIMIT).contains(&text(f).len()))
@@ -551,12 +575,13 @@ async fn inspect(State(app): State<Shared>, req: Request) -> ApiResult {
         tokio::task::spawn_blocking(move || (job, envelope::read(input, &password, &folder, len)))
             .await
             .map_err(|_| INTERNAL)?;
-    let archive = parsed.map_err(|_| {
+    let mut archive = parsed.map_err(|_| {
         Error(
             400,
             "Check the passphrase, archive version and file integrity",
         )
     })?;
+    normalize(&mut archive.data);
     let preview = family::review(&mut *app.db.acquire().await?, &session, &archive, false).await?;
     if !apply {
         return Ok(Json(preview).into_response());

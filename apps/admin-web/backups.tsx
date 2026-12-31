@@ -15,6 +15,7 @@ import { ApiError, api, message } from "../../packages/api/client.ts";
 import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 
 type Status = {
+  progress: { queued: number; failed: number; unmatched: number };
   archiveLimit: number;
   files: string[];
   schedule: null | {
@@ -28,6 +29,14 @@ type Status = {
   };
 };
 type Preview = {
+  legacy: boolean;
+  users: {
+    username: string;
+    disabled: boolean;
+    canImport: boolean;
+    deviceLimit: number | null;
+    playbackLimit: number | null;
+  }[];
   review: string;
   sections: string[];
   secrets: boolean;
@@ -47,8 +56,7 @@ const labels: Record<string, string> = {
   settings: "Settings",
   lists: "Lists",
   activity: "Watch progress and history",
-  providers: "Providers",
-  library: "Library",
+  providers: "Connections",
 };
 const all = Object.keys(labels);
 const titles = {
@@ -92,6 +100,11 @@ export function Backups() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(() => {
+    if (!status?.progress.queued) return;
+    const timer = setTimeout(() => void refresh(), 5000);
+    return () => clearTimeout(timer);
+  }, [status, refresh]);
   function open(mode: Task, file?: string) {
     setNotice("");
     setError("");
@@ -147,8 +160,9 @@ export function Backups() {
           Create backup
         </button>
         <p>
-          Save encrypted copies on this server. Keep a download and its passphrase in separate safe
-          places.
+          Save encrypted settings and personal data. Backups exclude playlists, libraries, guide
+          listings and artwork. Keep your passphrase separately. Reimport files without a connection
+          manually.
         </p>
       </div>
       {notice && <p role="status">{notice}</p>}
@@ -163,6 +177,13 @@ export function Backups() {
       {busy && <p role="status">Loading…</p>}
       {status && (
         <>
+          {status.progress.queued + status.progress.failed + status.progress.unmatched > 0 && (
+            <p role="status">
+              Connection refreshes · {status.progress.queued} pending · {status.progress.failed}{" "}
+              failed · {status.progress.unmatched} personal records awaiting a match. Retry failed
+              refreshes in Connections.
+            </p>
+          )}
           <section className="roster backup-plan">
             <span className="dash-avatar">
               <CalendarClock />
@@ -335,6 +356,11 @@ function BackupEditor({
     }
   }
   const preview = review?.preview;
+  const missing = sections.includes("settings")
+    ? (preview?.users.filter(
+        (u) => !preview.logins.some((l) => l.username.toLowerCase() === u.username.toLowerCase()),
+      ) ?? [])
+    : [];
   async function submit(data: FormData) {
     if (restore) {
       if (!review) {
@@ -361,6 +387,10 @@ function BackupEditor({
         ...review.source,
         password,
         review: review.preview.review,
+        users: missing.map((u, i) => ({
+          username: u.username,
+          password: String(data.get("new-login-" + i)),
+        })),
         family: review.preview.accounts.map((row, i) => ({
           create: data.has("create-" + i),
           pin: data.get("pin-" + i) || undefined,
@@ -491,14 +521,46 @@ function BackupEditor({
               <p>
                 {new Date(preview.created).toLocaleString()} ·{" "}
                 {preview.secrets
-                  ? "Includes private links"
+                  ? "Includes private connection details"
                   : "Sources need relinking on a clean server"}
               </p>
+              {preview.legacy && (
+                <p role="status">
+                  Older backup · Playlists, media, programme listings and artwork will be skipped.
+                  The original file stays unchanged.
+                </p>
+              )}
+              <p>
+                Existing catalogs stay available during refresh. Eligible connections refresh
+                automatically. Existing logins keep their passwords and limits.
+              </p>
+              {missing.map((u, i) => (
+                <fieldset key={u.username}>
+                  <legend>Create user {u.username}</legend>
+                  <p>
+                    {u.disabled ? "Disabled" : "Enabled"} ·{" "}
+                    {u.canImport ? "Can import" : "Import disabled"} · Devices{" "}
+                    {u.deviceLimit ?? "unlimited"} · Players {u.playbackLimit ?? "unlimited"}
+                  </p>
+                  <label>
+                    New password for {u.username}
+                    <input
+                      name={"new-login-" + i}
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={12}
+                      maxLength={256}
+                    />
+                  </label>
+                </fieldset>
+              ))}
               {preview.accounts.map((a, i) => (
                 <fieldset key={a.name}>
                   <legend>{a.name}</legend>
                   <small>
-                    {a.records} records · {a.media} titles
+                    {a.records} records · {a.media}{" "}
+                    {preview.legacy ? "legacy rows reviewed" : "personal changes"}
                   </small>
                   {a.exists ? (
                     <p>Existing profile · {a.target}</p>
@@ -528,18 +590,25 @@ function BackupEditor({
                         will be replaced.
                       </p>
                       {a.grants.map((g, j) => (
-                        <label key={g.login}>
+                        <div key={g.login}>
                           {g.login} · Watch{g.settings ? " · Settings" : ""}
                           {g.sources ? " · Sources" : ""}
-                          <select name={"grant-" + i + "-" + j}>
-                            <option value="">Skip access changes</option>
-                            {preview.logins.map((user) => (
-                              <option key={user.id} value={user.id}>
-                                {user.username}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                          {missing.some((u) => u.username === g.login) ? (
+                            <strong>Restore access for this new user</strong>
+                          ) : (
+                            <select
+                              aria-label={"Map login for " + g.login}
+                              name={"grant-" + i + "-" + j}
+                            >
+                              <option value="">Skip access changes</option>
+                              {preview.logins.map((user) => (
+                                <option key={user.id} value={user.id}>
+                                  {user.username}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
                       ))}
                     </>
                   )}
@@ -570,7 +639,7 @@ function BackupEditor({
             <div className="secret-option">
               <label>
                 <input name="secrets" type="checkbox" defaultChecked={schedule && plan?.secrets} />
-                Include private media links and the provider vault
+                Include private connection addresses and credentials
               </label>
               <small>
                 Leave off to exclude credentials. You’ll need to reconnect sources on a clean

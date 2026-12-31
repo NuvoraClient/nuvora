@@ -351,7 +351,7 @@ async function runBenchmark() {
 
   if (process.argv.includes("--recovery")) {
     const password = token();
-    const sections = ["library", "providers", "activity"];
+    const sections = ["providers", "activity"];
     const selected = await movie();
     for (let i = 1; i < catalogs; i++) {
       const next = await call("admin/connections", { ...options, label: "Fixture " + i });
@@ -397,7 +397,8 @@ async function runBenchmark() {
       "preview upload",
       async () => {
         const preview = await call("backups/preview", input);
-        assert.equal(preview.accounts[0].media, movies * catalogs);
+        assert.equal(preview.accounts[0].media, 1);
+        assert.ok(bytes < 100000, "Archive must not scale with catalog size");
         review = preview.review;
       },
       1,
@@ -422,7 +423,11 @@ async function runBenchmark() {
     assert.equal(copy.status, 200);
     const recoveryBytes = Number(copy.headers.get("content-length"));
     await copy.body?.cancel();
-    assert.ok(recoveryBytes > bytes || profiles === 1);
+    assert.ok(recoveryBytes > 0 && recoveryBytes < 100000);
+    const [jobs] = await db.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM catalog_jobs WHERE connection IS NOT NULL",
+    );
+    assert.equal(jobs?.n, catalogs);
     assert.equal((await call("home")).favorites.length, 1);
     assert.equal(
       (await call("profile-playlists")).reduce(
@@ -433,7 +438,7 @@ async function runBenchmark() {
     );
     assert.equal(
       (await db.query("SELECT id FROM playlists WHERE generation IS NOT NULL")).length,
-      (profiles - 1) * catalogs,
+      profiles * catalogs,
     );
     console.log({ recoveryBytes, peakKiB: await peakKiB(), database: await counters() });
     return;
@@ -728,21 +733,17 @@ async function runBenchmark() {
       username: "benchmark",
       password,
       secrets: true,
-      sections: ["library", "providers", "activity"],
+      sections: ["providers", "activity"],
     });
     const archive = await decodeArchive((await call(`backups/${name}`)).file, password);
-    const tables = archive.accounts[0]?.tables;
-    assert.equal(tables?.media?.length, movies + 10);
-    assert.equal(tables?.playlist_items?.length, movies + 10);
-    assert.equal(tables?.lineup?.length, movies + 10);
-    assert.equal(tables?.playlist_shows?.length, shows);
+    assert.equal(archive.version, 3);
+    assert.ok(archive.accounts.every((row) => !("tables" in row)));
     const preview = await call("backups/preview", { name, password });
-    assert.equal(preview.accounts[0].media, movies + 10);
     await call("backups/restore", {
       name,
       password,
       review: preview.review,
-      sections: ["library", "providers", "activity"],
+      sections: ["providers", "activity"],
       replace: false,
     });
     const assigned = async () =>
@@ -752,7 +753,7 @@ async function runBenchmark() {
     // Merging the active profile must leave every other assignment compact.
     assert.deepEqual(
       (await assigned()).map((r) => r.owner),
-      Array.from({ length: profiles }, (_, i) => i + 2),
+      Array.from({ length: profiles + 1 }, (_, i) => i + 1),
     );
     await refresh();
     assert.equal((await assigned()).length, profiles + 1);

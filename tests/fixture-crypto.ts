@@ -76,8 +76,12 @@ export function encodeArchive(raw: string, { salt, key }: Key) {
 }
 
 interface FixtureArchive {
+  version: number;
+  sections: string[];
+  users?: Record<string, unknown>[];
   accounts: {
     username: string;
+    personal: { item: Record<string, unknown> }[];
     tables: Record<string, Record<string, unknown>[]>;
     grants?: Record<string, unknown>[];
     connections?: Record<string, unknown>[];

@@ -325,7 +325,7 @@ test("a profile publication lock does not stall existing sync reads or snapshot 
       method: "POST",
       headers,
       signal,
-      body: JSON.stringify({ password: token(), sections: ["library"], secrets: true }),
+      body: JSON.stringify({ password: token(), sections: ["settings"], secrets: true }),
     });
     assert.equal(backup.status, 200);
     assert.ok((await backup.json()).name);

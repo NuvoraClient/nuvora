@@ -1,11 +1,11 @@
 WITH input AS MATERIALIZED (
   SELECT * FROM unnest($3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],
-    $9::text[],$10::text[],$11::text[],$12::text[],$13::int[],$14::int[],$15::int[],$16::int[],$17::int[])
-    AS x(fingerprint,address,title,kind,category,provider,logo,art_key,archive_zone,series,
+    $9::text[],$10::text[],$11::text[],$12::text[],$13::text[],$14::int[],$15::int[],$16::int[],$17::int[],$18::int[])
+    AS x(fingerprint,address,content_ref,title,kind,category,provider,logo,art_key,archive_zone,series,
           duration,archive_days,season,episode,connections)
 ), saved AS (
-  INSERT INTO media AS m(owner,fingerprint,address,title,kind,category,provider,duration)
-  SELECT $1,fingerprint,address,title,kind,category,provider,duration FROM input
+  INSERT INTO media AS m(owner,fingerprint,address,content_ref,title,kind,category,provider,duration)
+  SELECT $1,fingerprint,address,content_ref,title,kind,category,provider,duration FROM input
   ON CONFLICT(owner,fingerprint) DO UPDATE SET visible=true,title=excluded.title,kind=excluded.kind,
       category=excluded.category,provider=excluded.provider,duration=excluded.duration
   WHERE (m.visible,m.title,m.kind,m.category,m.provider,m.duration)

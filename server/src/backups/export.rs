@@ -2,7 +2,7 @@ use super::*;
 use envelope::{Export, Material};
 use futures_util::TryStreamExt;
 use sqlx::PgConnection;
-use validate::{ACTIVITY, OWNED, TABLES, allowed};
+use validate::allowed;
 
 async fn rows(
     db: &mut PgConnection,
@@ -31,6 +31,27 @@ fn start(writer: &mut Export<'_>, obj: &Value) -> ApiResult<()> {
     raw.pop();
     writer.push(&raw)
 }
+async fn services(
+    db: &mut PgConnection,
+    app: &Shared,
+    owner: Option<i32>,
+    scoped: bool,
+    secrets: bool,
+) -> ApiResult<Vec<Value>> {
+    let mut services=sqlx::query_scalar::<_,Value>(r#"SELECT row_to_json(t) FROM (SELECT c.addon_disabled AS "addonDisabled", coalesce(x.addon_hidden,'[]'::jsonb) AS "addonHidden", c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refresh_schedule AS schedule,c.guide_schedule AS "guideSchedule",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,coalesce(x.enabled,false) AS enabled,coalesce(x.direct_layout,'{}'::jsonb) AS layout
+      FROM connections c LEFT JOIN profile_connections x ON x.connection=c.id WHERE ($1::int IS NOT NULL AND x.profile=$1 OR $1 IS NULL AND x.profile IS NULL AND c.owner IS NULL) ORDER BY c.id)t"#).bind(owner).bind(!scoped).fetch_all(&mut *db).await?;
+    for row in &mut services {
+        let secret = row
+            .as_object_mut()
+            .unwrap()
+            .remove("secret")
+            .ok_or(INTERNAL)?;
+        if secrets {
+            row["endpoint"] = crate::connections::decrypt(app, text(&secret))?;
+        }
+    }
+    Ok(services)
+}
 async fn write(
     db: &mut PgConnection,
     app: &Shared,
@@ -39,14 +60,14 @@ async fn write(
 ) -> ApiResult<()> {
     let scoped = config["username"].as_str();
     let settings = has(config, "settings");
-    let library = has(config, "library");
+    let providers = has(config, "providers");
     let activity = has(config, "activity");
     let secrets = config["secrets"] == true;
-    let accounts=sqlx::query_scalar::<_,Value>("SELECT row_to_json(t) FROM (SELECT p.id,p.identity,p.name AS display,p.pin IS NOT NULL AS protected,p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id)t").bind(scoped).fetch_all(&mut *db).await?;
+    let accounts=sqlx::query_scalar::<_,Value>("SELECT row_to_json(t) FROM (SELECT p.id,p.identity,p.name AS display,p.pin IS NOT NULL AS protected,(SELECT username FROM accounts WHERE id=p.created_for AND NOT admin) AS \"createdFor\",p.avatar,lower(p.name) AS username,(SELECT name FROM appearance_groups WHERE id=p.appearance_group) AS appearance,p.preferred_theme,p.locked_theme FROM profiles p WHERE ($1::text IS NULL OR lower(p.name)=$1) ORDER BY p.id)t").bind(scoped).fetch_all(&mut *db).await?;
     if accounts.is_empty() {
         return Err(Error(404, "Profile not found"));
     }
-    let mut root = json!({"version":2,"kind":"server","sections":config["sections"],"secrets":secrets,"created":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)});
+    let mut root = json!({"version":3,"kind":"server","sections":config["sections"],"secrets":secrets,"created":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)});
     if let Some(name) = scoped {
         root["username"] = json!(name)
     } else if settings {
@@ -75,6 +96,12 @@ async fn write(
             );
         }
     }
+    if scoped.is_none() && settings {
+        root["users"]=Value::Array(sqlx::query_scalar("SELECT json_build_object('username',username,'disabled',disabled,'canImport',can_import,'deviceLimit',device_limit,'playbackLimit',playback_limit) FROM accounts WHERE NOT admin ORDER BY id").fetch_all(&mut *db).await?);
+    }
+    if scoped.is_none() && providers {
+        root["unassigned"] = services(db, app, None, false, secrets).await?.into();
+    }
     start(&mut writer, &root)?;
     writer.push(r#","accounts":["#)?;
     for (i, mut member) in accounts.into_iter().enumerate() {
@@ -83,21 +110,16 @@ async fn write(
         if i > 0 {
             writer.push(",")?;
         }
+        if scoped.is_some() || !settings || member["createdFor"].is_null() {
+            member.as_object_mut().unwrap().remove("createdFor");
+        }
         if settings {
             member["grants"]=Value::Array(sqlx::query_scalar("SELECT json_build_object('login',a.username,'settings',x.settings,'sources',x.sources) FROM profile_access x JOIN accounts a ON x.account=a.id WHERE x.profile=$1 ORDER BY a.id").bind(owner).fetch_all(&mut *db).await?);
         }
-        if secrets && (has(config, "providers") || library) {
-            let mut services=sqlx::query_scalar::<_,Value>(r#"SELECT row_to_json(t) FROM (SELECT c.addon_disabled AS "addonDisabled", x.addon_hidden AS "addonHidden", c.id,c.identity,c.label,c.kind,c.mode,c.capacity,(c.all_profiles AND $2) AS "allProfiles",c.parts,c.provider_progress AS "providerProgress",c.hours,c.guide_hours AS "guideHours",c.refresh_schedule AS schedule,c.guide_schedule AS "guideSchedule",c.lan,c.expose,c.owner IS NOT NULL AS personal,c.secret,x.enabled,x.direct_layout AS layout
-      FROM connections c JOIN profile_connections x ON x.connection=c.id WHERE x.profile=$1 ORDER BY c.id)t"#).bind(owner).bind(scoped.is_none()).fetch_all(&mut *db).await?;
-            for row in &mut services {
-                let secret = row
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("secret")
-                    .ok_or(INTERNAL)?;
-                row["endpoint"] = crate::connections::decrypt(app, text(&secret))?;
-            }
-            member["connections"] = Value::Array(services);
+        if providers {
+            member["connections"] = services(db, app, Some(owner), scoped.is_some(), secrets)
+                .await?
+                .into();
         }
         member["locks"] = if settings {
             Value::Array(sqlx::query_scalar("SELECT json_build_object('name',name,'data',data) FROM sync_policy WHERE owner=$1").bind(owner).fetch_all(&mut *db).await?)
@@ -107,72 +129,26 @@ async fn write(
         start(&mut writer, &member)?;
         if activity {
             writer.push(r#","direct":"#)?;
-            rows(db,"SELECT service,ref,revision,favorite,seconds,completed,visited::text FROM direct_activity WHERE owner=$1",owner,&mut writer,|_|Ok(true)).await?;
+            rows(db,"SELECT service,ref,revision,favorite,seconds,completed,visited::text FROM direct_activity WHERE owner=$1 AND (favorite OR seconds>0 OR completed OR visited IS NOT NULL)",owner,&mut writer,|_|Ok(true)).await?;
             writer.push(r#","retained":"#)?;
             rows(db,"SELECT content_ref,title,kind,favorite,seconds,completed,progress_updated::text,live_watched FROM retained_activity WHERE owner=$1",owner,&mut writer,|_|Ok(true)).await?;
         }
         writer.push(r#","records":"#)?;
         rows(db,"SELECT name,data FROM sync_records WHERE owner=$1 AND data IS NOT NULL ORDER BY revision",owner,&mut writer,|r|Ok(allowed(text(&r["name"]),config))).await?;
-        writer.push(r#","tables":{"#)?;
-        let mut comma = "";
-        for &(table, fields) in TABLES {
-            if !(library || table == "media" && activity) {
-                continue;
+        writer.push(r#","personal":"#)?;
+        let sql = personal::export_query(settings, activity, providers);
+        rows(db, &sql, owner, &mut writer, |row| {
+            let item = &mut row["item"];
+            if let Some(cipher) = item.as_object_mut().ok_or(INTERNAL)?.remove("cipher")
+                && let Some(address) = cipher.as_str().and_then(|v| app.vault.open(v).ok())
+            {
+                item["content_ref"] =
+                    json!(crate::security::digest(&format!("personal|{address}")));
             }
-            let filter = if OWNED.contains(&table) {
-                "owner=$1"
-            } else {
-                match table {
-                    "channel_group_members" => {
-                        "group_id IN (SELECT id FROM channel_groups WHERE owner=$1)"
-                    }
-                    "channel_logos" => "media IN (SELECT id FROM media WHERE owner=$1)",
-                    _ => "playlist IN (SELECT id FROM playlists WHERE owner=$1)",
-                }
-            };
-            let columns = fields
-                .split_whitespace()
-                .filter(|k| table != "media" || activity || !ACTIVITY.contains(k))
-                .map(|k| {
-                    if !(secrets && library) && matches!(k, "address" | "logo" | "poster") {
-                        format!("NULL AS {k}")
-                    } else {
-                        k.to_owned()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            // Preserve the portable archive format. Stream logical memberships
-            // through the existing allowlist, redaction and encryption path.
-            let source=match table {
-                "playlist_shows"=>"library_shows",
-                "media" if library=>"(SELECT owner,id,fingerprint,address,content_ref,title,kind,category,provider,duration,visible,channel_name,channel_number,channel_position,favorite,seconds,completed,progress_updated,live_watched FROM current_media
-                    UNION ALL SELECT owner,id,encode(identity,'hex'),address,content_ref,title,kind,category,provider,duration,enabled AND usable,NULL,NULL,NULL,false,0,false,NULL,NULL FROM catalog_available) m",
-                "playlist_items"=>"(SELECT playlist,media,title,kind,category,provider,duration,logo,archive_days,archive_zone,series,season,episode,connections,usable FROM current_items
-                    UNION ALL SELECT playlist,id,title,kind,category,provider,duration,logo,NULL,NULL,series,season,episode,connections,usable FROM catalog_available) i",
-                "lineup"=>"(SELECT playlist,media,kind,code,category FROM current_lineup UNION ALL SELECT playlist,id,kind,code,category FROM catalog_available) l",
-                "media"=>"current_media",
-                _=>table
-            };
-            writer.push(&format!(r#"{comma}"{table}":"#))?;
-            comma = ",";
-            rows(
-                db,
-                &format!("SELECT {columns} FROM {source} WHERE {filter}"),
-                owner,
-                &mut writer,
-                |r| {
-                    for key in ["address", "logo", "poster"] {
-                        if let Some(s) = r[key].as_str() {
-                            r[key] = json!(app.vault.open(s)?);
-                        }
-                    }
-                    Ok(true)
-                },
-            )
-            .await?;
-        }
-        writer.push("}}")?;
+            Ok(true)
+        })
+        .await?;
+        writer.push("}")?;
     }
     writer.push("]}")?;
     writer.finish()

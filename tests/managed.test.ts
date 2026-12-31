@@ -280,7 +280,7 @@ test("managed connections use scoped sign-in, cloud file identities and independ
     "backup excludes provider secrets by default and restores encrypted cloud references",
     async () => {
       const password = token();
-      const sections = ["library", "providers"];
+      const sections = ["providers"];
       const snapshot = async (secrets: boolean) => {
         const { name } = await call("backups", { password, sections, secrets });
         const { file } = await call("backups/" + name);
@@ -290,7 +290,7 @@ test("managed connections use scoped sign-in, cloud file identities and independ
       for (const secret of [key, "fixture-server-token", "nuvora-cloud:"])
         assert.ok(!baseline.includes(secret));
       const { data: full, name } = await snapshot(true);
-      assert.ok(full.includes("nuvora-cloud:"));
+      assert.ok(!full.includes("nuvora-cloud:"));
       assert.ok(!full.includes("ticket=temporary"));
       const { review } = await call("backups/preview", { name, password });
       await call("backups/restore", { name, password, review, sections, replace: true });

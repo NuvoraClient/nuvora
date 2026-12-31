@@ -68,7 +68,7 @@ test("bulk import and restore merge pending search entries before autovacuum", a
   assert.deepEqual(await db.query(pending), [{ pages: 0 }]);
 
   const password = token();
-  const sections = ["library"];
+  const sections = ["settings"];
   const { name } = await api(cookie, "backups", { password, sections, secrets: true });
   const { review } = await api(cookie, "backups/preview", { name, password });
   await api(cookie, "backups/restore", { name, password, review, sections, replace: true });

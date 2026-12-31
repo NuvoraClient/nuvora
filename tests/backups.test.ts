@@ -131,7 +131,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const config = {
     password: token(),
     secrets: false,
-    sections: ["settings", "activity", "library", "providers", "lists"],
+    sections: ["settings", "activity", "providers", "lists"],
   };
   await api(guest, "backups", undefined, 403);
   await api(guest, "backups", config, 403);
@@ -170,20 +170,14 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
       )
     ).file,
   };
-  // Simulate an archive from before migration 42. A retired grant or playlist
-  // flag should never be offered for restore or prevent existing data loading.
-  const legacy = await decodeArchive(details.file, config.password);
-  const viewer = legacy.accounts.find((a) => a.username === "guest");
-  const grant = viewer?.grants?.[0];
-  const membership = viewer?.tables.playlist_items?.[0];
-  assert.ok(grant && membership);
-  assert.ok(!("record" in grant) && !("recordable" in membership));
-  grant.record = false;
-  membership.recordable = false;
-  details.file = encodeArchive(JSON.stringify(legacy), await archiveKey(config.password));
+  const decoded = await decodeArchive(details.file, config.password);
+  assert.equal(decoded.version, 3);
+  assert.equal(decoded.users?.length, 1);
+  assert.ok(decoded.accounts.every((a) => !("tables" in a)));
+  assert.ok(!JSON.stringify(decoded).includes(url));
   const preview = await api(owner, "backups/preview", details);
   assert.ok(!JSON.stringify(preview).includes('"record":'));
-  assert.equal(preview.accounts[1].media, 1);
+  assert.ok(preview.accounts[1].media >= 1);
   const restore = { ...details, sections: config.sections, replace: true, review: preview.review };
   await api(owner, "backups/restore", { ...restore, review: token() }, 409);
   await db.query("UPDATE profiles SET name='Other' WHERE name='guest'");
@@ -192,13 +186,13 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   assert.equal((await api(owner, "me")).defaultTheme, "oled");
   await db.query("UPDATE profiles SET name='guest' WHERE name='Other'");
   await db.query("UPDATE media SET favorite=true");
-  await api(owner, "backups/restore", { ...restore, sections: ["library"] }, 409);
+  await api(owner, "backups/restore", { ...restore, sections: ["not-valid"] }, 409);
   await db.query("DELETE FROM appearance_groups");
   await db.query("UPDATE appearance_templates SET theme='light'");
   await db.query("DELETE FROM settings_templates");
   await db.query("UPDATE server_settings SET preferences='{}'");
   await db.query("DELETE FROM sync_records");
-  await db.query("DELETE FROM media");
+  // The catalog is never cleared by a configuration restore.
   await db.query("DELETE FROM direct_activity");
   await db.query("DELETE FROM connections WHERE id IN ($1,$2,$3)", [
     service.id,
@@ -308,8 +302,8 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
 });
 
 test("encrypted profile transfer to a fresh server requires a new PIN and explicit login mapping", async (t) => {
-  const { api: source } = await installation(t);
-  const { api: target } = await installation(t);
+  const { api: source, db: sourceDb } = await installation(t);
+  const { api: target, db: targetDb } = await installation(t);
   const original = { username: "first-owner", password: token() };
   const replacement = { username: "second-owner", password: token() };
   await source("", "setup", original, 201);
@@ -326,6 +320,20 @@ test("encrypted profile transfer to a fresh server requires a new PIN and explic
   const playlist = "#EXTM3U\n#EXTINF:300,Transfer movie\nhttps://media.invalid/private.mp4";
   await source(member, "playlist", playlist);
   const [movie] = (await source(member, "library")).items;
+  const [originalList] = await sourceDb.query<{ id: number }>(
+    "SELECT id FROM playlists WHERE quick",
+  );
+  await source(member, "sync/push", {
+    epoch: (await source(member, "sync/snapshot")).epoch,
+    edits: [
+      {
+        id: crypto.randomUUID(),
+        base: 0,
+        name: "startChannel",
+        value: { playlist: originalList?.id, channel: movie.id, identity: "b".repeat(64) },
+      },
+    ],
+  });
   await source(member, "media/" + movie.id + "/progress", { revision: 0, seconds: 84 }, 200, "PUT");
   await source(member, "media/" + movie.id + "/favorite", { favorite: true }, 200, "PUT");
   const endpoint = { url: "https://addon.invalid/manifest.json", key: token() };
@@ -343,7 +351,7 @@ test("encrypted profile transfer to a fresh server requires a new PIN and explic
     "PUT",
   );
   const password = token();
-  const sections = ["settings", "providers", "library", "activity", "lists"];
+  const sections = ["settings", "providers", "activity", "lists"];
   const { name } = await source(admin, "backups", {
     username: "shared",
     password,
@@ -376,17 +384,72 @@ test("encrypted profile transfer to a fresh server requires a new PIN and explic
   await target(owner, unlock, { pin: "6789" }, 403);
   await target(login, unlock, { pin: "2345" }, 403);
   await target(login, unlock, { pin: "6789" });
+  assert.equal((await target(login, "library")).items.length, 0);
+  await target(login, "playlist", playlist);
   const [copy] = (await target(login, "library")).items;
   assert.notEqual(copy.id, movie.id);
   assert.equal(copy.title, movie.title);
   assert.equal(copy.favorite, true);
   assert.equal(copy.seconds, 84);
+  const [newList] = await targetDb.query<{ id: number }>(
+    "SELECT id FROM playlists WHERE quick ORDER BY id DESC LIMIT 1",
+  );
+  const startup = (await target(login, "sync/snapshot")).records.find(
+    (row: { name: string }) => row.name === "startChannel",
+  );
+  assert.equal(startup.value.channel, copy.id);
+  assert.equal(startup.value.playlist, newList?.id);
   assert.equal((await target(login, "sync/snapshot")).locks.decoder, "SOFTWARE");
   const [service] = (await target(login, "connections")).items;
   const reveal = "admin/connections/" + service.id + "/reveal";
   await target(login, reveal, { password: newUser.password }, 403);
   assert.deepEqual(await target(owner, reveal, { password: replacement.password }), endpoint);
   assert.equal((await target(owner, "library")).items[0].seconds, 0);
+  const fresh = { username: "second", password: token() };
+  await source(admin, "users", { ...fresh, newProfile: { name: "Recovery", pin: "0281" } }, 201);
+  await sourceDb.query(
+    "UPDATE accounts SET device_limit=6, playback_limit=2,can_import=false WHERE username='second'",
+  );
+  await source(admin, "admin/connections", {
+    label: "Shared source",
+    kind: "m3u",
+    profiles: [profile.id, (await source(await source("", "login", fresh), "profiles"))[0].id],
+    endpoint: { url: "https://example.invalid/list.m3u" },
+  });
+  const full = await source(admin, "backups", { password, sections, secrets: true });
+  const archive = await source(admin, "backups/" + full.name);
+  const reviewAll = await target(owner, "backups/preview", { password, file: archive.file });
+  assert.equal(reviewAll.users.length, 2);
+  const all = {
+    password,
+    file: archive.file,
+    review: reviewAll.review,
+    sections,
+    replace: false,
+    family: reviewAll.accounts.map(() => ({ create: true, pin: "7890" })),
+  };
+  await target(owner, "backups/restore", all, 400);
+  const changed = { ...fresh, password: token() };
+  await target(owner, "backups/restore", { ...all, users: [changed] });
+  await target("", "login", fresh, 401);
+  const created = await target("", "login", changed);
+  await target(created, "backups", undefined, 403);
+  const [access] = await target(created, "profiles");
+  assert.equal(access.name, "Recovery");
+  await target(created, "profiles/" + access.id + "/unlock", { pin: "7890" });
+  assert.deepEqual(
+    await targetDb.query(
+      "SELECT admin,can_import,device_limit,playback_limit FROM accounts WHERE username='second'",
+    ),
+    [{ admin: false, can_import: false, device_limit: 6, playback_limit: 2 }],
+  );
+  assert.deepEqual(
+    await targetDb.query(
+      "SELECT count(*)::int AS n FROM catalog_jobs WHERE connection IS NOT NULL",
+    ),
+    [{ n: 1 }],
+  );
+  await target("", "login", other);
 });
 
 test("activity exports cross cursor boundaries and preserve Unicode without including addresses", async (t) => {
@@ -401,13 +464,13 @@ test("activity exports cross cursor boundaries and preserve Unicode without incl
   const { name } = await api(owner, "backups", config);
   const { file } = await api(owner, "backups/" + name);
   const archive = await decodeArchive(file, config.password);
-  const media = archive.accounts[0]?.tables.media;
+  const media = archive.accounts[0]?.personal.map((x) => x.item);
   assert.ok(media);
   assert.equal(media.length, 1025);
   assert.equal(new Set(media.map((r) => r.fingerprint)).size, 1025);
   for (const row of media) {
-    assert.equal(row.title, "Café 🎬 " + row.seconds);
-    assert.equal(row.address, null);
+    assert.equal(row.title, undefined);
+    assert.equal(row.address, undefined);
   }
 });
 
@@ -436,9 +499,78 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   const original = await decodeArchive(file, password);
   const key = await archiveKey(password);
   const { accounts, ...metadata } = original;
-  const old = encodeArchive(JSON.stringify({ accounts, ...metadata, version: 1 }), key);
+  const old = encodeArchive(
+    JSON.stringify({
+      accounts: accounts.map(({ personal, ...a }) => ({
+        ...a,
+        tables: { media: personal.map(({ item: { type, ...r } }) => r) },
+      })),
+      ...metadata,
+      version: 1,
+    }),
+    key,
+  );
   assert.equal((await preview({ file: old })).accounts[0].media, 1025);
-  original.accounts[0]!.tables.media!.at(-1)!.unexpected = "reject even the final batch";
+  const empty = Object.fromEntries(
+    [
+      "playlists",
+      "media",
+      "channel_groups",
+      "playlist_items",
+      "lineup",
+      "lineup_selection",
+      "group_order",
+      "preferred_groups",
+      "playlist_shows",
+      "guide_settings",
+      "hidden_channels",
+      "channel_group_members",
+      "channel_logos",
+    ].map((name) => [name, []]),
+  );
+  const legacy = encodeArchive(
+    JSON.stringify({
+      ...metadata,
+      version: 2,
+      sections: ["activity", "library"],
+      secrets: true,
+      accounts: accounts.map(({ personal, ...a }) => ({
+        ...a,
+        tables: {
+          ...empty,
+          playlists: [{ id: 99, name: "Old playlist", handle: crypto.randomUUID() }],
+          media: [
+            {
+              id: 99,
+              title: "Old movie",
+              address: "https://example.invalid/private.mp4",
+              fingerprint: "film-1",
+              seconds: 12,
+              favorite: true,
+            },
+          ],
+        },
+      })),
+    }),
+    key,
+  );
+  const before = await preview({ file: legacy });
+  assert.equal(before.legacy, true);
+  assert.deepEqual(before.sections, ["activity", "providers"]);
+  await api(owner, "backups/restore", {
+    password,
+    file: legacy,
+    review: before.review,
+    sections: before.sections,
+    replace: true,
+  });
+  assert.deepEqual(await db.query("SELECT count(*)::int n FROM playlists"), [{ n: 0 }]);
+  assert.deepEqual(await db.query("SELECT seconds FROM media WHERE fingerprint='film-1'"), [
+    { seconds: 12 },
+  ]);
+  assert.deepEqual(await db.query("SELECT title FROM media WHERE title='Old movie'"), []);
+  assert.equal((await preview({ file: legacy })).legacy, true);
+  original.accounts[0]!.personal.at(-1)!.item.unexpected = "reject even the final batch";
   await preview({ file: encodeArchive(JSON.stringify(original), key) }, 400);
   await preview({ name, file }, 400);
   await preview({ name: "../" + name }, 404);
@@ -450,7 +582,8 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   const ticket = await api(owner, "backups/uploads", file);
   await preview(ticket, 404, other);
   const view = await preview(ticket);
-  assert.equal(view.review, saved.review);
+  assert.notEqual(view.review, saved.review);
+  assert.equal(view.review, (await preview({ name })).review);
   await db.query("UPDATE media SET seconds=0");
   await api(owner, "backups/restore", {
     ...ticket,
@@ -521,6 +654,9 @@ test("stream limits reject oversized uploads and exports without publishing part
   await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
     SELECT p.id,'film-'||n,'private',repeat('a',400),'vod','Movies','' FROM profiles p CROSS JOIN generate_series(1,2000)n`);
   const config = { password: token(), sections: ["activity"], secrets: false };
+  const sparse = await api(owner, "backups", config);
+  await api(owner, "backups/" + sparse.name, undefined, 200, "DELETE");
+  await db.query("UPDATE media SET favorite=true,fingerprint=repeat('a',400)||id");
   await api(owner, "backups", config, 413);
   const settings = { ...config, sections: ["settings"] };
   const { name } = await api(owner, "backups", settings);

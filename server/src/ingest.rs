@@ -324,6 +324,7 @@ impl<'a> Batch<'a> {
             )));
             digest(&format!("{}|{id}|{address}", self.owner))
         } else {
+            item["contentRef"] = json!(digest(&format!("personal|{address}")));
             digest(&format!("{}|{address}", self.owner))
         };
         if let Some(series) = item["series"].as_str() {
@@ -481,6 +482,7 @@ impl<'a> Batch<'a> {
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
+            crate::backups::personal::reconnect(&mut tx, self.owner).await?;
             drop(_write);
             let _commit = timer(&self.app.imports.commit);
             tx.commit().await?;
@@ -511,7 +513,7 @@ fn typed<'a>(mut query: Insert<'a>, entries: &'a [Value], managed: bool) -> ApiR
         "archiveZone",
         "series",
     ] {
-        if !managed && matches!(field, "contentRef" | "categoryId" | "showRef" | "modified") {
+        if !managed && matches!(field, "categoryId" | "showRef" | "modified") {
             continue;
         }
         query = query.bind(
@@ -562,7 +564,6 @@ pub async fn initial_batches(
 }
 
 pub(crate) fn source_key(provider: &str, link: &str, item: &Value) -> [u8; 32] {
-    use unicode_normalization::UnicodeNormalization;
     static CREDENTIALS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^/(live|movie|series)/[^/]+/[^/]+/").unwrap()
     });
@@ -573,6 +574,15 @@ pub(crate) fn source_key(provider: &str, link: &str, item: &Value) -> [u8; 32] {
         ]),
         _ => json!(link),
     };
+    resource_key(provider, &resource, item)
+}
+
+pub(crate) fn resource_key(
+    provider: &str,
+    resource: impl serde::Serialize,
+    item: &Value,
+) -> [u8; 32] {
+    use unicode_normalization::UnicodeNormalization;
     let raw = item["title"].as_str().unwrap_or_default();
     let title = if raw.is_ascii() {
         raw.trim().to_ascii_lowercase()
