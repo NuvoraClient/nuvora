@@ -8,12 +8,13 @@ The native image scans, paired release workloads and playback soak below describ
 
 - [x] Preserve the beta 4 contract, including all 174 HTTP operations, synchronization events, the Dashboard and owner maintenance commands.
 - [x] Port accounts, permissions, provider services, signed SMB, imports, guides, playback, activity, settings, sync, backups and scheduled work to Rust.
-- [x] Verify persistent local PostgreSQL, all 56 populated upgrade boundaries, PGlite transfer, interrupted restore and offline rollbacks to schemas 55, 54, 53, 52 and 51.
+- [x] Verify persistent local PostgreSQL, all 57 populated upgrade boundaries, PGlite transfer, interrupted restore and offline rollbacks to schemas 56, 55, 54, 53, 52 and 51.
 - [x] Add indexed catalog matches, an Android picker deadline, cancellable database reads and incremental managed Xtream publication. Measure [large catalogs](docs/catalog-performance.md) and database resource use across concurrent viewers.
 - [x] Compare individual Xtream entries, publish new catalogs in bounded batches, invalidate undated expansions on refresh and load connected guide counts separately. Measure database CPU, temporary writes and pressure using the [catalog fixtures](docs/catalog-performance.md).
 - [x] Extend incremental publication to managed libraries, bound media server pagination, share in-flight guide counts and measure imports alongside the picker. See [schema 54 results](docs/catalog-performance.md#library-imports-on-schema-54).
 - [x] Enable [automatic library upgrades](docs/catalog-performance.md#automatic-library-upgrades) and profile grants without a fresh download for eligible managed video catalogs. Include private M3U storage, block comparisons, duplicate memberships, guide reuse and offline expansion.
-- [ ] Qualify conversion, disk headroom and concurrent viewer latency on large existing installations with real providers. Check full downloads, mixed personal lineups and large replacements under load.
+- [x] Rebuild legacy managed video libraries from validated provider data, preserve activity, resume cleanup after restart and measure publication and cleanup separately. Pipeline large imports and reuse compressed Xtream downloads during structural changes.
+- [ ] Qualify rebuilding, disk headroom and concurrent viewer latency on large existing installations with real providers. Check full downloads, mixed personal lineups and large replacements under load.
 - [ ] Check the updated picker and a large authorized managed Xtream source on physical Android TV and touch hardware before shipping the Android build. Repeat image qualification on native arm64 before server publication.
 - [x] Exercise Chrome, Android HTTPS contracts, private provider fixtures and the non-root Linux amd64 image. Scan the image and Rust inventory.
 - [x] Pass five measured pairs for 2.6 million batched entries, 2,016,000 programmes, concurrent viewers, 100,000 restored rows and 100,000 sync edits.

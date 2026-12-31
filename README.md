@@ -87,7 +87,7 @@ On TV the sidebar expands over the page and collapses to icons when you enter a 
 
 ### Performance and support
 
-Server updates enable [shared video catalogs](docs/catalog-performance.md#automatic-library-upgrades) automatically. On the first start of a new server version, Nuvora refreshes each assigned server-managed library in the background, including libraries with scheduled refresh turned off. Normal restarts resume unfinished work. Check **Overview → Library upgrade** and reserve disk space for conversion before updating.
+Server updates enable [shared video catalogs](docs/catalog-performance.md#automatic-library-upgrades) automatically. On the first start of a new server version, Nuvora refreshes each assigned server-managed library in the background, including libraries with scheduled refresh turned off. Normal restarts resume unfinished work. Check **Overview → Library upgrade**. When moving an older managed library to shared storage, Nuvora fetches and validates a fresh copy, switches catalogs and deletes old rows in the background. Reserve space for both copies and database logs. Favorites, progress, settings and active streams are protected. Untouched titles can receive new IDs, so you may need to redo device-only manual matches.
 
 See the [library import and source picker measurements](docs/catalog-performance.md) for PostgreSQL CPU, memory, lookup times and refresh behavior. The commands use synthetic data and a disposable database.
 

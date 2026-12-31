@@ -2,8 +2,10 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 56. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 57. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Older managed libraries now fetch and validate a fresh catalog before switching. Favorites, progress, settings and active streams are protected. Untouched titles may receive new IDs and need device-only matches again. Allow temporary space for both copies. The Dashboard tracks background cleanup, downloads and index time.
+- Large initial imports can write while parsing and build two indexes at a time. Xtream and playlist downloads request gzip. Structural changes can reuse already downloaded sections within the refresh.
 - [Shared video catalogs](docs/catalog-performance.md#automatic-library-upgrades) are now automatic. After a version update, the server refreshes assigned managed libraries once in the background, even with scheduled refresh disabled. Direct sources stay on the device. The Dashboard shows progress and retries.
 - Xtream skips unchanged blocks after validation. Repeated video URLs can keep several categories in one catalog. Large named M3U uploads can use private catalogs and compare changed blocks. Unchanged managed XMLTV guides can skip database staging. Existing scheduled refresh settings remain in effect.
 - Named M3U uploads can stage encrypted blocks and compare changes before writing titles. Xtream can reuse strongly validated lists, XMLTV skips unchanged programme writes and playlist search limits the first pass for common terms.
