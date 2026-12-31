@@ -653,15 +653,17 @@ class LibraryModel @JvmOverloads internal constructor(
         reload()
     }
     internal val inDirectGuide get()=source is DirectLibrary || source is AddonLive
-    internal suspend fun directVersions(api:Connect,member:Member,row:org.json.JSONObject,film:Film,filter:VersionFilter,offer:suspend(DirectLibrary,Version)->Unit) {
-        val shelf=directCatalog.open(api,member,row,show=film)
+    internal suspend fun directShelf(api:Connect,member:Member,row:org.json.JSONObject,film:Film)=
+        directCatalog.open(api,member,row,show=film)
+    internal suspend fun expandDirect(shelf:DirectLibrary,show:ProviderShow)=directCatalog.expand(shelf,show)
+    internal suspend fun directVersions(shelf:DirectLibrary,filter:VersionFilter,offer:suspend(Version)->Unit) {
         var after=0
         do {
             currentCoroutineContext().ensureActive()
             val batch=shelf.local.versions(after,filter)
             for(version in batch){
                 after=version.ref.toInt()
-                offer(shelf,version)
+                offer(version)
             }
         }while(batch.size==200)
     }

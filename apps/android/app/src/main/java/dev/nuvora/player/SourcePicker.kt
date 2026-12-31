@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withPermit
 
 // Tabs and result views stay mounted as the other providers finish. This keeps
 // D-pad focus on the same row, even when two addons return the same URL.
@@ -115,9 +116,23 @@ internal class SourcePicker(
             buttons[selected]?.requestFocus()
         }
     }
-    private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val calls = PickerCalls()
-    private val deadline = started + 45_000L
+    val episodes = EpisodeChecks()
+    private val opened = started
+    private var firstPlayable = false
+    private var batch = false
+    private var expired = false
+    private val more = d.button("Check more") { checkMore() }.apply {
+        isVisible=false
+        id=View.generateViewId()
+        setOnKeyListener { _,code,event ->
+            if (spacious && code==KeyEvent.KEYCODE_DPAD_DOWN && event.action==KeyEvent.ACTION_DOWN)
+                buttons[selected]?.requestFocus() == true
+            else false
+        }
+    }
+    private var jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var calls = PickerCalls()
+    private var deadline = started + 45_000L
     private fun remaining() = deadline - android.os.SystemClock.elapsedRealtime()
 
     private fun stop() {
@@ -127,11 +142,39 @@ internal class SourcePicker(
 
     // This Main-thread timer also covers bootstrap, permit queues and track
     // probes. Never wait for a blocked IO child before showing the retry UI.
+    private var timer: Job? = null
+    private fun checkMore() {
+        val tab=selected
+        if (!done || episodes.remaining(tab)==0 || !dialog.isShowing) return
+        batch=true
+        expired=false
+        done=false
+        if(!jobs.isActive) {
+            calls=PickerCalls()
+            jobs=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+            lookups.clear()
+        }
+        deadline=android.os.SystemClock.elapsedRealtime()+45_000L
+        val step=WatchStep("More versions",tab)
+        status(step,"Checking…")
+        resolve {
+            val state=try {
+                episodes.more(tab)
+                "Done"
+            } catch(_: java.net.SocketTimeoutException) { "Timed out" }
+            catch(_: Exception) { currentCoroutineContext().ensureActive(); "Unavailable" }
+            withContext(Dispatchers.Main) { status(step,state) }
+            WatchResult(emptyList(),state!="Done")
+        }
+    }
+
     fun resolve(request: suspend () -> WatchResult) {
-        jobs.launch {
+        timer?.cancel()
+        timer=jobs.launch {
             delay(remaining().coerceAtLeast(0L))
             stop()
             if (!done && dialog.isShowing) {
+                expired=true
                 reveal()
                 finish(true)
             }
@@ -194,6 +237,8 @@ internal class SourcePicker(
                         message.maxWidth=dp(320)
                         addView(message,WRAP,WRAP)
                     }
+                    // Make the next batch reachable above a long TV list.
+                    if (spacious) addView(more,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginEnd=dp(8) })
                     val size=if(tv)dp(38) else WRAP
                     if(preferences?.orderLocked==false)addView(action(context.getString(R.string.source_order),R.drawable.ic_order,::reorder),
                         LinearLayout.LayoutParams(size,size).apply { marginEnd=dp(6) })
@@ -228,6 +273,7 @@ internal class SourcePicker(
                     if(choice.playable) { close(); choice.play() }
                 }
                 flex(list)
+                if (!spacious) stack(more,4)
             }
             if (waiting || automatic) content.addView(column().apply {
                 setPadding(dp(20),dp(16),dp(20),dp(16))
@@ -300,6 +346,8 @@ internal class SourcePicker(
             id = View.generateViewId()
             isSelected = tab == selected
             setOnKeyListener { _,code,event ->
+                if (spacious && more.isVisible && code==KeyEvent.KEYCODE_DPAD_UP && event.action==KeyEvent.ACTION_DOWN)
+                    return@setOnKeyListener more.requestFocus()
                 if(code!=KeyEvent.KEYCODE_DPAD_DOWN || event.action!=KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 if(list.isVisible && adapter.count>0) {
                     list.requestFocus()
@@ -354,19 +402,33 @@ internal class SourcePicker(
             section.heading.text = d.context.getString(R.string.source_status, prefix + key.name, section.count.toString())
         }
         for ((step, label) in labels) {
+            if (step !in pending && step !in failed && step.tab?.let { sections[it]?.count } == 0) {
+                val state = if (episodes.remaining(step.tab)>0) "More versions available" else "No matches"
+                label.text=d.context.getString(R.string.source_status,step.label,state)
+            }
             label.isVisible = (selected == null || step.tab == selected) &&
                 (step in pending || step.tab?.let { sections[it]?.count } == 0 || step in failed)
         }
         if(listChanged)displayList()
         val count = selected?.let { sections[it]?.count } ?: shown
-        empty.isVisible = done && !partial && shown == 0 && selected == null
+        val left=episodes.remaining(selected)
+        if (done || !batch) {
+            val restore=more.hasFocus() && left==0
+            more.isVisible=done && left>0
+            more.text=d.context.getString(R.string.source_check_more,left)
+            if(restore) buttons[selected]?.requestFocus()
+        } else more.text="Checking…"
+        empty.isVisible = done && !partial && shown == 0 && selected == null && left==0
         val busy = !done && (selected == null || pending.any { it.tab == selected || it.tab == null })
         message.text = when {
+            !busy && expired && count>0 -> "$count sources · Timed out"
+            !busy && expired -> "Timed out · Some sources couldn’t be checked"
             count > 0 && !busy && (partial || failed.isNotEmpty()) && selected==null -> "$count sources · Some checks failed"
             count > 0 -> "$count " + (if (count == 1) "source" else "sources") + if (busy) "    ·    Checking…" else ""
             busy -> "Checking sources…"
             selected!=null && failed.any { it.tab==selected } -> labels[failed.first { it.tab==selected }]?.text.toString()
             partial && selected==null -> "Some sources couldn’t be checked"
+            left>0 -> "More versions available"
             selected != null -> "No matching sources"
             else -> "Unavailable in your sources"
         }
@@ -380,8 +442,8 @@ internal class SourcePicker(
         val label = labels.getOrPut(step) { text("", 14).also { checks.stack(it, 2) } }
         if (state == "Checking…") pending.add(step) else pending.remove(step)
         if (state !in listOf("Checking…","Done")) failed.add(step)
-        val result = if (state == "Done" && step.tab?.let { sections[it]?.count } == 0) "No matches" else state
-        label.text = context.getString(R.string.source_status, step.label, result)
+        if (state=="Timed out") expired=true
+        label.text = context.getString(R.string.source_status, step.label, state)
         update(listChanged=false)
     }
 
@@ -394,7 +456,7 @@ internal class SourcePicker(
         breakStrategy=android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE
     }
 
-    private fun bindTracks(card: LinearLayout, source: SourceTracks) = with(d) {
+    private fun bindTracks(view: View, card: LinearLayout, source: SourceTracks) = with(d) {
         val video = card.getChildAt(0) as TextView
         val audio = card.getChildAt(1) as TextView
         card.tag = source
@@ -409,17 +471,21 @@ internal class SourcePicker(
         val known = resolved[source] ?: source.known
         render(known)
         val lookup = source.lookup ?: return@with
-        if (source in resolved || !jobs.isActive) return@with
-        val pending = lookups.getOrPut(source) {
-            jobs.async(metadata + calls.context) {
-                val found = try { lookup() } catch (_: Exception) { ensureActive(); TrackLines() }
-                TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio })
+        if (source in resolved || known.complete && !rules.limited) return@with
+        view.whenVisible {
+            if (card.tag !== sourceOwner || !jobs.isActive || !dialog.isShowing) return@whenVisible
+            val pending = lookups.getOrPut(source) {
+                jobs.async(metadata + calls.context) {
+                    val found = try { episodes.providers.withPermit { runInterruptible { lookup() } } }
+                        catch (_: Exception) { ensureActive(); TrackLines() }
+                    TrackLines(found.video.ifBlank { known.video }, found.audio.ifBlank { known.audio })
+                }
             }
-        }
-        jobs.launch {
-            val result = pending.await()
-            resolved[source] = result
-            if (card.tag === sourceOwner) render(result)
+            jobs.launch {
+                val result = pending.await()
+                resolved[source] = result
+                if (card.tag === sourceOwner) render(result)
+            }
         }
     }
 
@@ -485,7 +551,7 @@ internal class SourcePicker(
             tracks.isVisible=choice.tracks!=null
             if(choice.tracks==null) {
                 for(i in 0..1)(tracks.getChildAt(i) as TextView).text=""
-            } else bindTracks(tracks,choice.tracks)
+            } else bindTracks(this,tracks,choice.tracks)
         }
     }
 
@@ -547,16 +613,22 @@ internal class SourcePicker(
             },5)
         }
         update()
+        if (BuildConfig.DEBUG && !firstPlayable && choices.any { it.playable }) {
+            firstPlayable=true
+            val elapsed=android.os.SystemClock.elapsedRealtime()-opened
+            android.util.Log.d("Nuvora","Picker first result ${elapsed}ms")
+        }
     }
 
     fun finish(incomplete: Boolean) {
         if (done || !dialog.isShowing) return
-        if (automatic) chooseAvailable()
+        if (automatic && !batch) chooseAvailable()
         if (committed) return
         reveal()
         done = true
-        partial = incomplete
-        if (!partial && shown == 0) with(d) {
+        partial = partial || incomplete
+        if (BuildConfig.DEBUG) android.util.Log.d("Nuvora","Picker finished ${android.os.SystemClock.elapsedRealtime()-opened}ms")
+        if (!partial && shown == 0 && episodes.remaining==0) with(d) {
             if (manageSources == null) {
                 empty.stack(text(context.getString(R.string.source_ask_admin), 15))
             } else {

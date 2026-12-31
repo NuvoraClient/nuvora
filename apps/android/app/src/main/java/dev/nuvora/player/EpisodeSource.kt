@@ -2,7 +2,10 @@ package dev.nuvora.player
 
 // This key only travels with the active catalog playback. Never reuse a stream URL,
 // playback grant, or provider credentials to open a different episode.
-internal data class EpisodeSource(val origin: Origin, val provider: String, val edition: String)
+internal data class EpisodeSource(val origin: Origin, val provider: String, val edition: String) {
+    // A scheduling hint only. Continuation still compares the full edition digest.
+    var series: String? = null
+}
 
 internal fun WatchTab.addonSource(episode: Installment?, name: String, link: AddonLink? = null): EpisodeSource? {
     if (episode == null || addon.isBlank() || link?.unsupported != null) return null
@@ -46,5 +49,5 @@ internal fun WatchTab.versionSource(episode: Installment?, row: Version): Episod
     // and managed server imports have no series ID. Still require a named source.
     if (series.isBlank() && !EpisodeRelease.distinctRelease(release) &&
         (row.source != Origin.PLAYLIST || release.isBlank())) return null
-    return EpisodeSource(origin, owner, positionDigest(series, info.optString("category"), release))
+    return EpisodeSource(origin, owner, positionDigest(series, info.optString("category"), release)).also { it.series=series.takeIf(String::isNotBlank) }
 }

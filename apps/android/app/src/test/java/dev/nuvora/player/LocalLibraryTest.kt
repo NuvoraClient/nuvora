@@ -131,9 +131,10 @@ class LocalLibraryTest {
         val matches = (1..55).map { ProviderShow(1, "$it", "Westward", "1", "Series") }
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)
-        val requests = mutableListOf<String>()
+        val checks=EpisodeChecks()
+        val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
         val lookup = launch(kotlinx.coroutines.Dispatchers.IO) {
-            expandMatches(matches) { show ->
+            checks.initial(WatchTab(Origin.PLAYLIST),matches,Film("test","Westward",true),null,SourceRules()) { show,_ ->
                 requests.add(show.ref)
                 started.countDown()
                 // Simulate a blocking server call that succeeds after dismissal.
@@ -147,13 +148,8 @@ class LocalLibraryTest {
             finish.countDown()
         }
         lookup.join()
-        assertEquals(listOf("1"), requests)
-        val retried = mutableListOf<String>()
-        assertFalse(expandMatches(matches.take(3)) {
-            retried.add(it.ref)
-            if (it.ref == "2") throw java.io.IOException()
-        })
-        assertEquals(listOf("1", "2", "3"), retried)
+        assertTrue(requests.size in 1..2)
+        assertTrue(requests.all { it in listOf("1","2") })
     }
 
     @Test fun directRevisionReleasesOnlyTheReplacedDatabase() {

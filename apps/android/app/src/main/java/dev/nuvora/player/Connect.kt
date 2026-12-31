@@ -939,7 +939,7 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         require(rows.length() <= 200)
         return List(rows.length()) { rows.getJSONObject(it).run {
             ProviderShow(playlist, getString("ref"), getString("title"), getString("code"),
-                getString("category"), null, opt("provider") as? String)
+                getString("category"), null, opt("provider") as? String, optBoolean("expanded"), opt("series") as? String)
         } }
     }
 

@@ -242,18 +242,29 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
             }catch(e:Exception){check()}
         }
         if(xc!=null && show?.series==true){
-            library.matchedShows=db.matchingShows(list.id,show,check)
-            for(series in library.matchedShows) {
-                check()
-                val marker=scope+"/"+list.handle+"/"+series.ref
-                if(!times.getBoolean(marker,false)){
-                    xc.episodes(series,check){db.publish(PlaylistTarget(name,db.playlists().single(),append=true),it,{},check)}
-                    times.edit { putBoolean(marker,true) }
-                }
+            library.matchedShows=db.matchingShows(list.id,show,check).map {
+                it.copy(expanded=times.getBoolean(scope+"/"+list.handle+"/"+it.ref,false))
             }
         }
         library.restore()
         library
+    }
+
+    suspend fun expand(shelf: DirectLibrary, show: ProviderShow) = lock(shelf.service.first).withLock {
+        val (id,revision)=shelf.service
+        if (shelf.remote.directService(id).getInt("revision")!=revision) throw ServerError(409)
+        val db=shelf.local
+        val list=db.playlists().single()
+        val marker=db.localScope+"/"+list.handle+"/"+show.ref
+        if(!times.getBoolean(marker,false)){
+            val job=currentCoroutineContext()
+            val check={job.ensureActive()}
+            check()
+            requireNotNull(shelf.xtream).episodes(show,check) {
+                db.publish(PlaylistTarget(list.name,list,append=true),it,{},check)
+            }
+            times.edit { putBoolean(marker,true) }
+        }
     }
     private suspend fun cloudList(cloud:DebridApi?,request:JSONObject):String{
         val list=StringBuilder("#EXTM3U\n")

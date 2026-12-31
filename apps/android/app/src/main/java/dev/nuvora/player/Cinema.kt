@@ -46,25 +46,6 @@ internal fun LibrarySource.matchingShows(playlist:Int,film:Film,check:()->Unit):
     return if(bare.size==1 && rows.none { MediaMatch.identify(it.title,false)?.startsWith("name:$name:")==true }) bare else emptyList()
 }
 
-// A managed expansion can block through a picker dismissal or provider timeout.
-// Success is not a suspension point. Check the job before starting another import.
-internal suspend fun expandMatches(shows: List<ProviderShow>, expand: suspend (ProviderShow) -> Unit): Boolean {
-    val context = currentCoroutineContext()
-    var complete = true
-    for (show in shows) {
-        context.ensureActive()
-        try {
-            expand(show)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            complete = false
-        }
-    }
-    context.ensureActive()
-    return complete
-}
-
 internal fun Version.inSeries(shows:List<ProviderShow>,episode:Installment?):Boolean {
     if(episode==null || !this.episode || !match.startsWith("single:") ||
         extra.optInt("season",-1)!=episode.season || extra.optInt("number",-1)!=episode.number) return false
@@ -277,6 +258,7 @@ internal class Cinema(
         unmatched: suspend () -> Unit = {},
         automatic: (suspend (WatchOption, Boolean) -> Unit)? = null,
         rules: SourceRules = preferences.rules(model.trackDefaults().audio),
+        checks: EpisodeChecks = EpisodeChecks(),
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val assignedRequest=async(Dispatchers.IO) {
@@ -321,7 +303,7 @@ internal class Cinema(
             changed.trySend(Unit)
             if (lookup == null || !check) return
             probes += launch(metadata) {
-                val found = try { runInterruptible { lookup() } }
+                val found = try { checks.providers.withPermit { runInterruptible { lookup() } } }
                     catch (_: Exception) { ensureActive(); null }
                 val resolved = if (found == null) facts else option.facts(rules,found)
                 serial.withLock {
@@ -345,7 +327,8 @@ internal class Cinema(
                 currentCoroutineContext().ensureActive()
                 val before=options.size
                 for ((key, option) in batch) {
-                    options.putIfAbsent(key, option)
+                    val existing = options.putIfAbsent(key, option)
+                    if (existing != null && existing.source == Origin.PLAYLIST) continue
                     if (fresh && automatic != null && option.playable) consider(option)
                     if (fresh && preferred != null && option.playable && option.continuation == preferred &&
                         rules.mode != SourceRules.ASK && rules.allowed(option.facts(rules)))
@@ -411,11 +394,12 @@ internal class Cinema(
             xtream.none { it.tab().addon == preferred.provider }
         var checkingPreferred = false
         // Reserve capacity for resume even when many other sources are slow.
+        val catalogReads = Semaphore(6)
         val ordinary = Semaphore(3)
         val priority = Semaphore(1)
         // Only announce a provider once it can handle this type and publisher video ID.
         fun <T : Any> checkCandidate(label: String, tab: WatchTab?, resolve: suspend () -> T?, fresh: Boolean = true,
-                                     owner: String? = tab?.addon,
+                                     owner: String? = tab?.addon, catalog: Boolean = tab == null,
                                      action: suspend Results.(T) -> Boolean) {
             val selected = preferred != null && fresh && if (tab == null) indexedPreferred
                 else preferred.origin == tab.origin && preferred.provider == owner
@@ -427,19 +411,30 @@ internal class Cinema(
                 var announced = false
                 val result = try {
                     val first = automatic != null && fresh && tab != null && providerOrder[tab.key] == 0
-                    (if (selected || first) priority else ordinary).withPermit {
+                    val workers = when {
+                        selected || first -> priority
+                        catalog -> catalogReads
+                        else -> ordinary
+                    }
+                    workers.withPermit {
                         ensureActive()
                         if (BuildConfig.DEBUG) {
                             val waitMs = (System.nanoTime() - queued) / 1_000_000
                             android.util.Log.d("Nuvora", "Picker worker wait ${waitMs}ms")
                         }
-                        val source = resolve() ?: return@withPermit "Done"
-                        ensureActive()
-                        announced = true
-                        status(step, "Checking…")
-                        if (results.action(source)) "Done" else "Incomplete"
+                        suspend fun runCheck(): String {
+                            val source = resolve() ?: return "Done"
+                            ensureActive()
+                            announced = true
+                            status(step, "Checking…")
+                            return if (results.action(source)) "Done" else "Incomplete"
+                        }
+                        // Catalog reads never queue behind a slow provider. Split
+                        // checks acquire a permit only for their remote stages.
+                        if (catalog) runCheck() else checks.providers.withPermit { runCheck() }
                     }
                 } catch (_: java.net.SocketTimeoutException) { "Timed out" }
+                catch (e: ServerError) { ensureActive(); if(e.status==504) "Timed out" else "Unavailable" }
                 catch (_: Exception) { ensureActive(); "Unavailable" }
                 if (result != "Done") serial.withLock { partial = true }
                 if (selected) results.complete(result == "Done")
@@ -448,8 +443,8 @@ internal class Cinema(
         }
 
         fun checkSource(label: String, tab: WatchTab? = null, owner: String? = tab?.addon,
-                        action: suspend Results.() -> Boolean) =
-            checkCandidate(label, tab, { Unit }, owner=owner) { action() }
+                        catalog: Boolean = tab == null, action: suspend Results.() -> Boolean) =
+            checkCandidate(label, tab, { Unit }, owner=owner, catalog=catalog) { action() }
 
         suspend fun Results.offerLinks(addon:Addon,tab:WatchTab,rows:List<AddonLink>) {
             offerBatch(rows.map { link ->
@@ -548,6 +543,9 @@ internal class Cinema(
                     if(playlist!=null && owner!=playlist || playlist==null && owner in xtream)continue
                     val match=index.corrected(row)
                     if(row.episode==film.series && (match in matches || match==row.match && row.inSeries(shows,episode))) {
+                        // An expansion re-reads the entire authorized match set.
+                        // Do not rewrite already displayed rows in SQLite.
+                        if (playlist!=null && serial.withLock { playlist.tab().addon+"/"+row.id in options }) continue
                         index.save(row)
                         version(row)
                     }
@@ -563,7 +561,13 @@ internal class Cinema(
         if (!exact || xtream.isEmpty() || libraryRows.size != xtream.size ||
             (api as? Connect)?.profile?.optBoolean("canImport") != true)
             checkSource("Indexed sources") { indexed(); true }
-        for(row in xtream)checkSource(row.name,row.tab()) {
+        // Explicit checks run under a fresh deadline, outside the completed
+        // autoplay publisher. They can only add choices to the manual picker.
+        val manualUpdates=Mutex()
+        suspend fun publishManual() = manualUpdates.withLock {
+            ready(serial.withLock { options.values.toList() })
+        }
+        for(row in xtream)checkSource(row.name,row.tab(),catalog=true) {
             val context=currentCoroutineContext()
             var complete=true
             val shows=try { api.matchingShows(row.id,film) { context.ensureActive() } }
@@ -572,8 +576,23 @@ internal class Cinema(
                 complete=false
                 emptyList()
             }
-            if (!expandMatches(shows) { expand(row, it) }) complete = false
             indexed(row,shows)
+            val managed=row.connectionKind=="xtream" && api is Connect
+            val candidates=if(managed) shows else shows.filterNot {
+                index.expanded(positionDigest("episodes",row.handle,it.ref))
+            }
+            val localWriter=Mutex()
+            val updates=Mutex()
+            checks.initial(row.tab(),candidates,film,preferred,rules) { show,manual ->
+                if(managed) expand(row,show) else localWriter.withLock { expand(row,show) }
+                currentCoroutineContext().ensureActive()
+                updates.withLock {
+                    if(manual) {
+                        Results(false).indexed(row,shows)
+                        publishManual()
+                    } else indexed(row,shows)
+                }
+            }
             complete
         }
         for(scan in scans) checkSource("${scan.kind.display} · ${scan.label}",WatchTab(scan.kind),scan.owner) {
@@ -626,8 +645,9 @@ internal class Cinema(
                 val origin=if(service.optString("kind") in setOf("m3u","xtream"))Origin.PLAYLIST else Origin.CLOUD
                 if(origin==Origin.PLAYLIST && !service.optInt("parts",15).includes(if(film.series)"episode" else "vod"))continue
                 val tab=WatchTab(origin,"direct-"+service.getInt("id"),service.getString("label"))
-                checkSource(origin.display+" · "+tab.name,tab){
-                    model.directVersions(api,member,service,film,VersionFilter(film,matches)){shelf,row->
+                checkSource(origin.display+" · "+tab.name,tab,catalog=true){
+                    val shelf=checks.providers.withPermit { model.directShelf(api,member,service,film) }
+                    suspend fun Results.readShelf() = model.directVersions(shelf,VersionFilter(film,matches)){row->
                         if(row.episode==film.series && (row.match in matches || row.inSeries(shelf.matchedShows,episode))) {
                             val details = if (origin == Origin.PLAYLIST) row.details(service.getString("kind"), tab.name) else "Direct"
                             val label = if (origin == Origin.PLAYLIST) row.title else "${origin.display} · ${tab.name}\n${row.title}"
@@ -639,7 +659,15 @@ internal class Cinema(
                             })
                         }
                     }
-                    true
+                    readShelf()
+                    checks.initial(tab,shelf.matchedShows,film,preferred,rules) { show,manual ->
+                        model.expandDirect(shelf,show)
+                        currentCoroutineContext().ensureActive()
+                        if(manual) {
+                            Results(false).readShelf()
+                            publishManual()
+                        } else readShelf()
+                    }
                 }
             }
             if(exclusive==null)for(service in assigned.filter { it.optBoolean("enabled") && it.optString("kind")=="addon" }){

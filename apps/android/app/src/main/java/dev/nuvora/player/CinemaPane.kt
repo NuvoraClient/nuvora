@@ -1685,7 +1685,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val dialog=picker.dialog
         // The resolver batches results before crossing to the main thread.
         picker.resolve {
-            cinema.watch(film,ep,preferred=previous,rules=rules,automatic=if(!auto) null else { choice, first ->
+            cinema.watch(film,ep,preferred=previous,rules=rules,checks=picker.episodes,automatic=if(!auto) null else { choice, first ->
                 withContext(Dispatchers.Main) {
                     if (pages.isAttachedToWindow && model.screen.value === home) picker.candidate(choice, first)
                 }

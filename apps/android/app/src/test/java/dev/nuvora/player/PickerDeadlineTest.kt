@@ -126,4 +126,65 @@ class PickerDeadlineTest {
             second.dialog.dismiss()
         }
     }
+
+    @Test fun moreHasItsOwnDeadlineAndKeepsTheExistingChoice() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val main=shadowOf(Looper.getMainLooper())
+            val picker=SourcePicker(Design(controller.get()),"Series") {}
+            val old=WatchOption("Ready",Origin.PLAYLIST) {}
+            val pending=Pending()
+            val tab=WatchTab(Origin.PLAYLIST)
+            val versions=(1..9).map { ProviderShow(1,"$it","Series","1","Drama") }
+            kotlinx.coroutines.runBlocking {
+                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { _,manual ->
+                    if(manual) { pending.connect(); awaitCancellation() }
+                }
+            }
+            picker.show(listOf(old))
+            picker.finish(false)
+            main.idleFor(44,TimeUnit.SECONDS)
+            val more=(picker.dialog.window!!.decorView as ViewGroup).descendants
+                .filterIsInstance<TextView>().single { it.text=="Check more (6)" }
+            more.requestFocusFromTouch()
+            more.performClick()
+            assertTrue(pending.started.await(3,TimeUnit.SECONDS))
+            main.idleFor(2,TimeUnit.SECONDS)
+            assertEquals(1L,pending.closed.count)
+            picker.show(listOf(old,WatchOption("Additional",Origin.PLAYLIST) {}))
+            assertTrue(more.hasFocus())
+            main.idleFor(43,TimeUnit.SECONDS)
+            assertTrue(pending.closed.await(2,TimeUnit.SECONDS))
+            assertEquals("Check more (3)",more.text)
+            assertTrue(picker.labels().containsAll(listOf("Ready","Additional")))
+            assertTrue(picker.labels().any { it.contains("Timed out") })
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test fun deferredVersionsAreNotEmptyUntilTheLastCheckCompletes() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker=SourcePicker(Design(controller.get()),"Series") {}
+            val tab=WatchTab(Origin.PLAYLIST)
+            val step=WatchStep("Playlist",tab)
+            val versions=(1..4).map { ProviderShow(1,"$it","Series","1","Drama") }
+            kotlinx.coroutines.runBlocking {
+                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { _,_ -> }
+            }
+            picker.status(step,"Done")
+            picker.finish(false)
+            assertTrue(picker.labels().contains("More versions available"))
+            assertFalse(picker.labels().any { it.contains("No matches") })
+            (picker.dialog.window!!.decorView as ViewGroup).descendants
+                .filterIsInstance<TextView>().single { it.text=="Check more (1)" }.performClick()
+            val main=shadowOf(Looper.getMainLooper())
+            val end=System.nanoTime()+TimeUnit.SECONDS.toNanos(3)
+            while(System.nanoTime()<end && !picker.labels().contains("Unavailable in your sources")) {
+                Thread.sleep(10)
+                main.idle()
+            }
+            assertTrue(picker.labels().contains("Unavailable in your sources"))
+            assertFalse(picker.labels().any { it.contains("More versions available") })
+            picker.dialog.dismiss()
+        }
+    }
 }

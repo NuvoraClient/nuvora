@@ -289,7 +289,7 @@ class ServerContractTest {
             val episode = Installment("tt1234567:1:2", 1, 2, "West", "", "", "", null)
             repeat(2) { check(series, episode, listOf("Bay (2024) S01E02")) }
         }
-        assertEquals("match,match,match,episodes,match,match,episodes,match",
+        assertEquals("match,match,match,match,match,match",
             URL("$origin/fixture/picker-finish").readText())
     }
 
