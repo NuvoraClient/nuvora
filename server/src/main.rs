@@ -36,6 +36,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use futures_util::future::{FutureExt, try_join_all};
 use nuvora_database::{Mode, connect};
 use serde_json::{Value, json};
 use std::{env, net::SocketAddr, sync::Arc};
@@ -239,19 +240,25 @@ async fn main() -> Result<()> {
         ))
         .with_state(state);
     let listener = TcpListener::bind((host.as_str(), port)).await?;
+    let address = listener.local_addr()?;
+    let mut listeners = vec![listener];
+    // Keep local clients on loopback without binding every network interface.
+    if env::var("NUVORA_ALSO_LOOPBACK").as_deref() == Ok("1") {
+        ensure!(
+            matches!(address, SocketAddr::V4(addr) if addr.ip().is_private()),
+            "A private IPv4 host is required for the additional loopback listener"
+        );
+        listeners.push(TcpListener::bind(("127.0.0.1", address.port())).await?);
+    }
     managed::upgrade::register(&scheduler).await?;
     let indexing = tokio::spawn(managed::indexing::run(scheduler.clone()));
     let reclaim = tokio::spawn(managed::rebuild::reclaim(scheduler.clone()));
     let refresh = tokio::spawn(managed::schedule(scheduler));
     println!(
         "{}",
-        json!({"service":"nuvora-server","address":format!("http://{}",listener.local_addr()?)})
+        json!({"service":"nuvora-server","address":format!("http://{address}")})
     );
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
+    let stop = async move {
         shutdown().await;
         signals.stop();
         sweeper.abort();
@@ -259,7 +266,18 @@ async fn main() -> Result<()> {
         indexing.abort();
         reclaim.abort();
         backup.abort();
-    })
+    }
+    .shared();
+    try_join_all(listeners.into_iter().map(|listener| {
+        axum::serve(
+            listener,
+            router
+                .clone()
+                .into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(stop.clone())
+        .into_future()
+    }))
     .await?;
     db.close().await;
     Ok(())

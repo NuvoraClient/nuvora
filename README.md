@@ -70,7 +70,7 @@ For the [persistent local library and SHIELD](docs/local-library.md) with Docker
 npm run server
 ```
 
-Open [http://127.0.0.1:18787](http://127.0.0.1:18787). The server runs in the background and keeps your accounts, connections, keys and PostgreSQL data. Repeat the command after reboot. Use `npm test` for live checks on the configured workstation. `npm run dev:rust` uses the same persistent launcher.
+On the SHIELD, use the PC’s LAN address printed by the command. On the PC, open [http://127.0.0.1:18787](http://127.0.0.1:18787). The server runs in the background and keeps your accounts, connections, keys and PostgreSQL data. Repeat the command after reboot. Use `npm test` for live checks on the configured workstation. `npm run dev:rust` uses the same persistent launcher.
 
 Once the library is configured, plain `npm run dev` also reconnects to it. On other machines or with a separate `NUVORA_RUST_HOME`, [foreground development](docs/rust-migration.md#development) uses its own volume and defaults to port 8787. A fresh checkout runs `npm ci` automatically. For a previous embedded installation, [transfer a stopped copy](docs/rust-migration.md#rehearsing-pglite-transfer) into a new local home before first use.
 

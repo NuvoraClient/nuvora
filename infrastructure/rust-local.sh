@@ -8,9 +8,14 @@ home=${NUVORA_RUST_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/nuvora-rust}
 source_dir=
 maintenance=()
 binary=target/debug/nuvora-server
-if [[ $# == 1 && $1 == --release ]]; then
+export NUVORA_HOME="$home" NUVORA_HOST=127.0.0.1
+unset NUVORA_ORIGIN NUVORA_TEST_DATABASE_URL NUVORA_ALSO_LOOPBACK
+if [[ $# -ge 1 && $# -le 2 && $1 == --release ]]; then
   binary=target/release/nuvora-server
-  shift
+  if [[ -n ${2:-} ]]; then
+    export NUVORA_HOST="$2" NUVORA_ORIGIN="http://$2:$NUVORA_PORT" NUVORA_ALSO_LOOPBACK=1
+  fi
+  shift "$#"
 fi
 if [[ $# == 2 && $1 == --from-pglite ]]; then
   source_dir=$(realpath -e "$2")
@@ -33,8 +38,6 @@ if [[ -L "$home" || ! -O "$home" || $(stat -c %a "$home") != 700 ]]; then
 fi
 exec 9<"$home"
 flock -n 9 || { echo "Local server is already running." >&2; exit 1; }
-export NUVORA_HOME="$home" NUVORA_HOST=127.0.0.1
-unset NUVORA_ORIGIN NUVORA_TEST_DATABASE_URL
 if [[ ! -e "$home/instance" ]]; then
   if [[ -n $(find "$home" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
     echo "Use an empty server home. Existing files were left untouched." >&2
