@@ -14,5 +14,5 @@ WITH groups AS (
 )
 INSERT INTO {table}
 SELECT generation,row_number() OVER(ORDER BY slot)::int,identity,address,content_ref,title,kind,
-       category,code,provider,logo,art_key,ref,modified,series,season,episode,duration,connections
+       category,code,provider,logo,art_key,ref,modified,series,season,episode,duration,connections,match_key
 FROM repeated_video e JOIN choices c ON c.last=e.slot WHERE preference=1

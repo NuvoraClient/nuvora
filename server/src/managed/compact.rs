@@ -73,7 +73,7 @@ pub(crate) fn encode(
         .map(|n| format!("i:{n}"))
         .unwrap_or_else(|| format!("n:{group}"));
     let reference = v["showRef"].as_str();
-    out.extend_from_slice(&19i16.to_be_bytes());
+    out.extend_from_slice(&20i16.to_be_bytes());
     int(out, generation);
     int(out, slot);
     field(out, Some(&key));
@@ -84,7 +84,7 @@ pub(crate) fn encode(
         let address = ingest::address(v)?;
         text(out, Some(&app.vault.seal(&address)?));
         let content = ingest::source_key(kind, v["url"].as_str().ok_or(INTERNAL)?, v);
-        field(out, Some(&hex::decode(content).map_err(|_| INTERNAL)?));
+        field(out, Some(&content));
     } else {
         text(out, Some(&app.vault.seal(&ingest::address(v)?)?));
         field(out, None);
@@ -128,7 +128,38 @@ pub(crate) fn encode(
             field(out, None);
         }
     }
+    text(out, fast_key(v).as_deref());
     Ok(())
+}
+
+// Only copy cases with the same grammar and bytewise folding as catalog_key.
+// SQL handles Unicode, episodes, mixed punctuation and all ambiguous years.
+fn fast_key(v: &Value) -> Option<String> {
+    if v["kind"] != "vod" || v["showRef"].is_string() {
+        return None;
+    }
+    let provider = v["providerId"].as_str().unwrap_or_default();
+    if !provider.is_empty() {
+        let n = provider.strip_prefix("tmdb:")?;
+        return ((1..=9).contains(&n.len())
+            && !n.starts_with('0')
+            && n.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| provider.to_owned());
+    }
+    let (name, year) = v["title"].as_str()?.strip_suffix(')')?.rsplit_once(" (")?;
+    if year.len() != 4
+        || !year.bytes().all(|b| b.is_ascii_digit())
+        || !matches!(year.parse::<u16>(), Ok(1880..=2099))
+        || name
+            .split(' ')
+            .any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return None;
+    }
+    Some(format!(
+        "name:{}:{year}",
+        name[..name.len().min(256)].to_ascii_lowercase()
+    ))
 }
 
 async fn load(
@@ -194,6 +225,11 @@ async fn load(
 // avoids a second full scan under the partition attachment lock.
 pub(crate) async fn attach(app: &Shared, db: &mut PgConnection, id: i32) -> ApiResult<()> {
     let _time = timer(&app.imports.index);
+    let exclusive = app.imports.index_gate.try_lock().ok();
+    if exclusive.is_none() {
+        sqlx::query("SELECT set_config('max_parallel_maintenance_workers','0',true),
+            set_config('maintenance_work_mem',greatest(1024,pg_size_bytes(current_setting('maintenance_work_mem'))/2048)||'kB',true)").execute(&mut *db).await?;
+    }
     for sql in super::stage::definitions(db, id).await? {
         if !app.imports.spare(app) {
             sqlx::query("SET LOCAL max_parallel_maintenance_workers=0")
@@ -227,7 +263,7 @@ async fn build(
     feed: &mut Snapshot,
     old: Option<i32>,
 ) -> ApiResult<i32> {
-    if let Some((stage, high)) = feed.ready.take() {
+    if let Some((stage, _)) = feed.ready.take() {
         let id = stage.id;
         sqlx::query("INSERT INTO catalog_generations(id,connection,revision) VALUES($1,$2,$3)")
             .bind(id)
@@ -236,7 +272,6 @@ async fn build(
             .execute(&mut *db)
             .await?;
         stage.attach(app, db).await?;
-        summarize(db, id, high).await?;
         return Ok(id);
     }
     let next: i32 = sqlx::query_scalar("SELECT nextval('catalog_generation_seq')::integer")
@@ -283,7 +318,7 @@ async fn build(
         sqlx::query_scalar::<_,i32>(&format!("WITH assigned AS (
           SELECT i.*,coalesce(e.slot,($2+count(*) FILTER(WHERE e.slot IS NULL) OVER(ORDER BY i.slot))::int) AS assigned
           FROM incoming_video i LEFT JOIN catalog_entries e ON e.generation=$1 AND e.identity=i.identity
-        ), saved AS (INSERT INTO {table} SELECT generation,assigned,identity,address,content_ref,title,kind,category,code,provider,logo,art_key,ref,modified,series,season,episode,duration,connections FROM assigned RETURNING slot)
+        ), saved AS (INSERT INTO {table} SELECT generation,assigned,identity,address,content_ref,title,kind,category,code,provider,logo,art_key,ref,modified,series,season,episode,duration,connections,match_key FROM assigned RETURNING slot)
         SELECT greatest($2,max(slot)) FROM saved")).bind(old).bind(high).fetch_one(&mut *db).await?
     };
     if id > 0 {

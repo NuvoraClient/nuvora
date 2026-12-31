@@ -10,12 +10,12 @@ WITH previous AS MATERIALIZED (
 ), saved AS (
  INSERT INTO catalog_entries AS e
  SELECT $1,coalesce(prior,(added+(SELECT high_slot FROM catalog_generations WHERE id=$1))::int),
-     identity,address,content_ref,title,kind,category,code,provider,logo,art_key,ref,modified,series,season,episode,duration,connections
+     identity,address,content_ref,title,kind,category,code,provider,logo,art_key,ref,modified,series,season,episode,duration,connections,match_key
  FROM ranked
  ON CONFLICT(generation,identity) DO UPDATE SET address=excluded.address,content_ref=excluded.content_ref,
    title=excluded.title,kind=excluded.kind,category=excluded.category,code=excluded.code,provider=excluded.provider,
    logo=excluded.logo,art_key=excluded.art_key,ref=excluded.ref,modified=excluded.modified,
-   series=excluded.series,season=excluded.season,episode=excluded.episode,duration=excluded.duration,connections=excluded.connections
+   series=excluded.series,season=excluded.season,episode=excluded.episode,duration=excluded.duration,connections=excluded.connections,match_key=excluded.match_key
  RETURNING slot,kind,code,category,ref
 ), removed AS (
  DELETE FROM catalog_entries e USING previous p WHERE e.generation=$1 AND e.slot=p.slot

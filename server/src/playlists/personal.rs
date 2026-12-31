@@ -35,12 +35,15 @@ async fn complete(
     count: i32,
     stage: Option<crate::managed::stage::Stage>,
 ) -> ApiResult<()> {
+    let counted = stage.is_some();
     if let Some(prepared) = stage {
         prepared.attach(app, db).await?;
     } else if id > 0 {
         compact::attach(app, db, id).await?;
     }
-    compact::summarize(db, id, count).await?;
+    if !counted {
+        compact::summarize(db, id, count).await?;
+    }
     sqlx::query("UPDATE playlists SET generation=$2 WHERE id=$1")
         .bind(list)
         .bind(id)
@@ -166,13 +169,24 @@ pub(super) async fn save(
             .map(|k| k.to_vec())
             .collect::<Vec<_>>();
         if !keys.is_empty() {
+            // Resolve existing slots before deletion. A metadata-only patch
+            // should never walk every favorite or playback reservation.
+            let slots = sqlx::query_scalar::<_, i32>(
+                "SELECT slot FROM catalog_entries WHERE generation=$1 AND identity=ANY($2)",
+            )
+            .bind(id)
+            .bind(&keys)
+            .fetch_all(&mut *db)
+            .await?;
             sqlx::query(include_str!("../sql/catalog-edit.sql"))
                 .bind(id)
                 .bind(keys)
                 .persistent(false)
                 .execute(&mut *db)
                 .await?;
-            compact::pins(db, list, owner, None).await?;
+            if !slots.is_empty() {
+                compact::pins(db, list, owner, Some(&slots)).await?;
+            }
         }
     } else {
         if slot as usize != count {

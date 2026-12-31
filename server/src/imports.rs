@@ -10,6 +10,7 @@ use tokio::sync::{Mutex, MutexGuard};
 
 #[derive(Default)]
 pub struct Imports {
+    pub reads: crate::managed::shared::Reads,
     pub stage_gate: std::sync::Arc<Mutex<()>>,
     pub transfer: std::sync::Arc<nuvora_providers::feeds::Transfer>,
     pub cleaned: AtomicU64,
@@ -21,6 +22,13 @@ pub struct Imports {
     pub alternate: AtomicU64,
     pub build: AtomicU64,
     pub index: AtomicU64,
+    pub index_gate: Mutex<()>,
+    pub index_wake: tokio::sync::Notify,
+    pub background_index: AtomicU64,
+    pub index_errors: AtomicU64,
+    pub usable: AtomicU64,
+    pub shared_reads: AtomicU64,
+    pub delta_bytes: AtomicU64,
     pub cleanup: AtomicU64,
     pub shared: AtomicU64,
     pub generations: AtomicU64,
@@ -86,6 +94,8 @@ impl Imports {
         let wire = self.transfer.wire.load(Relaxed);
         let decoded = self.transfer.decoded.load(Relaxed);
         json!({
+            "backgroundIndexMs":ms(&self.background_index),"indexFailures":self.index_errors.load(Relaxed),
+            "lastUsableMs":self.usable.load(Relaxed),"sharedReads":self.shared_reads.load(Relaxed),"deltaSavedBytes":self.delta_bytes.load(Relaxed),
             "downloadBytes":wire,"decodedBytes":decoded,"savedBytes":decoded.saturating_sub(wire),
             "cleanedEntries":self.cleaned.load(Relaxed),"rebuildMs":ms(&self.rebuild),
             "compactEnabled":true, "mappedEntries":self.mapped.load(Relaxed), "skippedBlocks": self.skipped_blocks.load(Relaxed), "validatedBytes":self.raw_bytes.load(Relaxed), "unchangedGuides":self.guide_skips.load(Relaxed), "alternateEntries":self.alternate.load(Relaxed),"catalogBuildMs":ms(&self.build),"indexMs":ms(&self.index),"cleanupMs":ms(&self.cleanup),

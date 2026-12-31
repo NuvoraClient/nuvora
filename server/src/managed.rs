@@ -1,7 +1,9 @@
 pub(crate) mod compact;
+pub(crate) mod indexing;
 pub(crate) mod manifest;
 pub(crate) mod rebuild;
 mod replay;
+pub(crate) mod shared;
 pub(crate) mod snapshot;
 pub(crate) mod stage;
 pub(crate) mod storage;
@@ -167,7 +169,15 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
     let guided = due(row.try_get::<Option<Value>, _>("guide_schedule")?.as_ref())?;
     let mut targets = vec![];
     let mut guides = vec![];
+    let started = std::time::Instant::now();
     let result = refresh(&app, &service, &mut targets, &mut guides, playlist, guide).await;
+    if result.is_ok() && playlist {
+        app.imports.usable.store(
+            started.elapsed().as_millis() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        app.imports.index_wake.notify_one();
+    }
     let uploads: Vec<_> = targets.iter().map(|t| t.upload.clone()).collect();
     sqlx::query("DELETE FROM playlist_uploads WHERE token=ANY($1::text[])")
         .bind(&uploads)
@@ -303,96 +313,124 @@ async fn refresh(
         } else {
             None
         };
-        // The provider parser and the encrypted spool can use separate workers.
-        // Dropping the set cancels outstanding reads on timeout or parse failure.
-        let mut readers = tokio::task::JoinSet::new();
-        let (send, mut receive) = tokio::sync::mpsc::channel(1);
-        let parts = service.parts as u8;
-        let identity = service.identity.clone();
-        let prior = validator.clone();
-        let metrics = app.clone();
-        readers.spawn(timeout(
-            Duration::from_secs(600),
-            feeds::TRANSFER.scope(
-                app.imports.transfer.clone(),
-                nuvora_providers::transport::with_pool(async move {
-                    let setup = timer(&metrics.imports.download);
-                    let mut validation =
-                        nuvora_providers::xtream::Validation::new(prior.as_deref());
-                    validation.compare_blocks = compact;
-                    validation.restored = cached.take();
-                    if compact && provider.kind == "xtream" && prior.is_some() {
-                        validation.cache = Some(Box::new(replay::Cache::new(metrics.clone())));
-                    }
-                    let tag = {
-                        let (stream, tag) = if provider.kind == "xtream" {
-                            let stream: feeds::Catalog<'_> =
-                                Box::pin(nuvora_providers::xtream::validated(
-                                    &provider,
-                                    parts,
-                                    &mut validation,
-                                ));
-                            (Some(stream), None)
-                        } else if provider.kind == "m3u" {
-                            feeds::conditional(&provider, prior.as_deref()).await?
-                        } else {
-                            (Some(feeds::files(&provider, parts, &identity).await?), None)
-                        };
-                        drop(setup);
-                        let Some(stream) = stream else {
-                            return anyhow::Ok(((true, tag), false, false, None));
-                        };
-                        let mut chunks = stream.try_chunks(512);
-                        loop {
-                            let permit = send
-                                .reserve()
-                                .await
-                                .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
-                            let batch = {
-                                let _read = timer(&metrics.imports.download);
-                                chunks.try_next().await.map_err(|err| err.1)?
+        let read = app
+            .imports
+            .reads
+            .begin(service, validator.as_deref(), compact, replay)?;
+        let ((skipped, next_validator), partial, retry, cache) =
+            if let shared::Read::Join(receiver) = read {
+                let download = timeout(Duration::from_secs(600), receiver)
+                    .await
+                    .map_err(|_| FAILED)?
+                    .map_err(|_| FAILED)?;
+                download
+                    .replay(app, service, targets, &mut feed, &mut manifests)
+                    .await?;
+                (
+                    (download.skipped, download.tag.clone()),
+                    download.partial,
+                    download.retry,
+                    None,
+                )
+            } else {
+                // The provider parser and the encrypted spool can use separate workers.
+                // Dropping the set cancels outstanding reads on timeout or parse failure.
+                let mut readers = tokio::task::JoinSet::new();
+                let (send, mut receive) = tokio::sync::mpsc::channel(1);
+                let parts = service.parts as u8;
+                let identity = service.identity.clone();
+                let prior = validator.clone();
+                let metrics = app.clone();
+                readers.spawn(timeout(
+                    Duration::from_secs(600),
+                    feeds::TRANSFER.scope(
+                        app.imports.transfer.clone(),
+                        nuvora_providers::transport::with_pool(async move {
+                            let setup = timer(&metrics.imports.download);
+                            let mut validation =
+                                nuvora_providers::xtream::Validation::new(prior.as_deref());
+                            validation.compare_blocks = compact;
+                            validation.restored = cached.take();
+                            if compact && provider.kind == "xtream" && prior.is_some() {
+                                validation.cache =
+                                    Some(Box::new(replay::Cache::new(metrics.clone())));
+                            }
+                            let tag = {
+                                let (stream, tag) = if provider.kind == "xtream" {
+                                    let stream: feeds::Catalog<'_> =
+                                        Box::pin(nuvora_providers::xtream::validated(
+                                            &provider,
+                                            parts,
+                                            &mut validation,
+                                        ));
+                                    (Some(stream), None)
+                                } else if provider.kind == "m3u" {
+                                    feeds::conditional(&provider, prior.as_deref()).await?
+                                } else {
+                                    (Some(feeds::files(&provider, parts, &identity).await?), None)
+                                };
+                                drop(setup);
+                                let Some(stream) = stream else {
+                                    return anyhow::Ok(((true, tag), false, false, None));
+                                };
+                                let mut chunks = stream.try_chunks(512);
+                                loop {
+                                    let permit = send
+                                        .reserve()
+                                        .await
+                                        .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
+                                    let batch = {
+                                        let _read = timer(&metrics.imports.download);
+                                        chunks.try_next().await.map_err(|err| err.1)?
+                                    };
+                                    let Some(rows) = batch else { break };
+                                    permit.send(rows);
+                                }
+                                tag
                             };
-                            let Some(rows) = batch else { break };
-                            permit.send(rows);
+                            Ok(if provider.kind == "xtream" {
+                                metrics
+                                    .imports
+                                    .skipped_blocks
+                                    .fetch_add(validation.skipped_blocks, Relaxed);
+                                metrics
+                                    .imports
+                                    .raw_bytes
+                                    .fetch_add(validation.bytes, Relaxed);
+                                let (partial, retry) = (validation.partial, validation.replay);
+                                {
+                                    let cache = validation.cache.take();
+                                    (validation.finish(), partial, retry, cache)
+                                }
+                            } else {
+                                ((false, tag), false, false, None)
+                            })
+                        }),
+                    ),
+                ));
+                while let Some(rows) = receive.recv().await {
+                    let _spool = timer(&app.imports.spool);
+                    for mut row in rows {
+                        if crate::ingest::included(&row, parts)? {
+                            feed.record(app, &mut row, service, targets, &mut manifests)
+                                .await?;
                         }
-                        tag
-                    };
-                    Ok(if provider.kind == "xtream" {
-                        metrics
-                            .imports
-                            .skipped_blocks
-                            .fetch_add(validation.skipped_blocks, Relaxed);
-                        metrics
-                            .imports
-                            .raw_bytes
-                            .fetch_add(validation.bytes, Relaxed);
-                        let (partial, retry) = (validation.partial, validation.replay);
-                        {
-                            let cache = validation.cache.take();
-                            (validation.finish(), partial, retry, cache)
-                        }
-                    } else {
-                        ((false, tag), false, false, None)
-                    })
-                }),
-            ),
-        ));
-        while let Some(rows) = receive.recv().await {
-            let _spool = timer(&app.imports.spool);
-            for mut row in rows {
-                if crate::ingest::included(&row, parts)? {
-                    feed.record(app, &mut row, service, targets, &mut manifests)
+                    }
+                }
+                let ((skipped, next_validator), partial, retry, cache) = readers
+                    .join_next()
+                    .await
+                    .ok_or(INTERNAL)?
+                    .map_err(|_| FAILED)?
+                    .map_err(|_| FAILED)?
+                    .map_err(|err| upstream_error(service, &err, FAILED))?;
+                if let shared::Read::Lead(leader) = read {
+                    leader
+                        .finish(app, &mut feed, &next_validator, skipped, partial, retry)
                         .await?;
                 }
-            }
-        }
-        let ((skipped, next_validator), partial, retry, cache) = readers
-            .join_next()
-            .await
-            .ok_or(INTERNAL)?
-            .map_err(|_| FAILED)?
-            .map_err(|_| FAILED)?
-            .map_err(|err| upstream_error(service, &err, FAILED))?;
+                ((skipped, next_validator), partial, retry, cache)
+            };
         let patch = if partial
             && !retry
             && let Some((anchor, _)) = current
@@ -438,6 +476,7 @@ async fn refresh(
     {
         feed.repeated = repeated;
         if let Some(copy) = feed.copy.take()
+            && feed.received >= compact::LARGE
             && !repeated
         {
             feed.ready = Some(copy.finish().await?);

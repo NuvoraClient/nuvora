@@ -167,18 +167,35 @@ pub(super) async fn prune(db: &mut PgConnection, list: Option<i32>) -> Result<u6
     let Some((batch, playlist, ids)) = row else {
         return Ok(0);
     };
-    for table in ["lineup", "playlist_items"] {
-        sqlx::query(&format!(
-            "DELETE FROM {table} WHERE playlist=$1 AND media=ANY($2)"
-        ))
-        .bind(playlist)
-        .bind(&ids)
-        .persistent(false)
-        .execute(&mut *db)
-        .await?;
+    // Most old profiles occupy a contiguous run. Avoid thousands of
+    // repeated B-tree probes, but never bridge a pin or an interleaved ID.
+    let contiguous = ids
+        .first()
+        .copied()
+        .filter(|_| ids.windows(2).all(|w| w[0].checked_add(1) == Some(w[1])));
+    for (table, field, extra) in [
+        ("lineup", "media", "playlist=$1"),
+        ("playlist_items", "media", "playlist=$1"),
+        (
+            "media m",
+            "m.id",
+            "m.owner=(SELECT owner FROM playlists WHERE id=$1) AND NOT EXISTS(SELECT FROM playlist_items WHERE media=m.id)",
+        ),
+    ] {
+        let predicate = if contiguous.is_some() {
+            "BETWEEN $2 AND $3"
+        } else {
+            "=ANY($2)"
+        };
+        let sql = format!("DELETE FROM {table} WHERE {extra} AND {field} {predicate}");
+        let query = sqlx::query(&sql).bind(playlist).persistent(false);
+        let query = if let Some(first) = contiguous {
+            query.bind(first).bind(ids.last().unwrap())
+        } else {
+            query.bind(&ids)
+        };
+        query.execute(&mut *db).await?;
     }
-    sqlx::query("DELETE FROM media m WHERE id=ANY($1) AND NOT EXISTS(SELECT FROM playlist_items WHERE media=m.id)")
-        .bind(&ids).persistent(false).execute(&mut *db).await?;
     sqlx::query("DELETE FROM catalog_retired WHERE batch=$1")
         .bind(batch)
         .execute(db)
@@ -207,7 +224,11 @@ pub(crate) async fn reclaim(app: Shared) {
                 Ok(0) => 5000,
                 Ok(count) => {
                     app.imports.cleaned.fetch_add(count, Relaxed);
-                    25
+                    if count == 4096 && app.imports.spare(&app) {
+                        5
+                    } else {
+                        25
+                    }
                 }
                 Err(_) => {
                     tracing::warn!(event = "catalog_reclamation_deferred");

@@ -157,7 +157,8 @@ impl Snapshot {
         if self.data.len() >= 512 * 1024 {
             self.flush(app).await?;
         }
-        if self.pipeline && self.received == super::compact::LARGE {
+        if self.pipeline && self.received >= 8192 && section != 0 {
+            self.pipeline = false;
             if let Some(stage) = super::stage::Stage::start(app).await? {
                 let mut copy =
                     super::stage::Copy::new(stage, app, super::compact::Source::managed(service));
@@ -192,6 +193,18 @@ impl Snapshot {
             self.offset += frame.len() as u64;
         }
         Ok(())
+    }
+
+    pub(super) async fn share(
+        &mut self,
+        app: &Shared,
+    ) -> ApiResult<(std::fs::File, Vec<(usize, u64, usize)>)> {
+        self.flush(app).await?;
+        self.file.flush().await?;
+        Ok((
+            self.file.try_clone().await?.into_std().await,
+            self.frames.clone(),
+        ))
     }
 
     pub(super) fn digest(&self) -> Vec<String> {

@@ -56,7 +56,7 @@ fn shape(hash: &mut Sha256, key: &[u8; 32], row: &Value) {
 }
 type Stamps = Vec<(String, String)>;
 
-async fn patch_frames(
+pub(super) async fn patch_frames(
     app: &Shared,
     owner: i32,
     id: i32,
@@ -227,15 +227,19 @@ pub(super) async fn apply(
                 refresh_groups(db, id, &groups, ALL_KINDS).await?;
             }
             manifest.publish(db, id, 1, &changes).await?;
-            sqlx::query("UPDATE playlists SET catalog_digest=$2,feed_validator=$3 WHERE id=$1")
-                .bind(id)
-                .bind(vec![hash])
-                .bind(
-                    app.vault
-                        .seal(&serde_json::to_string(&stamps).map_err(|_| INTERNAL)?)?,
-                )
-                .execute(&mut *db)
-                .await?;
+            sqlx::query(
+                "UPDATE playlists SET catalog_digest=$2,feed_validator=$3,
+                comparison=(SELECT comparison FROM playlist_uploads WHERE token=$4) WHERE id=$1",
+            )
+            .bind(id)
+            .bind(vec![hash])
+            .bind(
+                app.vault
+                    .seal(&serde_json::to_string(&stamps).map_err(|_| INTERNAL)?)?,
+            )
+            .bind(upload)
+            .execute(&mut *db)
+            .await?;
             sqlx::query("DELETE FROM playlist_uploads WHERE token=$1")
                 .bind(upload)
                 .execute(db)

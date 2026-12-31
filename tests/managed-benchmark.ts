@@ -42,6 +42,7 @@ const gzip = process.argv.includes("--gzip");
 let conditional = 0;
 let expanded = 0;
 let lists = 0;
+let sharing = false;
 let rename = false;
 let duplicate = false;
 let revision = 1700000000;
@@ -119,6 +120,7 @@ const fixture = createServer(async (req, res) => {
     return res.end(JSON.stringify([{ category_id: 1, category_name: "Demo" }]));
   if (action === "get_series" || action === "get_vod_streams") {
     lists++;
+    if (sharing) await new Promise((resolve) => setTimeout(resolve, 100));
     if (validators) {
       const tag = JSON.stringify(action === "get_series" ? String(revision) : String(rename));
       res.setHeader("etag", tag);
@@ -323,7 +325,60 @@ try {
     assert.equal(result.items.length, 1);
     return result.items[0].id;
   };
+  const episode = async () => {
+    const providers = ["tmdb:1000001"];
+    const show = await match({ kind: "series", title: "Series 1", providers, playlist });
+    assert.equal(show.items.length, 1);
+    assert.equal(
+      (await call(`playlists/${playlist}/shows/${show.items[0].ref}/episodes`, {})).episodes,
+      10,
+    );
+    const result = await match({
+      kind: "episode",
+      title: "Series 1",
+      season: 1,
+      episode: 3,
+      year: 2024,
+      playlist,
+      providers: ["tmdb:1000001:1:3"],
+    });
+    assert.equal(result.items.length, 1);
+    return result.items[0].id;
+  };
   const selected = await movie();
+  const duringIndex = process.argv.includes("--during-index");
+  if (duringIndex) {
+    assert.equal((await db.query("SELECT 1 FROM catalog_index_jobs")).length, 1);
+    await measure("first expansion", episode, 1, 1);
+    await play(await episode());
+    await play(selected);
+    assert.equal((await db.query("SELECT 1 FROM catalog_index_jobs")).length, 1);
+  }
+  if (size >= 100000 && !process.argv.includes("--baseline")) {
+    await play(selected);
+    const broad = await call("library?q=Movie&kind=vod");
+    assert.equal(broad.items.length, 50);
+    const path = "library?q=NoSuchMovie&kind=vod";
+    const response = await fetch(app.base + "/api/" + path, { headers });
+    if (response.status === 503) {
+      assert.equal((await response.json()).code, "SEARCH_INDEXING");
+      assert.equal(response.headers.get("retry-after"), "2");
+    } else assert.equal(response.status, 200);
+    await measure(
+      "background search remaining",
+      async () => {
+        const deadline = Date.now() + 120000;
+        while ((await db.query("SELECT 1 FROM catalog_index_jobs LIMIT 1")).length) {
+          assert.ok(Date.now() < deadline, "Search build timed out");
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+      },
+      1,
+      1,
+    );
+    assert.deepEqual((await call(path)).items, []);
+    assert.equal((await call("overview")).libraryImports.indexFailures, 0);
+  }
   if (convert) await call(`media/${selected}/favorite`, { favorite: true }, "PUT");
   if (process.argv.includes("--verify")) {
     const first = await call(`library?kind=vod&playlist=${playlist}`);
@@ -357,27 +412,7 @@ try {
       assert.match(rare.items[0].title, /Movie 8999\b/);
     }
   }
-  const episode = async () => {
-    const providers = ["tmdb:1000001"];
-    const show = await match({ kind: "series", title: "Series 1", providers, playlist });
-    assert.equal(show.items.length, 1);
-    assert.equal(
-      (await call(`playlists/${playlist}/shows/${show.items[0].ref}/episodes`, {})).episodes,
-      10,
-    );
-    const result = await match({
-      kind: "episode",
-      title: "Series 1",
-      season: 1,
-      episode: 3,
-      year: 2024,
-      playlist,
-      providers: ["tmdb:1000001:1:3"],
-    });
-    assert.equal(result.items.length, 1);
-    return result.items[0].id;
-  };
-  await measure("first expansion", episode, 1, 1);
+  if (!duringIndex) await measure("first expansion", episode, 1, 1);
   const costs = await db.query<{
     label: string | null;
     temp: string;
@@ -582,6 +617,75 @@ try {
       true,
     );
   }
+  if (process.argv.includes("--share")) {
+    const pair = await Promise.all(
+      ["Second", "Third"].map((label) => call("admin/connections", { ...options, label })),
+    );
+    sharing = true;
+    for (let run = 0; run < 2; run++) {
+      const before: number = lists;
+      await Promise.all(pair.map((s) => call(`admin/connections/${s.id}/refresh`, {})));
+      assert.equal(
+        lists - before,
+        2,
+        "One movie list and one series list per simultaneous refresh",
+      );
+      const [row] = await db.query<{ catalogs: number; assignments: number }>(
+        "SELECT count(DISTINCT generation)::int catalogs, count(*)::int assignments FROM playlists WHERE connection=ANY($1::int[]) AND generation IS NOT NULL",
+        [pair.map((s) => s.id)],
+      );
+      assert.equal(row?.catalogs, 2);
+      assert.equal(row?.assignments, 2 * profiles);
+    }
+    sharing = false;
+  }
+  if (process.argv.includes("--restart-index")) {
+    await app.close();
+    const db = new pg.Client({ connectionString: disposable() });
+    await db.connect();
+    try {
+      const oid = async () =>
+        (
+          await db.query(
+            "SELECT indexrelid FROM pg_index i JOIN pg_class c ON c.oid=indexrelid JOIN pg_am a ON a.oid=c.relam WHERE a.amname='gin' AND indrelid IN(SELECT inhrelid FROM pg_inherits WHERE inhparent='catalog_entries'::regclass) ORDER BY indexrelid",
+          )
+        ).rows;
+      const existing = await oid();
+      execFileSync(serverBinary(), ["rollback-search"]);
+      assert.deepEqual(await oid(), existing);
+      const restart = await rustProcess(process.cwd(), {});
+      try {
+        assert.deepEqual(await oid(), existing);
+      } finally {
+        await restart.close();
+      }
+      const { generation } = (
+        await db.query("SELECT generation FROM playlists WHERE id=$1", [playlist])
+      ).rows[0];
+      assert.ok(Number.isSafeInteger(generation) && generation > 0);
+      await db.query("DROP INDEX catalog_search_" + generation + "_text");
+      await db.query("INSERT INTO catalog_index_jobs(generation,trigram) VALUES($1,true)", [
+        generation,
+      ]);
+      const resumed = await rustProcess(process.cwd(), {});
+      try {
+        const deadline = Date.now() + 60000;
+        while ((await db.query("SELECT 1 FROM catalog_index_jobs")).rowCount) {
+          assert.ok(Date.now() < deadline);
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        assert.equal((await oid()).length, existing.length);
+        const found = await fetch(resumed.base + "/api/library?q=Movie&kind=vod", { headers });
+        assert.equal(found.status, 200);
+        assert.equal((await found.json()).items.length, 50);
+        console.log("Verified partition index reuse on rollback and background build recovery");
+      } finally {
+        await resumed.close();
+      }
+    } finally {
+      await db.end();
+    }
+  }
   if (convert || process.argv.includes("--verify")) {
     await app.close();
     if (process.argv.includes("--verify")) {
@@ -752,12 +856,20 @@ try {
           assert.equal(found.status, 200);
           const entries = (await found.json()).items as { id: number }[];
           const queuedSearchMs = performance.now() - searchStarted;
-          const favorite = await fetch(
-            upgraded.base + "/api/library?kind=vod&q=It&playlist=" + playlist,
-            { headers },
-          );
-          assert.equal(favorite.status, 200);
-          const saved = (await favorite.json()).items;
+          async function searchReady(path: string) {
+            const deadline = Date.now() + 120000;
+            while (true) {
+              const response = await fetch(upgraded.base + path, { headers });
+              if (response.status === 200) return (await response.json()).items;
+              assert.equal(response.status, 503);
+              assert.equal((await response.json()).code, "SEARCH_INDEXING");
+              assert.ok(Date.now() < deadline);
+              await new Promise((resolve) =>
+                setTimeout(resolve, Number(response.headers.get("retry-after")) * 1000),
+              );
+            }
+          }
+          const saved = await searchReady("/api/library?kind=vod&q=It&playlist=" + playlist);
           assert.equal(saved.length, 1);
           assert.equal(saved[0].id, selected);
           assert.equal(saved[0].favorite, true);
@@ -776,9 +888,7 @@ try {
             entries.map((r) => r.id),
           );
           const globalMs = performance.now() - globalStart;
-          const retained = await fetch(upgraded.base + "/api/library?kind=vod&q=It", { headers });
-          assert.equal(retained.status, 200);
-          const matches = (await retained.json()).items;
+          const matches = await searchReady("/api/library?kind=vod&q=It");
           assert.equal(matches.length, 1);
           assert.equal(matches[0].id, selected);
           assert.equal(matches[0].favorite, true);

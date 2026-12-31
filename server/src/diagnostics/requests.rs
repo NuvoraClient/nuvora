@@ -239,7 +239,12 @@ impl Report {
         start: Instant,
     ) {
         let slow = self.timing && self.total + self.pool_ms >= threshold;
-        if !slow && !response.status().is_server_error() {
+        let failure = response.status().is_server_error()
+            && !response
+                .headers()
+                .get("x-nuvora-error")
+                .is_some_and(|value| value == "SEARCH_INDEXING");
+        if !slow && !failure {
             return;
         }
         let method = match method.as_str() {
@@ -264,7 +269,7 @@ impl Report {
             warning["query"] = self.slowest.describe();
             eprintln!("{warning}");
         }
-        if response.status().is_server_error() {
+        if failure {
             context["event"] = json!("server_error");
             if let Some(info) = self.failure.as_object() {
                 context.as_object_mut().unwrap().extend(info.clone());

@@ -433,3 +433,83 @@ test("guide and playlist search respect edits, literal punctuation, visibility a
   assert.deepEqual(ids(await get("library?playlist=1&q=Station")), []);
   assert.equal((await get("guide?start=2000&ordered=true&totals=true&playlist=1")).total, 0);
 });
+
+test("personal M3U patches are revision-bound, preserve pins and guard incomplete searches", async (t) => {
+  const { db, api } = await rustInstallation(t);
+  const account = { username: "admin", password: token() };
+  await api("", "setup", account, 201);
+  const session = await api("", "login", account);
+  assert.equal((await api(session, "me")).playlistDeltaVersion, 1);
+  const rows = Array.from(
+    { length: 5000 },
+    (_, i) =>
+      `#EXTINF:60 group-title="Demo",Film ${i} (2024)\nhttps://demo.invalid/movie/${i}.mp4\n`,
+  );
+  const uploaded = await api(session, "playlist-uploads", rows.join(""));
+  const { id } = await api(session, "playlists", { name: "Test", upload: uploaded.upload });
+  const path = "playlists/" + id + "/comparison";
+  await api("", path, { revision: 1 }, 401);
+  const info = await api(session, path, { revision: 1 });
+  assert.equal(info.blocks.length, 5);
+  assert.equal(info.blocks[0].lines, 2048);
+  const common = "library?kind=vod&playlist=" + id + "&q=";
+  const page = await api(session, common + "Film");
+  const media = page.items[0].id;
+  await api(session, "media/" + media + "/favorite", { favorite: true }, 200, "PUT");
+  const unchanged = await api(session, path, { revision: 1, changes: [] });
+  assert.equal(unchanged.processed, 5000);
+  assert.equal((await api(session, path, { revision: 1 })).full, true);
+  const frame = rows.slice(0, 1024).join("");
+  function patch(content: string) {
+    return api(session, path, {
+      revision: 2,
+      changes: [{ frame: 0, data: Buffer.from(content).toString("base64") }],
+    });
+  }
+  assert.equal((await patch(frame.replace("Demo", "Group"))).full, true);
+  assert.equal((await patch(frame.replace("movie/0", "movie/x"))).full, true);
+  const title = frame.replace("Film 0", "Example");
+  assert.equal((await patch(title)).processed, 5000);
+  const selected = await api(session, "library/matches", {
+    kind: "vod",
+    title: "Example",
+    year: 2024,
+  });
+  assert.equal(selected.items[0].id, media);
+  const favorites = (await api(session, "library?kind=favorites")).items;
+  const [pinned] = await db.query<{ title: string }>("SELECT title FROM media WHERE id=$1", [
+    media,
+  ]);
+  assert.equal(pinned?.title, "Example (2024)");
+  assert.equal(favorites[0].id, media);
+  assert.equal(favorites[0].favorite, true);
+  assert.equal((await db.query("SELECT 1 FROM upload_frames")).length, 0);
+  assert.equal(
+    (
+      await db.query(
+        "SELECT 1 FROM catalog_entries WHERE match_key IS DISTINCT FROM catalog_key(title,provider,kind,season,episode)",
+      )
+    ).length,
+    0,
+  );
+  // Hold the queue entry in the future to test both states deterministically.
+  await db.query(
+    "INSERT INTO catalog_index_jobs(generation,trigram,due) SELECT generation,true,now()+interval '1 hour' FROM playlists WHERE id=$1",
+    [id],
+  );
+  assert.equal((await api(session, common + "Film")).items.length, 50);
+  assert.equal((await api(session, common + "Missing", undefined, 503)).code, "SEARCH_INDEXING");
+  assert.equal(
+    (await api(session, "library/matches", { kind: "vod", title: "Film 4999", year: 2024 })).items
+      .length,
+    1,
+  );
+  assert.equal(
+    (await api(session, "library/versions?after=0&word=Missing", undefined, 503)).code,
+    "SEARCH_INDEXING",
+  );
+  await db.query("DELETE FROM catalog_index_jobs");
+  assert.deepEqual((await api(session, common + "Missing")).items, []);
+  await db.query("UPDATE profile_access SET sources=false");
+  await api(session, path, { revision: 3 }, 403);
+});

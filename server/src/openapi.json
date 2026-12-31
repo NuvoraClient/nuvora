@@ -2710,6 +2710,52 @@
         }
       }
     },
+    "/api/playlists/{id}/comparison": {
+      "post": {
+        "summary": "Compare or replace blocks of a personal M3U",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "changes": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "required": ["frame", "data"],
+                      "properties": {
+                        "frame": { "type": "integer", "minimum": 0 },
+                        "data": { "type": "string", "format": "byte" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Omit changes to request ordered line counts, sizes and SHA-256 hashes. Supply changed base64 blocks to receive handle, processed and skipped. full=true requires the original upload flow."
+          },
+          "409": { "description": "Stale playlist" }
+        }
+      }
+    },
     "/api/playlist-uploads": {
       "post": {
         "parameters": [

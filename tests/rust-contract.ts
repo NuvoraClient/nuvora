@@ -142,6 +142,7 @@ try {
       await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
     );
     if (reference) {
+      delete baseline.paths["/api/playlists/{id}/comparison"];
       delete baseline.paths["/api/library/matches"];
       delete baseline.paths["/api/guide/counts"];
       assert.deepEqual(api, baseline);

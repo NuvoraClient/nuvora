@@ -221,7 +221,11 @@ async fn versions(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Catal
         .bind(q.word.as_deref().filter(|v| !v.is_empty()).map(pattern))
         .bind(tags)
         .bind(patterns);
-    let mut items = crate::catalog::rows(&app, query).await?;
+    let mut items = if q.word.as_ref().is_some_and(|s| !s.is_empty()) {
+        crate::catalog::substring_rows(&app, owner, q.playlist, query).await?
+    } else {
+        crate::catalog::rows(&app, query).await?
+    };
     for item in &mut items {
         if item["connection"].is_null() {
             for key in ["connection", "connectionKind", "mode"] {
@@ -739,7 +743,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         let candidates = if query.is_some() {
             include_str!("sql/compact-search.sql")
                 .replace("{run}", include_str!("sql/compact-run.sql"))
-                .replace("{search}", "AND NOT (SELECT complete FROM enough) AND to_tsvector('simple',e.title || ' ' || e.category) @@ plainto_tsquery('simple',{term})")
+                .replace("{search}", "AND (SELECT NOT complete AND NOT pending FROM enough) AND to_tsvector('simple',e.title || ' ' || e.category) @@ plainto_tsquery('simple',{term})")
                 .replace("{term}", &format!("${}", args.len()))
         } else {
             include_str!("sql/compact-run.sql").replace("{search}", "")
@@ -782,6 +786,9 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     } else {
         page.fetch_all(&app.db).await?
     };
+    if query.is_some() && rows.iter().any(|r| r["title"].is_null()) {
+        return Err(INDEXING);
+    }
     let more = rows.len() > limit;
     rows.truncate(limit);
     attach(

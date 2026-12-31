@@ -235,6 +235,23 @@ impl Drop for Interactive<'_> {
         }
     }
 }
+// The guard and the legacy substring query share a snapshot. A replacement
+// between statements must not send a legacy client into a sequential scan.
+pub async fn substring_rows(
+    app: &Shared,
+    owner: i32,
+    playlist: Option<i32>,
+    query: QueryScalar<'_, Postgres, Value, PgArguments>,
+) -> ApiResult<Vec<Value>> {
+    transaction(app,&app.lookups.reads,true,async move |conn|{
+
+        if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM catalog_access p JOIN catalog_index_jobs j ON j.generation=p.generation WHERE p.owner=$1 AND p.enabled AND ($2::int IS NULL OR p.id=$2) AND j.trigram)").bind(owner).bind(playlist).fetch_one(&mut *conn).await?{
+            return Err(INDEXING);
+        }
+        Ok(query.fetch_all(conn).await?)
+    }).await
+}
+
 pub async fn rows(
     app: &Shared,
     query: QueryScalar<'_, Postgres, Value, PgArguments>,
@@ -249,18 +266,19 @@ pub async fn interactive<T>(
     app: &Shared,
     work: impl AsyncFnOnce(&mut PgConnection) -> ApiResult<T>,
 ) -> ApiResult<T> {
-    transaction(app, &app.lookups.reads, work).await
+    transaction(app, &app.lookups.reads, false, work).await
 }
 pub async fn append<T>(
     app: &Shared,
     work: impl AsyncFnOnce(&mut PgConnection) -> ApiResult<T>,
 ) -> ApiResult<T> {
-    transaction(app, &app.lookups.appends, work).await
+    transaction(app, &app.lookups.appends, false, work).await
 }
 
 async fn transaction<T>(
     app: &Shared,
     attempts: &AtomicU64,
+    snapshot: bool,
     work: impl AsyncFnOnce(&mut PgConnection) -> ApiResult<T>,
 ) -> ApiResult<T> {
     let start = Instant::now();
@@ -284,6 +302,11 @@ async fn transaction<T>(
     };
     let _elapsed = Measurement(&counters.database_us, Instant::now());
     let mut tx = read.connection.begin().await?;
+    if snapshot {
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+    }
     // Cache the parsed statement on this connection. Keep parameter-specific
     // plans for partial indexes, playlist filters and generation pruning.
     sqlx::query("SELECT set_config('plan_cache_mode','force_custom_plan',true), set_config('statement_timeout',

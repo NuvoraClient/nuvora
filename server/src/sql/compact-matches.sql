@@ -9,7 +9,7 @@ WITH grants AS MATERIALIZED (
  SELECT p.id AS playlist,i.slot,i.title,i.kind,i.category,i.code,i.provider,i.duration,i.series,i.season,i.episode
  FROM grants p JOIN catalog_entries i ON i.generation=p.generation
  WHERE i.ref IS NULL AND i.kind=$3
-   AND catalog_key(i.title,i.provider,i.kind,i.season,i.episode) COLLATE "C"=ANY(
+   AND coalesce(i.match_key,catalog_key(i.title,i.provider,i.kind,i.season,i.episode)) COLLATE "C"=ANY(
            $4::text[] ||
            CASE WHEN $5::integer IS NULL THEN '{}'::text[] ELSE
              ARRAY['name:' || left(catalog_words($6),256) || ':' || $5 || $7::text] END ||

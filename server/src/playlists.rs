@@ -1,3 +1,4 @@
+pub(crate) mod delta;
 mod personal;
 mod uploads;
 use crate::{
@@ -28,6 +29,11 @@ use std::collections::HashSet;
 pub(crate) use uploads::identity as private_identity;
 
 pub fn register(r: &mut Routes) {
+    r.add(
+        "/api/playlists/{id}/comparison",
+        "post",
+        post(delta::compare).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+    );
     r.add("/api/playlists", "get", get(list));
     r.add("/api/profile-playlists", "get", get(list));
     r.add("/api/guide/playlists", "get", get(guide));
@@ -500,12 +506,19 @@ async fn replace(
         .fetch_one(&mut *conn)
         .await?
     {
+        sqlx::query("UPDATE playlists SET comparison=(SELECT comparison FROM playlist_uploads WHERE token=$2)
+            WHERE id=$1 AND generation IS NOT NULL AND feed_validator IS NOT NULL")
+            .bind(id).bind(upload).execute(&mut *conn).await?;
         sqlx::query("DELETE FROM playlist_uploads WHERE token=$1")
             .bind(upload)
             .execute(conn)
             .await?;
         return Ok(());
     }
+    sqlx::query("UPDATE playlists SET comparison=NULL WHERE id=$1 AND comparison IS NOT NULL")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     if let Some(frames) = frames {
         let hash = digest.as_deref().ok_or(INVALID)?;
         return uploads::apply(app, conn, owner, id, upload, frames, append, hash).await;
@@ -670,6 +683,9 @@ async fn finish(
     .unwrap_or_else(|| json!({}));
     let _commit = upload.then(|| timer(&app.imports.commit));
     tx.commit().await?;
+    if upload {
+        app.imports.index_wake.notify_one();
+    }
     Ok(Json(result).into_response())
 }
 
@@ -724,7 +740,11 @@ async fn shows(
     .bind(pattern(&q.q))
     .bind(q.offset)
     .bind(q.provider);
-    let mut rows = crate::catalog::rows(&app, query).await?;
+    let mut rows = if q.q.is_empty() {
+        crate::catalog::rows(&app, query).await?
+    } else {
+        crate::catalog::substring_rows(&app, owner, Some(id), query).await?
+    };
     for row in &mut rows {
         if let Some(Value::String(cipher)) = row.as_object_mut().unwrap().remove("poster")
             && let Some(link) = crate::art::issue(&app, &h, id, &cipher)?

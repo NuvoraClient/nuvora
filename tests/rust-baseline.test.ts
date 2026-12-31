@@ -15,10 +15,10 @@ test("Rust serves the beta 4 surface plus authenticated catalog and guide operat
   const reference = JSON.parse(
     await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
   );
-  assert.equal(Object.keys(reference.paths).length, 147);
+  assert.equal(Object.keys(reference.paths).length, 148);
   assert.equal(
     Object.values(reference.paths as Record<string, object>).flatMap(Object.keys).length,
-    176,
+    177,
   );
   reference.info.version = serverVersion;
   assert.deepEqual((await app.inject({ url: "/api/openapi.json" })).json(), reference);
@@ -26,7 +26,7 @@ test("Rust serves the beta 4 surface plus authenticated catalog and guide operat
 
 test("each Rust migration preserves the corresponding beta 4 SQL", async () => {
   assert.equal(migrations.length, 51);
-  assert.equal(postgresMigrations.length, 58);
+  assert.equal(postgresMigrations.length, 59);
   for (const [i, sql] of postgresMigrations.entries()) {
     const name = String(i + 1).padStart(3, "0");
     const file = new URL(`../packages/database/migrations/${name}.sql`, import.meta.url);

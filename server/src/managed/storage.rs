@@ -143,7 +143,7 @@ pub async fn offline(url: &str) -> anyhow::Result<()> {
     let ledger = sqlx::query_scalar::<_, i32>("SELECT version FROM migrations ORDER BY version")
         .fetch_all(&mut *tx)
         .await?;
-    if matches!(ledger.len(), 55..=58)
+    if matches!(ledger.len(), 55..=59)
         && ledger.iter().copied().eq(1..=ledger.len() as i32)
         && sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT FROM playlists WHERE generation IS NOT NULL)",

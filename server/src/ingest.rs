@@ -194,6 +194,8 @@ impl<'a> Batch<'a> {
         hash.update([self.parts, portal as u8]);
         let mut pending = Vec::new();
         let mut parser = Playlist::new(portal, false);
+        let mut raw = (self.parts == 15 && self.frame.is_some())
+            .then(crate::playlists::delta::Comparison::default);
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| Error(400, "Upload interrupted"))?;
             size += chunk.len();
@@ -211,12 +213,26 @@ impl<'a> Batch<'a> {
                 pending.extend_from_slice(part);
                 if complete {
                     pending.pop();
+                    if let Some(map) = raw.as_mut() {
+                        map.line(&pending, true);
+                    }
                     if let Some(item) = parser.line(&pending).map_err(invalid_playlist)? {
-                        self.push(item).await?
+                        let before = self.frame;
+                        self.push(item).await?;
+                        if self.frame != before
+                            && let Some(map) = raw.as_mut()
+                        {
+                            map.close(self.processed);
+                        }
                     }
                     pending.clear();
                 }
             }
+        }
+        if !pending.is_empty()
+            && let Some(map) = raw.as_mut()
+        {
+            map.line(&pending, false);
         }
         if let Some(item) = parser.line(&pending).map_err(invalid_playlist)? {
             self.push(item).await?
@@ -228,10 +244,17 @@ impl<'a> Batch<'a> {
             return Err(invalid_playlist("No supported HTTP or HTTPS entries found"));
         }
         if let Some(upload) = self.upload {
-            sqlx::query("UPDATE playlist_uploads SET upload_digest=$2,frames=$3 WHERE token=$1")
+            let comparison = if skipped == 0
+                && let Some(raw) = raw
+            {
+                raw.seal(self.app, self.processed, self.frame)?
+            } else {
+                None
+            };
+            sqlx::query("UPDATE playlist_uploads SET upload_digest=$2,frames=$3,comparison=$4 WHERE token=$1")
                 .bind(upload)
                 .bind(hex::encode(hash.finalize()))
-                .bind(self.frame)
+                .bind(self.frame).bind(comparison)
                 .execute(&self.app.db)
                 .await?;
         } else if self.written >= BULK_ROWS as u64 {
@@ -294,7 +317,11 @@ impl<'a> Batch<'a> {
         let url = object.remove("url").ok_or(INTERNAL)?;
         object.remove("formats");
         let fp = if let Some((id, kind)) = self.service {
-            item["contentRef"] = json!(source_key(kind, url.as_str().ok_or(INTERNAL)?, &item));
+            item["contentRef"] = json!(hex::encode(source_key(
+                kind,
+                url.as_str().ok_or(INTERNAL)?,
+                &item
+            )));
             digest(&format!("{}|{id}|{address}", self.owner))
         } else {
             digest(&format!("{}|{address}", self.owner))
@@ -534,7 +561,7 @@ pub async fn initial_batches(
     Ok(())
 }
 
-pub(crate) fn source_key(provider: &str, link: &str, item: &Value) -> String {
+pub(crate) fn source_key(provider: &str, link: &str, item: &Value) -> [u8; 32] {
     use unicode_normalization::UnicodeNormalization;
     static CREDENTIALS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^/(live|movie|series)/[^/]+/[^/]+/").unwrap()
@@ -546,28 +573,28 @@ pub(crate) fn source_key(provider: &str, link: &str, item: &Value) -> String {
         ]),
         _ => json!(link),
     };
-    let title = item["title"]
-        .as_str()
-        .unwrap_or_default()
-        .nfc()
-        .collect::<String>()
-        .trim()
-        .to_lowercase();
-    let provider_id = if matches!(provider, "jellyfin" | "emby") {
-        json!("")
+    let raw = item["title"].as_str().unwrap_or_default();
+    let title = if raw.is_ascii() {
+        raw.trim().to_ascii_lowercase()
     } else {
-        item["providerId"].clone()
+        raw.nfc().collect::<String>().trim().to_lowercase()
     };
-    digest(
-        &json!([
-            provider,
-            resource,
-            item["kind"],
-            provider_id,
-            title,
-            item["season"],
-            item["episode"]
-        ])
-        .to_string(),
-    )
+    let provider_id = if matches!(provider, "jellyfin" | "emby") {
+        &json!("")
+    } else {
+        &item["providerId"]
+    };
+    // The tuple serializes exactly like the old array. Do not clone JSON
+    // values, allocate a hex string or decode that string for binary COPY.
+    let encoded = serde_json::to_vec(&(
+        provider,
+        resource,
+        &item["kind"],
+        provider_id,
+        title,
+        &item["season"],
+        &item["episode"],
+    ))
+    .expect("JSON source key");
+    Sha256::digest(encoded).into()
 }

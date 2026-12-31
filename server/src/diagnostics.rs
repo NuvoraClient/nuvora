@@ -78,6 +78,11 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let mut stats = row?;
     stats["sourceChecks"] = app.lookups.counters();
     stats["libraryImports"] = app.imports.counters();
+    stats["libraryImports"]["pendingIndexes"] = json!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM catalog_index_jobs")
+            .fetch_one(&app.db)
+            .await?
+    );
     stats["libraryUpgrade"]=sqlx::query_scalar::<_,Value>("SELECT json_build_object(
        'total',count(*),'completed',count(*) FILTER(WHERE state='done'),
        'running',count(*) FILTER(WHERE state='running'),'pending',count(*) FILTER(WHERE state='queued'),

@@ -16,9 +16,18 @@ pub type ApiResult<T = Response> = Result<T, Error>;
 pub struct Error(pub u16, pub &'static str);
 pub const INVALID: Error = Error(400, "Invalid request");
 pub const SIGN_IN: Error = Error(401, "Sign in to continue");
+pub const INDEXING: Error = Error(503, "Search indexing");
 pub const INTERNAL: Error = Error(500, "Nuvora Server could not complete the request");
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        if self.1 == INDEXING.1 {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [("retry-after", "2"), ("x-nuvora-error", "SEARCH_INDEXING")],
+                Json(json!({"error":self.1,"code":"SEARCH_INDEXING"})),
+            )
+                .into_response();
+        }
         (
             StatusCode::from_u16(self.0).unwrap(),
             Json(json!({"error":self.1})),

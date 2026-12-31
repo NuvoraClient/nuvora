@@ -37,6 +37,7 @@ let active = 0;
 let peak = 0;
 let pages = 0;
 let cached = 0;
+let downloads = 0;
 let backoff = 0;
 let retried = 0;
 const title = (n: number) => `${n < updated ? "New" : "Film"} ${n} (2025)`;
@@ -61,6 +62,8 @@ const fixture = createServer(async (req, res) => {
     return res.writeHead(403).end();
   const url = new URL(req.url ?? "/", "http://fixture.invalid");
   if (kind === "m3u") {
+    downloads++;
+    if (process.argv.includes("--share")) await new Promise((resolve) => setTimeout(resolve, 100));
     const tag = `"demo-${updated}-${problem}"`;
     res.setHeader("etag", tag);
     if (req.headers["if-none-match"] === tag) {
@@ -158,10 +161,64 @@ try {
       "INSERT INTO retained_activity(owner,content_ref,title,kind,favorite,seconds,completed) VALUES(1,repeat('a',64),'Prior provider','vod',true,0,false)",
     );
   }
+  if (connection && process.argv.includes("--share")) {
+    const second = await call("admin/connections", {
+      label: "Independent",
+      kind,
+      endpoint,
+      lan: true,
+      profiles: [1],
+      parts: 2,
+    });
+    await Promise.all(
+      [connection, second].map((c) => call("admin/connections/" + c.id + "/refresh", {})),
+    );
+    assert.equal((await call("overview")).libraryImports.sharedReads, 1);
+    if (kind === "m3u") assert.equal(downloads, 1);
+    assert.equal(
+      (await db.query("SELECT DISTINCT generation FROM playlists WHERE generation IS NOT NULL"))
+        .length,
+      2,
+    );
+    console.log("Verified independent catalogs from one in-flight provider read");
+  }
   let list = 0;
   let revision = 1;
   async function refresh(status = 200) {
     if (connection) return call(`admin/connections/${connection.id}/refresh`, {}, "POST", status);
+    if (list && kind === "personal" && process.argv.includes("--delta")) {
+      const path = "playlists/" + list + "/comparison";
+      const info = await call(path, { revision });
+      assert.equal(info.blocks.length, Math.ceil(size / 1024));
+      const changes = [];
+      if (updated) {
+        let first = "";
+        let lines = 0;
+        for (const chunk of playlist()) {
+          first += chunk;
+          lines += chunk.split("\n").length - 1;
+          if (lines >= info.blocks[0].lines) break;
+        }
+        first = first.split("\n").slice(0, info.blocks[0].lines).join("\n") + "\n";
+        const change = (source: string) => ({
+          frame: 0,
+          data: Buffer.from(source).toString("base64"),
+        });
+        if (exercise) {
+          const unsafe = await call(path, {
+            revision,
+            changes: [change(first.replace("/movie/0.", "/movie/extra."))],
+          });
+          assert.equal(unsafe.full, true);
+        }
+        changes.push(change(first));
+      }
+      const saved = await call(path, { revision: revision++, changes });
+      assert.equal(saved.processed, size);
+      assert.equal(saved.skipped, 0);
+      assert.ok(saved.handle);
+      return;
+    }
     const response = await fetch(
       app.base + "/api/" + (kind === "quick" ? "playlist" : "playlist-uploads"),
       {
@@ -218,11 +275,28 @@ try {
       );
   };
   for (const [i, label] of ["initial", "identical", "one change"].entries()) {
-    if (i > 0 && process.argv.includes("--initial-only")) break;
+    if (process.argv.includes("--share") || (i > 0 && process.argv.includes("--initial-only")))
+      break;
     updated = i === 2 ? 1 : 0;
     pages = 0;
     const before = await costs();
     await measure(kind + " " + label, () => refresh(), 1, 1);
+    if (i === 0 && !old && size >= 100000 && kind !== "quick") {
+      await measure(
+        "background search remaining",
+        async () => {
+          const deadline = Date.now() + 120000;
+          while ((await db.query("SELECT 1 FROM catalog_index_jobs LIMIT 1")).length) {
+            assert.ok(Date.now() < deadline, "Search build timed out");
+            await new Promise((resolve) => setTimeout(resolve, 80));
+          }
+        },
+        1,
+        1,
+      );
+      const metrics = (await call("overview")).libraryImports;
+      assert.equal(metrics.indexFailures, 0);
+    }
     const after = await costs();
     console.log({
       batchTempBlocks: after.blocks - before.blocks,
@@ -238,7 +312,7 @@ try {
       if (i === 0) {
         if (connection) assert.equal(imports.added, size + (duplicates ? Math.ceil(size / 5) : 0));
         const [space] = await db.query<{ derived: string; catalog: string }>(`SELECT
-          pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions')+coalesce((SELECT sum(pg_column_size(feed_validator)) FROM playlists),0) AS derived,
+          pg_total_relation_size('refresh_buckets')+pg_total_relation_size('unversioned_expansions')+coalesce((SELECT sum(coalesce(pg_column_size(feed_validator),0)+coalesce(pg_column_size(comparison),0)) FROM playlists),0) AS derived,
           pg_database_size(current_database())-pg_total_relation_size('playlist_stage') AS catalog`);
         assert.ok(space);
         const overhead = +space.derived / (+space.catalog - +space.derived);
