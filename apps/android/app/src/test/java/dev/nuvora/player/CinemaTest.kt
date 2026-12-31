@@ -1928,6 +1928,14 @@ class CinemaTest {
             }
             val cinema=runBlocking { model.cinema(home()) }
             cinema.index.cacheFeed(positionDigest(Cinemeta.details(film)),JSONObject().put("meta",meta).toString().toByteArray())
+            runBlocking {
+                repeat(50) {
+                    val fresh=cinema.watch(film,film.episodes.first(),refresh=true)
+                    assertFalse(fresh.partial)
+                    assertEquals(setOf("Alternative","Chosen"),fresh.choices.map { it.tab.name }.toSet())
+                    assertEquals(2,fresh.choices.size)
+                }
+            }
             val chosen=runBlocking { cinema.watch(film,film.episodes.first()) }.choices.single { it.tab.name=="Chosen" }
             chosen.play()
             waitFor { model.screen.value is Screen.Playing }
@@ -2220,6 +2228,13 @@ class CinemaTest {
         val result=cinema.watch(film,null) { choices -> batches.add(choices.map { it.label }) }
         assertEquals(listOf(links.map { it.name }),batches)
         assertEquals(batches.single(),result.choices.map { it.label })
+        repeat(50) {
+            val current=cinema.watch(film,null,refresh=true)
+            assertFalse(current.partial)
+            assertEquals(batches.single(),current.choices.map { it.label })
+        }
+        cinema.videoIds[film.id]=AddonVideoRef(film.id,addon,links.drop(1),film.id)
+        assertEquals(99,cinema.watch(film,null,refresh=true).choices.size)
         model.exitLocal()
     }
 
@@ -2308,6 +2323,11 @@ class CinemaTest {
             assertTrue(progress.values.all { it=="Done" })
             assertFalse(result.partial)
             assertTrue(result.choices.single().label.contains("2019"))
+            repeat(50) {
+                val fresh=cinema.watch(film,null,refresh=true,status={step,_->assertNotEquals("Saved matches",step.label)})
+                assertFalse(fresh.partial)
+                assertEquals(result.choices.single().label,fresh.choices.single().label)
+            }
             val version=cinema.index.page(0).single { it.version.title.endsWith("2019)") }.version
             cinema.index.correct(version,"separate")
             assertTrue(cinema.watch(film,null).choices.isEmpty())

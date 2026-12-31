@@ -1672,7 +1672,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun watch(film:Film,ep:Installment?,preferred:EpisodeSource?=null,manual:Boolean=false,
-                      started:Long=android.os.SystemClock.elapsedRealtime()):Unit=with(d) {
+                      started:Long=android.os.SystemClock.elapsedRealtime(),refresh:Boolean=false,restoreTab:String?=null):Unit=with(d) {
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
@@ -1681,11 +1681,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         val auto = !manual && previous == null && rules.mode != SourceRules.ASK
         val picker = SourcePicker(d, CatalogPlay(film,ep).label, manageSources, cinema.preferences,
             waiting=previous!=null, automatic=auto, started=started, rules=rules,
-            canStart={ pages.isAttachedToWindow && model.screen.value === home }) { watch(film, ep, manual=true) }
+            restoreTab=restoreTab,canStart={ pages.isAttachedToWindow && model.screen.value === home }) { watch(film, ep, manual=true,refresh=true,restoreTab=it) }
         val dialog=picker.dialog
         // The resolver batches results before crossing to the main thread.
         picker.resolve {
-            cinema.watch(film,ep,preferred=previous,rules=rules,checks=picker.episodes,automatic=if(!auto) null else { choice, first ->
+            cinema.watch(film,ep,preferred=previous,rules=rules,refresh=refresh,checks=picker.episodes,automatic=if(!auto) null else { choice, first ->
                 withContext(Dispatchers.Main) {
                     if (pages.isAttachedToWindow && model.screen.value === home) picker.candidate(choice, first)
                 }

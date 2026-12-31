@@ -259,6 +259,7 @@ internal class Cinema(
         automatic: (suspend (WatchOption, Boolean) -> Unit)? = null,
         rules: SourceRules = preferences.rules(model.trackDefaults().audio),
         checks: EpisodeChecks = EpisodeChecks(),
+        refresh: Boolean = false,
         ready:suspend (List<WatchOption>)->Unit={}):WatchResult=supervisorScope {
         val matches=film.matches(episode)
         val assignedRequest=async(Dispatchers.IO) {
@@ -438,7 +439,7 @@ internal class Cinema(
                 catch (_: Exception) { ensureActive(); "Unavailable" }
                 if (result != "Done") serial.withLock { partial = true }
                 if (selected) results.complete(result == "Done")
-                if (announced) status(step, result)
+                if (announced || result!="Done" && tab!=null && refresh) status(step, result)
             }
         }
 
@@ -496,7 +497,9 @@ internal class Cinema(
             providerOrder = preferences.ordered(possible).withIndex().associate { it.value.key to it.index }
         }
         order(possible)
-        checkCandidate("Saved matches",null,{ Unit },fresh=false) {
+        // A refresh starts with an empty set. Cached rows can belong to a
+        // removed edition or an unavailable source and cannot confirm a match.
+        if(!refresh)checkCandidate("Saved matches",null,{ Unit },fresh=false) {
             sources.reconcile(index)
             for(match in matches) {
                 var offset=0
@@ -627,7 +630,7 @@ internal class Cinema(
                                         else SourceTracks(cut?.tracks ?: TrackLines(), lookup = {
                                             account.api.tracks(library,item.id,cut?.id)
                                         })
-                                    val key = tab.addon + "/" + item.id + "/" + cut?.id.orEmpty()
+                                    val key = positionDigest(tab.addon, library.id, item.id, cut?.id.orEmpty())
                                     val source=tab.serverSource(tab.addon,library.id,item.series.orEmpty(),
                                         cut?.height ?: 0,tracks.known)
                                     offer(key, WatchOption(item.name, Origin.SERVER,

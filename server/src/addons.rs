@@ -23,7 +23,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
@@ -266,8 +266,12 @@ impl View<'_> {
         if !self.s.permits(cap) {
             return json!([]);
         }
+        // A new selection ticket is randomized. Deduplicate on the original
+        // resource inside each authorized provider before issuing tickets.
+        let mut seen = HashSet::new();
         Value::Array(
             objects(list, 1000)
+                .filter(|row| row["url"].as_str().is_none_or(|url| seen.insert(url)))
                 .take(100)
                 .map(|row| {
                     let h = &row["behaviorHints"];
@@ -597,6 +601,7 @@ async fn legacy(
         return Err(fail());
     }
     let mut refusal = false;
+    let mut seen = HashSet::new();
     let mut items = vec![];
     for row in objects(&data["streams"], 1000) {
         let Some(url) = row["url"].as_str() else {
@@ -609,6 +614,9 @@ async fn legacy(
             .join("\n");
         if blocked(&full) {
             refusal = true;
+            continue;
+        }
+        if !seen.insert(url) {
             continue;
         }
         let Some(ticket) = view.grant(url, feature(kind), None) else {

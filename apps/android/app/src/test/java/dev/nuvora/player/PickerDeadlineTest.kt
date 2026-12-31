@@ -253,7 +253,7 @@ class PickerDeadlineTest {
             listOf("Done","Done","Unavailable","Timed out").forEachIndexed { i,state -> picker.status(steps[i],state) }
             picker.finish(true)
             shadowOf(Looper.getMainLooper()).idle()
-            assertTrue(picker.labels().contains("1 source"))
+            assertTrue(picker.labels().contains("1 source · Incomplete · Retry"))
             assertFalse(picker.labels().any { "failed" in it || "Timed out" in it })
             val expected=listOf(R.string.source_connection_empty,R.string.source_connection_unavailable,
                 R.string.source_connection_timeout)

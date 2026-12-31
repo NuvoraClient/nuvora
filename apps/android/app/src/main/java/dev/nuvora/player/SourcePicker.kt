@@ -29,7 +29,8 @@ internal class SourcePicker(
     started: Long = android.os.SystemClock.elapsedRealtime(),
     private val canStart: () -> Boolean = { true },
     private val rules: SourceRules = SourceRules(),
-    retry: () -> Unit
+    private var restoreTab:String?=null,
+    retry: (String?) -> Unit
 ) {
     private class Section(val box: LinearLayout, val heading: TextView, var count: Int = 0)
     private val tabs = ActionRow(d.context)
@@ -262,7 +263,7 @@ internal class SourcePicker(
                     val size=if(tv)dp(38) else WRAP
                     if(preferences?.orderLocked==false)addView(action(context.getString(R.string.source_order),R.drawable.ic_order,::reorder),
                         LinearLayout.LayoutParams(size,size).apply { marginEnd=dp(6) })
-                    addView(action("Refresh", R.drawable.ic_refresh) { close(); retry() },size,size)
+                    addView(action("Refresh", R.drawable.ic_refresh) { if(dialog.isShowing){ close(); retry(selected?.key) } }.apply { tag="refresh" },size,size)
                     addView(action("Close", R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(size, size).apply { marginStart = dp(6) })
                 }, 0)
                 stack(carousel().apply {
@@ -346,6 +347,7 @@ internal class SourcePicker(
     private fun addTab(tab: WatchTab?, index: Int = tabs.childCount) = with(d) {
         val button = button(tab?.name ?: "All", tab == selected) {
             if(selected==tab)return@button
+            restoreTab=null
             selected = tab
             for ((key, control) in buttons) {
                 val active = key == tab
@@ -404,6 +406,13 @@ internal class SourcePicker(
         if (reveal && tab !in buttons) {
             val earlier = sections.keys.takeWhile { it != tab }.count { it in buttons }
             addTab(tab, earlier + 1)
+            if(restoreTab==tab.key){
+                restoreTab=null
+                buttons[tab]?.let { control ->
+                    control.performClick()
+                    if(d.tv)control.requestFocus()
+                }
+            }
         }
         return section
     }
@@ -452,8 +461,8 @@ internal class SourcePicker(
         message.text = when {
             left > 0 -> (if (count > 0) "$total · " else "") + d.context.getString(R.string.source_checking_remaining, left)
             count > 0 && busy -> "$total    ·    Checking…"
-            count > 0 && (issue == "Timed out" || tab == null && expired) -> "$total · Timed out"
-            count > 0 && issue != null -> "$total · Some versions unavailable"
+            count > 0 && (issue == "Timed out" || tab == null && expired) -> "$total · Timed out · Incomplete · Retry"
+            count > 0 && (issue != null || tab==null && partial) -> "$total · Incomplete · Retry"
             count > 0 -> total
             busy -> "Checking sources…"
             tab != null -> issue ?: "No matching sources"
@@ -484,7 +493,7 @@ internal class SourcePicker(
     })
 
     fun status(step: WatchStep, state: String) = with(d) {
-        if (done) return@with
+        if (done || !dialog.isShowing) return@with
         step.tab?.let(::section)
         labels.getOrPut(step) { text("", 14).also { checks.stack(it, 2) } }
         if (state == "Checking…") pending.add(step) else pending.remove(step)
@@ -634,7 +643,7 @@ internal class SourcePicker(
     }
 
     fun show(choices: List<WatchOption>) = with(d) {
-        if (done) return@with
+        if (done || !dialog.isShowing) return@with
         // Batches are cumulative. Wait for a manual takeover before binding
         // cards or requesting track metadata that autoplay will never display.
         if (layout.parent == null) {
@@ -674,6 +683,10 @@ internal class SourcePicker(
         if (committed) return
         reveal()
         partial = partial || incomplete || issues.isNotEmpty()
+        if(partial) (layout.findViewWithTag<View>("refresh"))?.apply {
+            contentDescription="Retry"
+            if(android.os.Build.VERSION.SDK_INT>=26) tooltipText="Retry incomplete source checks"
+        }
         if (!expired && !backgroundChecks && jobs.isActive && episodes.remaining(null) > 0)
             return continueChecking()
         done = true
