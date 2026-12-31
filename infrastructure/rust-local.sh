@@ -7,6 +7,11 @@ engine=${CONTAINER_ENGINE:-docker}
 home=${NUVORA_RUST_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/nuvora-rust}
 source_dir=
 maintenance=()
+binary=target/debug/nuvora-server
+if [[ $# == 1 && $1 == --release ]]; then
+  binary=target/release/nuvora-server
+  shift
+fi
 if [[ $# == 2 && $1 == --from-pglite ]]; then
   source_dir=$(realpath -e "$2")
   test -f "$source_dir/database/PG_VERSION"
@@ -110,7 +115,7 @@ if (( ${#maintenance[@]} )); then
   target/debug/nuvora-server "${maintenance[@]}"
   exit
 fi
-target/debug/nuvora-server &
+"$binary" &
 server=$!
 wait "$server"
 server=

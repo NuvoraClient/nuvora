@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# The real-data library has its own home, user service and Docker volume.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+base="$HOME/.local/share/nuvora-shield-test"
+home="$base/server"
+unit=nuvora-library.service
+url=http://127.0.0.1:18787
+action=${1:-start}
+fail() { echo "$1" >&2; exit 1; }
+case "$action" in start|restart|stop|test|serve) ;; *) fail "Unknown server action." ;; esac
+mkdir -p "$base"
+[[ ! -L "$base" && -O "$base" && $(stat -c %a "$base") == 700 ]] || fail "The library home must be private (0700)."
+# The parent command holds this lock until the service has started.
+if [[ "$action" != serve ]]; then
+  exec 8<"$base"
+  flock -w 120 8 || fail "Another server command is still running."
+fi
+active() { systemctl --user is-active --quiet "$unit"; }
+stop() {
+  if active; then systemctl --user stop "$unit"; fi
+}
+if [[ "$action" == stop ]]; then
+  stop
+  echo "Stopped. Your library and accounts are saved."
+  exit 0
+fi
+
+# Refuse to initialize an empty replacement when a key or the volume disappears.
+if [[ -f "$base/instance" ]]; then
+  cmp -s "$base/instance" "$home/instance" &&
+    [[ -f "$home/volume" && -s "$home/media.key" && -s "$home/postgres.key" ]] ||
+    fail "Server data is missing or changed. Restore the matching library home before starting."
+  database="nuvora-local-$(cat "$base/instance")"
+  docker volume inspect "$database" >/dev/null 2>&1 ||
+    fail "Cannot find the saved database. Check Docker and the selected context."
+elif [[ -e "$base/provision.done" || -e "$base/instance" ]]; then
+  fail "Missing library identity. Restore the matching library home before starting."
+elif [[ "$action" == test ]]; then
+  fail "Start the persistent library with npm run server first."
+fi
+if [[ "$action" == serve ]]; then
+  export NUVORA_RUST_HOME="$home" NUVORA_PORT=18787 CONTAINER_ENGINE=docker
+  unset NUVORA_SETUP_CODE
+  if [[ -f "$base/setup.key" ]]; then
+    NUVORA_SETUP_CODE=$(cat "$base/setup.key")
+    export NUVORA_SETUP_CODE
+  fi
+  exec bash infrastructure/rust-local.sh --release
+fi
+
+# Never send the local credentials to an unrelated listener on the expected port.
+ready() {
+  local pid parent
+  pid=$(ss -Hlnpt 'sport = :18787' | sed -nE 's/.*127\.0\.0\.1:18787 .*"nuvora-server",pid=([0-9]+),.*/\1/p')
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  parent=$(systemctl --user show --value -p MainPID "$unit")
+  [[ "$parent" != 0 && $(ps -p "$pid" -o ppid= | tr -d ' ') == "$parent" ]] &&
+    curl --noproxy '*' -fs --max-time 3 "$url/health" >/dev/null
+}
+run_checks() {
+  ready || fail "The persistent server is offline. Run npm run server first."
+  [[ -f "$base/accounts.json" && ! -L "$base/accounts.json" ]] ||
+    fail "Configure the private accounts file as described in docs/local-library.md."
+  NODE_USE_ENV_PROXY=0 node tests/live-library.ts "$@" 3<"$base/accounts.json"
+}
+if [[ "$action" == test ]]; then
+  run_checks
+  exit
+fi
+
+# Docker can remove the temporary container while the user service survives.
+# Only relaunch it when the saved volume exists and the container is gone.
+if [[ "$action" == start && -n ${database:-} ]] && active && ! ready; then
+  running=$(docker ps -aq --filter "name=^/${database}$") ||
+    fail "Could not verify the saved database container."
+  if [[ -z "$running" ]]; then action=restart; fi
+fi
+
+if [[ "$action" == restart ]] || ! active; then
+  if ! active && [[ -n $(ss -Hln 'sport = :18787') ]]; then
+    fail "Port 18787 is already in use. The existing process was left alone."
+  fi
+  docker info >/dev/null 2>&1 || fail "Start Docker Engine and check your Docker permissions."
+  bash infrastructure/rust-local-build.sh --build-release
+  if [[ ! -e "$base/instance" && ! -e "$home/instance" && -f "$base/accounts.json" ]]; then
+    # Only the first start of a new installation may provision accounts.
+    if [[ ! -s "$base/setup.key" ]]; then openssl rand -hex 32 > "$base/setup.key"; fi
+    touch "$base/provision.pending"
+  fi
+  stop
+  systemd-run --user --quiet --collect --unit="$unit" --working-directory="$PWD" \
+    --property=KillMode=mixed --property=TimeoutStopSec=75s \
+    /bin/bash "$PWD/infrastructure/library-server.sh" serve
+fi
+for _ in {1..300}; do
+  if ready; then break; fi
+  active || fail "Server startup failed. Inspect the private user service journal for nuvora-library."
+  sleep 0.5
+done
+ready || fail "Server is still starting. Run npm run server again to check readiness."
+if [[ ! -e "$base/instance" ]]; then cp "$home/instance" "$base/instance"; fi
+if [[ -e "$base/provision.pending" ]]; then
+  run_checks --provision
+  mv "$base/provision.pending" "$base/provision.done"
+fi
+echo "Nuvora is running at $url"
+if [[ -f "$base/shield" ]]; then
+  # Reconnect only the selected, previously authorized TV. Keep its address private.
+  link_shield() {
+    local device expected actual
+    read -r device expected < "$base/shield" || return 1
+    [[ -n "$device" && -n "$expected" ]] || return 1
+    if ! adb -s "$device" get-state | grep -qx device; then
+      timeout 5 adb connect "$device" || return 1
+    fi
+    actual=$(timeout 5 adb -s "$device" shell getprop ro.serialno | tr -d '\r\n') || return 1
+    [[ "$actual" == "$expected" ]] || return 1
+    if adb -s "$device" reverse --list | grep -Eq ' tcp:18787 tcp:18787$'; then return 0; fi
+    adb -s "$device" reverse --no-rebind tcp:18787 tcp:18787
+  }
+  if link_shield >/dev/null 2>&1; then
+    echo "SHIELD forwarding is ready."
+  else
+    echo "SHIELD unavailable. Run npm run server again after reconnecting the TV." >&2
+  fi
+fi

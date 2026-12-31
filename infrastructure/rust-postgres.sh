@@ -2,6 +2,10 @@
 # Run a command against a private, disposable PostgreSQL 18 instance.
 set -euo pipefail
 if (( !$# )); then echo "Supply a command to run" >&2; exit 2; fi
+if [[ ${1##*/} == nuvora-server || ( ${1##*/} == cargo && ${2:-} == run ) ]]; then
+  echo "This runner deletes its database on exit. Use npm run server for a persistent library." >&2
+  exit 2
+fi
 engine=${CONTAINER_ENGINE:-docker}
 name=nuvora-rust-$(openssl rand -hex 10)
 export POSTGRES_PASSWORD=$(openssl rand -hex 32)
