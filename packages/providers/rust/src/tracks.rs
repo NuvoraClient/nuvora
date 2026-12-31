@@ -97,7 +97,7 @@ fn unpack(v: &Value) -> Value {
         v.clone()
     }
 }
-fn xtream(row: &Value) -> Value {
+pub(crate) fn xtream(row: &Value) -> Value {
     let fields = unpack(&row["info"]);
     let read = |k: &str| {
         let v = unpack(&fields[k]);

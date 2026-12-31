@@ -808,7 +808,9 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
         };
         // Stage and publish together. Interrupted or stale requests leave no
         // upload, memberships or partial episode set behind.
+        let mut metadata = std::collections::VecDeque::new();
         crate::catalog::append(app, async |conn| {
+            let _timer = app.lookups.publication();
             sqlx::query("INSERT INTO playlist_uploads(owner,token) VALUES($1,$2)")
                 .bind(owner)
                 .bind(&target.upload)
@@ -816,15 +818,38 @@ async fn expand(app: &Shared, h: &HeaderMap, owner: i32, list: i32, key: String)
                 .await?;
             let mut batch = Batch::managed(app, h, owner, &target.upload, 4, service.id, "xtream")
                 .stage_on(conn);
-            for row in rows {
+            for (row, info) in rows {
+                let address = crate::ingest::address(&row)?;
+                let fingerprint =
+                    crate::security::digest(&format!("{owner}|{}|{address}", service.id));
+                if metadata.len() >= crate::catalog::TRACK_LIMIT {
+                    metadata.pop_front();
+                }
+                metadata.push_back((
+                    crate::tracks::TrackKey {
+                        playlist: list,
+                        version: target.revision.ok_or(INTERNAL)?,
+                        revision: service.revision,
+                        fingerprint,
+                    },
+                    info,
+                ));
                 batch.push(row).await?;
             }
             batch.finish().await?;
-            playlists::managed(conn, &service, &target, Publication::Expand(&key))
-                .await
-                .map(|_| ())
+            playlists::managed(
+                conn,
+                &service,
+                &target,
+                Publication::Expand(&key, &app.lookups),
+            )
+            .await
+            .map(|_| ())
         })
         .await?;
+        for (key, info) in metadata {
+            app.lookups.remember(key, info);
+        }
     }
     Ok(Json(json!({"episodes":count})).into_response())
 }

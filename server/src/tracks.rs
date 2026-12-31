@@ -21,58 +21,65 @@ fn provider(app: &Shared, row: &sqlx::postgres::PgRow) -> ApiResult<Provider> {
         endpoint: decrypt(app, row.try_get("secret")?)?,
     })
 }
+// The playlist belongs to one profile. A refresh or a connection edit
+// creates a different key even when the address is reused.
+#[derive(Clone, Eq, PartialEq, Hash)]
+pub struct TrackKey {
+    pub playlist: i32,
+    pub version: i32,
+    pub revision: i32,
+    pub fingerprint: String,
+}
 async fn read(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> ApiResult {
     let owner = scoped(&app, &h).await?.0;
     if id <= 0 {
         return Err(INVALID);
     }
-    sqlx::query("SELECT catalog_pin($1,$2)")
-        .bind(owner)
-        .bind(id)
-        .execute(&app.db)
-        .await?;
-    let row = sqlx::query(include_str!("sql/tracks.sql"))
-        .bind(owner)
-        .bind(id)
-        .fetch_optional(&app.db)
-        .await?
-        .ok_or(Error(404, "Media unavailable"))?;
-    let mut reference = None;
-    let provider = provider(&app, &row)?;
-    if provider.kind == "xtream"
-        && let Some(series) = row.try_get::<Option<String>, _>("series")?
-    {
-        reference = sqlx::query_scalar::<_, String>(
-            "SELECT ref FROM playlist_shows WHERE playlist=$1 AND series=$2",
-        )
-        .bind(row.try_get::<i32, _>("playlist")?)
-        .bind(series)
-        .fetch_optional(&app.db)
-        .await?;
-    }
-    let bad = || Error(502, "Track information unavailable");
-    let raw = app.vault.open(row.try_get("address")?).map_err(|_| bad())?;
-    let address = if raw.starts_with('{') {
-        serde_json::from_str::<Value>(&raw).map_err(|_| bad())?["url"]
-            .as_str()
-            .ok_or_else(bad)?
-            .to_owned()
-    } else {
-        raw
+    let row = crate::catalog::interactive(&app, async |conn| {
+        sqlx::query(include_str!("sql/tracks.sql"))
+            .bind(owner)
+            .bind(id)
+            .fetch_optional(conn)
+            .await?
+            .ok_or(Error(404, "Media unavailable"))
+    })
+    .await?;
+    let key = TrackKey {
+        playlist: row.try_get("playlist")?,
+        version: row.try_get("version")?,
+        revision: row.try_get("revision")?,
+        fingerprint: row.try_get("fingerprint")?,
     };
-    let info = tokio::time::timeout(
-        Duration::from_millis(4500),
-        tracks::read(
-            &provider,
-            &address,
-            row.try_get::<Option<&str>, _>("provider")?
-                .unwrap_or_default(),
-            reference.as_deref(),
-        ),
-    )
-    .await
-    .map_err(|_| bad())?
-    .map_err(|_| bad())?;
+    let info = app
+        .lookups
+        .tracks(owner, key, async || {
+            let provider = provider(&app, &row)?;
+            let reference: Option<String> = row.try_get("reference")?;
+            let bad = || Error(502, "Track information unavailable");
+            let raw = app.vault.open(row.try_get("address")?).map_err(|_| bad())?;
+            let address = if raw.starts_with('{') {
+                serde_json::from_str::<Value>(&raw).map_err(|_| bad())?["url"]
+                    .as_str()
+                    .ok_or_else(bad)?
+                    .to_owned()
+            } else {
+                raw
+            };
+            tokio::time::timeout(
+                Duration::from_millis(4500),
+                tracks::read(
+                    &provider,
+                    &address,
+                    row.try_get::<Option<&str>, _>("provider")?
+                        .unwrap_or_default(),
+                    reference.as_deref(),
+                ),
+            )
+            .await
+            .map_err(|_| bad())?
+            .map_err(|_| bad())
+        })
+        .await?;
     Ok(([("cache-control", "private, no-store")], Json(info)).into_response())
 }
 pub fn report(app: Shared, owner: i32, id: i32, seconds: f64, watched: bool, revision: i32) {

@@ -1,5 +1,7 @@
 SELECT /* catalog.shows */ row_to_json(v) FROM (
-  SELECT t.ref,t.title,t.code,t.category,t.provider
+  SELECT t.ref,t.title,t.code,t.category,t.provider,t.series,
+    EXISTS(SELECT FROM active_items i WHERE i.playlist=t.playlist AND i.series=t.series
+      AND i.kind='episode' LIMIT 1) AS expanded
   FROM library_shows t JOIN playlists p ON p.id=t.playlist
   WHERE p.owner=$1 AND p.enabled AND t.playlist=$2 AND t.ref>$3
     AND (p.connection IS NULL OR EXISTS (

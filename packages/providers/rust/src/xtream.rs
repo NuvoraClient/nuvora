@@ -368,7 +368,7 @@ pub fn validated<'a>(
         }
     }
 }
-pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<Value>> {
+pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<(Value, Value)>> {
     let base = prefix(p, "series")?;
     let response = request(
         p,
@@ -418,7 +418,7 @@ pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<Va
                 .filter(|s| s.starts_with("tmdb:"))
                 .map(|s| format!("{s}:{season}:{episode}"))
                 .unwrap_or_default();
-            entries.push(json!({"title":title.chars().take(512).collect::<String>(),"providerId":provider,"group":show["category"],"categoryId":show["code"].as_str().and_then(|s|s.get(2..)).unwrap_or(""),"series":series,"season":season,"episode":episode,"kind":"episode","url":link(&base,&key,&text(&row["container_extension"],250))}));
+            entries.push((json!({"title":title.chars().take(512).collect::<String>(),"providerId":provider,"group":show["category"],"categoryId":show["code"].as_str().and_then(|s|s.get(2..)).unwrap_or(""),"series":series,"season":season,"episode":episode,"kind":"episode","url":link(&base,&key,&text(&row["container_extension"],250))}),crate::tracks::xtream(row)));
             valid(entries.len() <= 25000)?;
         }
     }

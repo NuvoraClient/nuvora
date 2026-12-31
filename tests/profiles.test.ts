@@ -845,6 +845,8 @@ test("profiles separate authentication, shared libraries, permissions and admini
       assert.equal(movie.duration, 5400);
       assert.equal(movie.mode, "full");
       const tracksPath = "media/" + movie.id + "/tracks";
+      const materialized = () => db.query("SELECT id FROM media WHERE id=$1", [movie.id]);
+      assert.deepEqual(await materialized(), []);
       await call(admin, tracksPath, undefined, 404);
       assert.deepEqual(await call(alice.cookie, tracksPath), {
         video: { width: 3840, height: 2160, codec: "hevc", range: "doviwithhdr10", fps: 23.976 },
@@ -853,6 +855,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
           { codec: "aac", channels: 2, language: "fra" },
         ],
       });
+      assert.deepEqual(await materialized(), []);
       assert.equal(byTitle("Fixture fallback")?.provider, "tmdb:123");
       assert.equal(byTitle("Fixture unknown")?.provider, "");
       assert.equal(byTitle("Fixture S01E02 Followup")?.provider, "tt2345678:1:2");
@@ -1147,9 +1150,20 @@ test("profiles separate authentication, shared libraries, permissions and admini
           assert.equal(show.provider, "tmdb:459");
           const byId = await call(alice.cookie, shows + "?kind=episode&q=other&provider=tmdb:459");
           assert.deepEqual(byId.items, [show]);
+          const expanded = async () =>
+            (
+              await call(alice.cookie, "library/matches", {
+                kind: "series",
+                playlist: row.id,
+                title: "Garden",
+                providers: ["tmdb:459"],
+              })
+            ).items[0].expanded;
+          assert.equal(await expanded(), false);
           for (let i = 0; i < 2; i++)
             assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
           assert.equal(episodeRequests, 1);
+          assert.equal(await expanded(), true);
           const match =
             "library/versions?after=0&word=other&providers=tmdb:459:1:1&playlist=" + row.id;
           const found = (await call(alice.cookie, match)).items;
@@ -1167,6 +1181,8 @@ test("profiles separate authentication, shared libraries, permissions and admini
             (await call(alice.cookie, "library?playlist=" + row.id)).items[0].title,
             "Garden S01E01 Pilot",
           );
+          await call(admin, "media/" + pilot.id + "/tracks", undefined, 404);
+          assert.equal(episodeRequests, 1);
           // Missing timestamps invalidate exactly the expanded show, without restaging it.
           const stagedBefore = await db.query("SELECT last_value FROM playlist_stage_seq_seq");
           assert.deepEqual(
@@ -1183,6 +1199,8 @@ test("profiles separate authentication, shared libraries, permissions and admini
             [],
           );
           assert.deepEqual((await call(alice.cookie, match)).items, []);
+          assert.equal(await expanded(), false);
+          await call(alice.cookie, "media/" + pilot.id + "/tracks", undefined, 404);
           const beforeReload = episodeRequests;
           assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
           assert.equal((await call(alice.cookie, match)).items.length, 1);

@@ -111,7 +111,11 @@ impl Lookup {
                 .bind(&self.exclude)
                 .bind(&self.corrected)
         };
-        let mut items = rows(app, query).await?;
+        let mut items: Vec<Value> = interactive(app, async move |conn| {
+            let _timer = Measurement(&app.lookups.match_us, Instant::now());
+            Ok(query.fetch_all(conn).await?)
+        })
+        .await?;
         if self.kind != "series" {
             for item in &mut items {
                 if item["connection"].is_null() {
@@ -129,11 +133,16 @@ impl Lookup {
 enum Check {
     Matches(Lookup),
     Episodes(i32, String),
+    Tracks(crate::tracks::TrackKey),
 }
 type Reading = OnceCell<ApiResult<Value>>;
 #[derive(Default)]
 pub struct Lookups {
     pending: Mutex<HashMap<(i32, Check), Weak<Reading>>>,
+    metadata: Mutex<std::collections::VecDeque<(Instant, crate::tracks::TrackKey, Value)>>,
+    publication_us: AtomicU64,
+    reconciliation_us: AtomicU64,
+    match_us: AtomicU64,
     reads: AtomicU64,
     appends: AtomicU64,
     shared: AtomicU64,
@@ -145,6 +154,7 @@ pub struct Lookups {
     timeouts: AtomicU64,
     interrupted: AtomicU64,
 }
+pub const TRACK_LIMIT: usize = 512;
 pub struct Measurement<'a>(&'a AtomicU64, Instant);
 impl Drop for Measurement<'_> {
     fn drop(&mut self) {
@@ -153,6 +163,50 @@ impl Drop for Measurement<'_> {
     }
 }
 impl Lookups {
+    pub fn remember(&self, key: crate::tracks::TrackKey, info: Value) {
+        if let Ok(mut cache) = self.metadata.lock() {
+            if cache.len() >= TRACK_LIMIT {
+                cache.pop_front();
+            }
+            cache.push_back((Instant::now(), key, info));
+        }
+    }
+    pub async fn tracks(
+        &self,
+        owner: i32,
+        key: crate::tracks::TrackKey,
+        fetch: impl AsyncFnOnce() -> ApiResult<Value>,
+    ) -> ApiResult<Value> {
+        let read = self.acquire(owner, Check::Tracks(key.clone()))?;
+        let result = read
+            .get_or_init(|| async {
+                {
+                    let mut cache = self.metadata.lock().map_err(|_| INTERNAL)?;
+                    while cache
+                        .front()
+                        .is_some_and(|(at, _, _)| at.elapsed() >= Duration::from_secs(120))
+                    {
+                        cache.pop_front();
+                    }
+                    if let Some((_, _, info)) = cache.iter().rev().find(|(_, k, _)| k == &key) {
+                        return Ok(info.clone());
+                    }
+                }
+                let _timer = self.provider();
+                let info = fetch().await?;
+                self.remember(key, info.clone());
+                Ok(info)
+            })
+            .await;
+        result.as_ref().cloned().map_err(|e| Error(e.0, e.1))
+    }
+    pub fn publication(&self) -> Measurement<'_> {
+        Measurement(&self.publication_us, Instant::now())
+    }
+    pub fn reconciliation(&self) -> Measurement<'_> {
+        Measurement(&self.reconciliation_us, Instant::now())
+    }
+
     pub fn provider(&self) -> Measurement<'_> {
         Measurement(&self.provider_us, Instant::now())
     }
@@ -162,6 +216,9 @@ impl Lookups {
 
     pub fn counters(&self) -> Value {
         json!({"reads":self.reads.load(Relaxed),"appends":self.appends.load(Relaxed),"shared":self.shared.load(Relaxed),
+            "publicationMs":self.publication_us.load(Relaxed)/1000,
+            "reconciliationMs":self.reconciliation_us.load(Relaxed)/1000,
+            "matchSqlUs":self.match_us.load(Relaxed),
             "databaseMs":self.database_us.load(Relaxed)/1000,"providerMs":self.provider_us.load(Relaxed)/1000,
             "expansionWaitMs":self.expansion_wait_us.load(Relaxed)/1000,
             "poolWaitMs":self.wait_us.load(Relaxed)/1000,"busy":self.busy.load(Relaxed),
@@ -309,7 +366,8 @@ async fn transaction<T>(
     }
     // Cache the parsed statement on this connection. Keep parameter-specific
     // plans for partial indexes, playlist filters and generation pruning.
-    sqlx::query("SELECT set_config('plan_cache_mode','force_custom_plan',true), set_config('statement_timeout',
+    // JIT compilation alone can exceed the entire interactive page budget.
+    sqlx::query("SELECT set_config('plan_cache_mode','force_custom_plan',true), set_config('jit','off',true), set_config('statement_timeout',
         CASE WHEN current_setting('statement_timeout')::interval > interval '0 seconds' AND current_setting('statement_timeout')::interval < interval '3 seconds'
             THEN current_setting('statement_timeout') ELSE '3s' END,true),
         set_config('client_connection_check_interval','250ms',true)")
@@ -332,5 +390,57 @@ async fn transaction<T>(
             Err(Error(504, "Source check timed out"))
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracks::TrackKey;
+
+    #[tokio::test]
+    async fn simultaneous_tracks_share_a_fetch_and_new_revisions_miss() {
+        let checks = Lookups::default();
+        let key = TrackKey {
+            playlist: 1,
+            version: 2,
+            revision: 3,
+            fingerprint: "one".into(),
+        };
+        let fetch = async || {
+            tokio::task::yield_now().await;
+            Ok(json!({"video":{"height":720}}))
+        };
+        let miss = async || Err(INTERNAL);
+        let (a, b) = tokio::join!(biased; checks.tracks(1,key.clone(),fetch),checks.tracks(1,key.clone(),miss));
+        assert_eq!(a.unwrap(), b.unwrap());
+        assert_eq!(checks.shared.load(Relaxed), 1);
+        assert!(checks.tracks(1, key.clone(), miss).await.is_ok());
+        for changed in [
+            TrackKey {
+                version: 4,
+                ..key.clone()
+            },
+            TrackKey {
+                revision: 4,
+                ..key.clone()
+            },
+            TrackKey {
+                playlist: 2,
+                ..key.clone()
+            },
+        ] {
+            assert!(checks.tracks(1, changed, miss).await.is_err());
+        }
+        for version in 10..10 + TRACK_LIMIT as i32 {
+            checks.remember(
+                TrackKey {
+                    version,
+                    ..key.clone()
+                },
+                json!({}),
+            );
+        }
+        assert!(checks.tracks(1, key, miss).await.is_err());
     }
 }

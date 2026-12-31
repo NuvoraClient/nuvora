@@ -967,7 +967,7 @@ pub struct Target {
 }
 pub enum Publication<'a> {
     Refresh(Option<&'a [String]>, &'a Changes, Option<&'a Groups>),
-    Expand(&'a str),
+    Expand(&'a str, &'a crate::catalog::Lookups),
 }
 pub(crate) async fn assignment(
     tx: &mut PgConnection,
@@ -1036,7 +1036,7 @@ pub async fn managed(
 ) -> ApiResult<i32> {
     let owner = target.owner;
     let enabled = assignment(tx, service, owner).await?;
-    let append = matches!(mode, Publication::Expand(_));
+    let append = matches!(mode, Publication::Expand(..));
     let mut patch = None;
     let mut full = vec![];
     let update = match mode {
@@ -1051,7 +1051,7 @@ pub async fn managed(
                 change.mixed || change.full[n] || !change.keys[n].is_empty()
             }))
         }
-        Publication::Expand(_) => vec!["episode"],
+        Publication::Expand(..) => vec!["episode"],
     };
     let kinds = update.as_slice();
     // Only reuse a published catalog after rechecking the profile grant,
@@ -1123,7 +1123,7 @@ pub async fn managed(
     };
     publish(tx, owner, id, &target.upload, append, kinds, patch.as_ref()).await?;
     match mode {
-        Publication::Expand(reference) => {
+        Publication::Expand(reference, _) => {
             sqlx::query("INSERT INTO playlist_shows(playlist,ref,title,code,category,poster,provider,series,source_revision,modified,art_key)
                SELECT * FROM catalog_series_rows WHERE playlist=$1 AND ref=$2 ON CONFLICT DO NOTHING")
                 .bind(id).bind(reference).execute(&mut *tx).await?;
@@ -1135,6 +1135,10 @@ pub async fn managed(
                 .bind(id).bind(stamp).execute(&mut *tx).await?;
         }
     }
+    let _reconciliation = match mode {
+        Publication::Expand(_, counters) => Some(counters.reconciliation()),
+        _ => None,
+    };
     if append {
         sqlx::query(include_str!("sql/append-reconcile.sql"))
             .execute(&mut *tx)
