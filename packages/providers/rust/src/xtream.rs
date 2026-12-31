@@ -377,6 +377,10 @@ pub async fn episodes(p: &Provider, show: &Value, series: &str) -> Result<Vec<(V
     )
     .await?;
     let data: Value = serde_json::from_slice(&bounded(response, 64 << 20).await?)?;
+    // Some panels serialize an empty season map as a JSON array.
+    if data["episodes"].as_array().is_some_and(Vec::is_empty) {
+        return Ok(Vec::new());
+    }
     let seasons = data["episodes"].as_object().context("Missing seasons")?;
     let mut entries = vec![];
     for (key, rows) in seasons {

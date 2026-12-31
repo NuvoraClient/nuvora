@@ -247,6 +247,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
         guides = 0;
       let reports = 0;
       let episodeRequests = 0;
+      let episodeReply: string | undefined;
       let modified: number | undefined;
       let movieName = "Harbor";
       let moviePadding = 0;
@@ -344,6 +345,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
               );
             case "get_series_info":
               episodeRequests++;
+              if (episodeReply) return res.end(episodeReply);
               return res.end(
                 JSON.stringify({
                   episodes: {
@@ -1160,9 +1162,18 @@ test("profiles separate authentication, shared libraries, permissions and admini
               })
             ).items[0].expanded;
           assert.equal(await expanded(), false);
+          episodeReply = "{}";
+          await call(alice.cookie, shows + "/12/episodes", {}, 502);
+          for (const episodes of [[], {}]) {
+            episodeReply = JSON.stringify({ episodes });
+            assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 0);
+            assert.equal(await expanded(), false);
+          }
+          episodeReply = undefined;
+          const beforeEpisodes = episodeRequests;
           for (let i = 0; i < 2; i++)
             assert.equal((await call(alice.cookie, shows + "/12/episodes", {})).episodes, 1);
-          assert.equal(episodeRequests, 1);
+          assert.equal(episodeRequests, beforeEpisodes + 1);
           assert.equal(await expanded(), true);
           const match =
             "library/versions?after=0&word=other&providers=tmdb:459:1:1&playlist=" + row.id;
@@ -1182,7 +1193,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
             "Garden S01E01 Pilot",
           );
           await call(admin, "media/" + pilot.id + "/tracks", undefined, 404);
-          assert.equal(episodeRequests, 1);
+          assert.equal(episodeRequests, beforeEpisodes + 1);
           // Missing timestamps invalidate exactly the expanded show, without restaging it.
           const stagedBefore = await db.query("SELECT last_value FROM playlist_stage_seq_seq");
           assert.deepEqual(
