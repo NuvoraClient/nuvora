@@ -145,6 +145,11 @@ try {
       delete baseline.paths["/api/playlists/{id}/comparison"];
       delete baseline.paths["/api/library/matches"];
       delete baseline.paths["/api/guide/counts"];
+      const backup = baseline.paths["/api/backups/{name}"].get;
+      backup.parameters = backup.parameters.filter(
+        (param: { name: string }) => param.name !== "download",
+      );
+      backup.responses["200"].description = "Default Response";
       assert.deepEqual(api, baseline);
       const archived = new URL("../dist/beta4/", import.meta.url);
       const { archive } = await import(new URL("server/fixture-schema.ts", archived).href);

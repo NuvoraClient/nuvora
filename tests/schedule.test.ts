@@ -17,6 +17,14 @@ test("clock schedules follow local weekdays and skip a missing daylight-saving h
     next("15 * * * *", "Asia/Kathmandu", "2026-01-01T04:30:10Z"),
     "2026-01-01T05:30:00.000Z",
   );
+  assert.equal(
+    next("45 2 * * *", "Australia/Lord_Howe", "2026-10-03T15:15:00Z"),
+    "2026-10-03T15:45:00.000Z",
+  );
+  assert.equal(
+    next("45 1 * * *", "Australia/Lord_Howe", "2026-04-04T14:45:00Z"),
+    "2026-04-04T15:15:00.000Z",
+  );
   assert.equal(next("0 0 * * *", "UTC", "2026-12-31T23:59:59Z"), "2027-01-01T00:00:00.000Z");
 });
 

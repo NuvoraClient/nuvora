@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm, stat, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import jsQR from "jsqr";
@@ -85,7 +85,8 @@ try {
     "0",
     join(web, "station.m3u8"),
   ]);
-  candidate = await rustProcess(root, { NUVORA_SETUP_CODE: setupCode });
+  const home = join(root, "private");
+  candidate = await rustProcess(root, { NUVORA_SETUP_CODE: setupCode, NUVORA_HOME: home });
   const url = candidate.base;
   async function open(width = 1280) {
     const profile = await browser.newContext({ viewport: { width, height: 800 } });
@@ -239,7 +240,28 @@ try {
   const download = admin.waitForEvent("download");
   await admin.getByRole("button", { name: "Create and download" }).click();
   assert.match((await download).suggestedFilename(), /^manual-.*\.nuvora$/);
+  assert.match((await download).url(), /\/api\/backups\/manual-.*\.nuvora\?download=1$/);
   await backups.getByText("Encrypted backup created.").waitFor();
+  // Extend the disposable archive past the inline ceiling. Its authenticated
+  // contents are restored to the original length before previewing it.
+  const path = join(home, "backups", (await download).suggestedFilename());
+  const originalBytes = (await stat(path)).size;
+  const size = 129 * 1024 * 1024;
+  await truncate(path, size);
+  const session = await admin.context().newCDPSession(admin);
+  const heap = async () => {
+    const usage = await session.send("Runtime.getHeapUsage");
+    return usage.usedSize + usage.backingStorageSize;
+  };
+  const beforeDownload = await heap();
+  const large = admin.waitForEvent("download");
+  await backups.getByRole("button", { name: "Download", exact: true }).click();
+  assert.equal((await stat(await (await large).path())).size, size);
+  const growth = (await heap()) - beforeDownload;
+  console.log("Dashboard heap and backing store change in bytes", growth);
+  assert.ok(growth < size / 4);
+  await session.detach();
+  await truncate(path, originalBytes);
   await backups.getByRole("button", { name: "Restore", exact: true }).click();
   await passphrase.fill(archivePass);
   await admin.getByRole("button", { name: "Preview import" }).click();
@@ -824,6 +846,33 @@ try {
   const filter = admin.getByLabel("Filter accounts");
   const sort = admin.getByLabel("Sort accounts");
   const names = admin.locator(".account-title strong");
+  await db.query(
+    `INSERT INTO accounts(username,password)
+     SELECT 'bulk_'||n,'unused' FROM generate_series(1,10000) n`,
+  );
+  const slow = (url: URL) =>
+    url.pathname === "/api/users/page" && url.searchParams.get("q") === "bulk_1";
+  const release = Promise.withResolvers<void>();
+  await admin.route(
+    slow,
+    async (route) => {
+      const response = await route.fetch();
+      await release.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const pendingSearch = admin.waitForRequest((req) => slow(new URL(req.url())));
+  await directory.fill("bulk_1");
+  await pendingSearch;
+  const cancelled = admin.waitForEvent("requestfailed", (req) => slow(new URL(req.url())));
+  await directory.fill("bulk_");
+  await admin.getByText("Page 1 of 1000").waitFor();
+  release.resolve();
+  await cancelled;
+  assert.equal(await names.count(), 10);
+  await admin.getByText("Page 1 of 1000").waitFor();
+  await db.query("DELETE FROM accounts WHERE username LIKE 'bulk%'");
   await admin.route(
     (url) => url.pathname === "/api/users/page" && url.searchParams.get("q") === "TEAM_",
     (route) =>
@@ -894,7 +943,31 @@ try {
   await count.getByText("16", { exact: true }).waitFor();
   await admin.setViewportSize({ width: 1280, height: 800 });
   await capture(admin, "overview");
+  // Index jobs can outlive the upgrade. Feed two active readings and a
+  // finished one, then verify neither idle nor closed views keep polling.
+  let overviewReads = 0;
+  await admin.route("**/api/overview", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    delete json.libraryUpgrade;
+    json.libraryImports.pendingIndexes = [2, 1, 0, 2][overviewReads++] ?? 0;
+    await route.fulfill({ response, json });
+  });
+  const indexing = overview
+    .locator("dl > div")
+    .filter({ hasText: "Catalogs indexing" })
+    .locator("dd");
+  await overview.getByRole("button", { name: "Refresh" }).click();
+  for (const n of ["2", "1", "0"])
+    await indexing.getByText(n, { exact: true }).waitFor({ timeout: 10000 });
+  await admin.waitForTimeout(5200);
+  assert.equal(overviewReads, 3);
+  await overview.getByRole("button", { name: "Refresh" }).click();
+  await indexing.getByText("2", { exact: true }).waitFor();
   await overview.getByLabel("Close overview").click();
+  await admin.waitForTimeout(5200);
+  assert.equal(overviewReads, 4);
+  await admin.unroute("**/api/overview");
   await admin.mouse.move(0, 0);
   await capture(admin, "directory");
   await admin.getByRole("button", { name: "Profiles", exact: true }).click();

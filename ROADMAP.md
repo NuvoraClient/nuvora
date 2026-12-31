@@ -6,7 +6,8 @@
 - [x] Verify playback cleanup and source check scheduling.
 - [x] Verify Xtream compatibility and visible metadata lifetime.
 - [x] Stream encrypted archives, stage identifier mappings and verify rollback at the configured limit.
-- [ ] Check large shared installations, Dashboard indexing updates and fractional clock transitions. Keep new feature work paused.
+- [x] Verify [shared recovery through 2.6 million titles](docs/catalog-performance.md#stabilization-measurements), pending-index polling, stale request cancellation and fractional clock transitions.
+- [ ] Keep feature work paused. Repeat on native arm64 and physical touch devices and verify extended playback. The existing one-million-row provider response limit still applies.
 
 ## Nuvora Server beta 5
 
@@ -27,7 +28,7 @@ The native image scans, paired release workloads and playback soak below describ
 - [x] Keep a [persistent local library](docs/local-library.md) on port 18787. Verify database identity across container replacement, direct SHIELD access over LAN without ADB forwarding, both test accounts and PIN unlock. Keep fixture suites separate.
 - [x] Search remaining episode versions automatically while viewers browse. Show progress and distinguish empty connections from failed checks on focus, tap and hover.
 - [x] Deploy the bounded source picker to the SHIELD and local service. Verify cached matches, duplicate-heavy series, incremental results, D-pad focus, metadata-only reads and playback. See [live measurements](docs/catalog-performance.md#live-picker-measurements).
-- [ ] Resolve HTTP 413 during large backup recovery, then profile refresh downloads, temporary writes and background indexing before release qualification.
+- [x] Resolve HTTP 413 during large backup recovery and measure refresh downloads, temporary writes and background indexing on disposable installations.
 - [ ] Reach five seconds for one million usable titles with the same resource budget. Measure foreground work separately from search readiness and total database cost.
 - [ ] Qualify rebuilding, disk headroom and concurrent viewer latency on large existing installations with real providers. Check full downloads, mixed personal lineups and large replacements under load.
 - [ ] Repeat the updated picker checks with a large authorized managed Xtream source on physical phone and tablet hardware before shipping the Android build. Repeat image qualification on native arm64 before server publication.

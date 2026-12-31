@@ -173,16 +173,18 @@ function Readings() {
     return () => pending.current?.abort();
   }, [load]);
   const upgrade = data?.libraryUpgrade;
+  const active = Boolean(
+    data?.libraryImports?.pendingIndexes ||
+      upgrade?.running ||
+      upgrade?.pending ||
+      upgrade?.retrying ||
+      upgrade?.cleanupEntries,
+  );
   useEffect(() => {
-    if (
-      !upgrade ||
-      loading ||
-      !(upgrade.running || upgrade.pending || upgrade.retrying || upgrade.cleanupEntries)
-    )
-      return;
+    if (!active || loading) return;
     const timer = setTimeout(load, 5000);
     return () => clearTimeout(timer);
-  }, [upgrade, loading, load]);
+  }, [active, loading, load]);
   return (
     <>
       <div className="bar">

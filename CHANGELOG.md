@@ -4,6 +4,7 @@
 
 [Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 59. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Dashboard Overview keeps updating while search indexes build. Clock schedules on Android, the Dashboard and Nuvora Server now handle half-hour daylight saving changes.
 - The Dashboard streams encrypted backup downloads. Server archives default to 8 GiB. Restore stages media references in PostgreSQL and restores Live TV history on existing channels.
 - Xtream imports now read indexed season arrays as well as named seasons. Empty results skip redundant searches and completed searches keep visible track lookups alive.
 - Playback links survive temporary cleanup errors. Android continues checking editions when an individual provider stalls.

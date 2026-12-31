@@ -27,6 +27,14 @@ class RefreshTest {
     private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/channel"
     private fun library() = LocalLibrary(app) { key }
 
+    @Test fun halfHourTransitionsPreserveSkippedAndRepeatedClockSlots() {
+        fun instant(s:String)=java.time.Instant.parse(s).toEpochMilli()
+        val spring=ClockSchedule("45 2 * * *","Australia/Lord_Howe")
+        val fall=ClockSchedule("45 1 * * *","Australia/Lord_Howe")
+        assertEquals(instant("2026-10-03T15:45:00Z"),spring.next(instant("2026-10-03T15:15:00Z")))
+        assertEquals(instant("2026-04-04T15:15:00Z"),fall.next(instant("2026-04-04T14:45:00Z")))
+    }
+
     @Test fun clockRefreshPersistsSeparatelyAndSkipsMissingLocalTime() {
         val row=create()
         val rule=ClockSchedule("30 2 * * 0","Europe/Berlin")

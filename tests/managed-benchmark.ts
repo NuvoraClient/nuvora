@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -569,7 +569,25 @@ async function runBenchmark() {
         ?.last_value,
     );
   const before = await seq();
-  await measure("unchanged managed refresh", refresh, 1, 1);
+  await measuredRefresh("unchanged managed refresh");
+  const showSql = await readFile(
+    new URL("../server/src/sql/matching-shows.sql", import.meta.url),
+    "utf8",
+  );
+  const plan = await db.query<{ "QUERY PLAN": string }>(
+    `EXPLAIN (ANALYZE,BUFFERS,TIMING OFF) ${showSql}`,
+    [1, playlist, "", ["tmdb:1000001"], "Series 1"],
+  );
+  console.log({
+    seriesScans: plan
+      .map((row) => row["QUERY PLAN"].trim())
+      .filter(
+        (line) =>
+          line.includes("Scan ") ||
+          line.includes("temp written") ||
+          line.startsWith("Execution Time"),
+      ),
+  });
   assert.deepEqual(await seq(), before);
   assert.equal(lists, 4);
   assert.equal(conditional, validators ? 2 : 0);

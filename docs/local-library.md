@@ -35,7 +35,7 @@ Keep provider names, addresses, account details, identifiers, titles, raw API re
 
 ## Source picker checks
 
-Run `npm run test:picker` against the existing service. The command verifies the configured listeners, uses temporary sign-ins and reports first requests, 30 warm exact checks per available media type, duplicate counts, server counter differences and PostgreSQL resource snapshots. It requires Docker, cgroup v2 and the private test accounts. It never prints individual matches. The default run reads the catalog only.
+Run `npm run test:picker` against the existing service. The command verifies the configured listeners, uses temporary sign-ins and reports 30 warm Home reads after one warm-up, first picker requests, 30 warm exact checks per available media type, duplicate counts, server counter differences and PostgreSQL resource snapshots. It requires Docker, cgroup v2 and the private test accounts. It never prints individual matches. The default run reads the catalog only.
 
 - Add `-- --tracks` to request the same managed details twice concurrently. Compare physical media and pin counts before and after.
 - Add `-- --expand` to publish up to three uncached versions from an assigned duplicate series through the normal provider API. These are real library additions. The first episode may be absent.

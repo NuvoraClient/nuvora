@@ -19,11 +19,12 @@ data class ClockSchedule(val cron: String, val zone: String) {
     fun next(afterMillis: Long): Long {
         val clock = Calendar.getInstance(TimeZone.getTimeZone(zone))
         clock.timeInMillis = (afterMillis / 60000 + 1) * 60000
-        repeat(24 * 16) {
+        // Check both half-hours across 30-minute daylight saving changes.
+        repeat(48 * 16) {
             val delta = (minute - clock.get(Calendar.MINUTE) + 60) % 60
             if (delta == 0 && (hour == null || clock.get(Calendar.HOUR_OF_DAY) == hour) &&
                 clock.get(Calendar.DAY_OF_WEEK) - 1 in days) return clock.timeInMillis
-            clock.add(Calendar.MINUTE, if (delta == 0) 60 else delta)
+            clock.add(Calendar.MINUTE, if (delta % 30 == 0) 30 else delta % 30)
         }
         error("No matching time for schedule")
     }

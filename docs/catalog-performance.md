@@ -2,7 +2,7 @@
 
 For measurements on this workstation, [start the saved library](local-library.md) with `npm run server` and run `npm test`. Report only counts, timings and status. The synthetic benchmarks below use separate databases.
 
-To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve an already expanded series and episode in two match calls per playlist. Ready choices remain playable. One 45-second deadline covers the initial Android check, including queued work. The picker automatically checks remaining editions in batches of up to three, rotating between playlists. Each batch has its own 45 seconds. The total search can take longer on a series with many editions. A hard deadline stops the queue and leaves current results playable. Closing the picker or choosing **Refresh** cancels its calls.
+To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve an already expanded series and episode in two match calls per playlist. Ready choices remain playable. One 45-second deadline covers the initial Android check, including queued work. Two workers rotate between playlists, taking the next edition as soon as a slot opens. Each background check has its own 45 seconds. A timeout leaves existing results playable and the other checks running. Closing the picker or choosing **Refresh** cancels its calls.
 
 On [schema 59](#schema-59-measurements), a million synthetic Xtream titles became usable for browsing, exact source checks and playback in **7.81 seconds**. That missed the five-second target. Broad search indexes finished in the background. With a full provider response an unchanged refresh took **292 ms**. Movie checks took **2.31 ms p95** and cached episode checks took **5.26 ms p95** for the three requests together. These are medians from three local runs.
 
@@ -25,7 +25,7 @@ In a follow-up SHIELD run on the same day, the first result appeared after **404
 
 On another episode, the first playable result appeared after **251 ms**. Without further input the count grew from **131 to 187**. The search finished in **201.62 s**. A viewer could choose from the available results throughout. A long search can span several batches even though each batch has a deadline.
 
-On the final build, an uncached selection returned its first result in **1.33 s**. The SHIELD showed 148 sources with 33 checks left, then 172 with one left. At **61.91 s**, the counter cleared and 173 sources remained. The D-pad could focus the list.
+On the last batch-based build, an uncached selection returned its first result in **1.33 s**. The SHIELD showed 148 sources with 33 checks left, then 172 with one left. At **61.91 s**, the counter cleared and 173 sources remained. The D-pad could focus the list.
 
 A separate read-only run measured 30 warm requests per media type at 3.66 ms p95 for movies and 3.57 ms p95 for episodes. Database size and persistent media counts were unchanged across those reads.
 
@@ -105,7 +105,7 @@ These are Linux amd64 release builds on the same development machine with synthe
 
 **Android.** The HTTPS JVM fixture refreshed 100,000 live channels in 7.72 seconds. A mid-refresh favorite and stream check took 21 ms. Importing 500,000 movies through Android and the debug server took 44.98 seconds. The first broad search retried once and returned in 2.04 seconds. For a separate 5,000-title M3U, the client used block comparisons for an unchanged file, a title edit and an address edit. Only the address edit triggered a full upload. These tests used synthetic data and a JVM, with other verification running on the same host.
 
-**Upgrade and recovery.** With scheduled refresh off, 100,000 titles per profile and concurrent local tests, one legacy profile switched in 2.12 seconds and five switched in 3.83 seconds. They had 89,999 and 449,999 retired entries respectively. Subsequent cleanup took 5.03 and 13.77 seconds. Cold 16-viewer picker checks while deletion was pending reached 17.84 and 17.10 ms p95. These are single runs. Restart recovered interrupted work and preserved the pinned favorite. At 10,000 titles the archive round trip passed. With 100,000 titles and a second profile assignment, export and preview worked but restore returned HTTP 413 when creating the recovery copy. The [128 MiB encoded limit](backups.md) still applies. Use a PostgreSQL backup and preserve the installation key for large deployments. The [million-title legacy upgrade figures](#upgrading-existing-libraries) below were measured on schema 58.
+**Upgrade and recovery.** With scheduled refresh off, 100,000 titles per profile and concurrent local tests, one legacy profile switched in 2.12 seconds and five switched in 3.83 seconds. They had 89,999 and 449,999 retired entries respectively. Subsequent cleanup took 5.03 and 13.77 seconds. Cold 16-viewer picker checks while deletion was pending reached 17.84 and 17.10 ms p95. These are single runs. Restart recovered interrupted work and preserved the pinned favorite. At 10,000 titles the archive round trip passed. With 100,000 titles and a second profile assignment, export and preview worked but restore returned HTTP 413 when creating the recovery copy. This was the previous 128 MiB archive limit. The [larger recovery runs](#stabilization-measurements) below passed with the [new limit](backups.md). Use a PostgreSQL backup and preserve the installation key for large deployments. The [million-title legacy upgrade figures](#upgrading-existing-libraries) below were measured on schema 58.
 
 ### Schema 58 measurements
 
@@ -635,5 +635,43 @@ Run `npm run bench:managed -- 1000000 2 --home` on a disposable installation wit
 | PostgreSQL CPU per API call | 2,267 ms | 6.23 ms |
 | Peak anonymous database memory | 98 MiB | 92 MiB |
 | Server high water including import | 55,948 KiB | 59,564 KiB |
+| Database bytes after import | 720,623,295 | 720,869,055 |
 
 The earlier review's 2,343 ms and 87.6 MiB were a separate read on the populated installation. No persistent tables, indexes, container limits or database settings changed. The Android idle policy now requests one reconciliation per 120 seconds after the first successful sync instead of four per 120 seconds on a healthy socket. Changes and reconnection bypass that interval.
+
+The two post-import sizes differ by 0.034%. Both samples precede completion of background indexing. Android keeps its normal membership checks and sync cadence. Pending edits retry after 100 ms, idle polling waits 30 seconds on a live socket or five seconds on fallback, and transport failures back off from one to 60 seconds. The change reduces shelf reads without delaying journal retries.
+
+### Refresh, guide and synchronization
+
+Run `npm run bench:managed -- 1000000 2 --changed --viewers`. The initial full download was 100,265,657 bytes. Publication took 9.79 s and background search had 6.07 s remaining. This still misses the separate five-second import goal. A second full download with identical contents took 326 ms. PostgreSQL wrote 37,987 temporary blocks during initial import and zero in each subsequent interval for unchanged content, a changed series and a single movie edit. Counts are deltas from the isolated database and include overlapping work.
+
+The cached movie and episode mix took 11.25 ms p95 for 16 concurrent samples during a refresh. Adding `--sustained` ran nine refreshes. The 208 checks at concurrency 16 measured 8.00 ms median, 14.90 ms p95 and 15.37 ms maximum. This leaves little margin against the 15 ms p95 goal. The exact series plan used bitmap indexes on the shared partition. The sequential scans returned one local series and ten local items in this fixture. These readings give no reason to build another persistent index. Recheck the plan with a large private series table before generalizing.
+
+With `NUVORA_QUERY_STATS=1` on the guide benchmark above, 50 windows across 4,000 channels and 2,016,000 programmes took 11.80 ms p95. The sync snapshot and 24 idle change reads wrote zero temporary blocks, as did the guide windows. Idle reads took 4.38 ms p95 and consumed 15.83 ms of database CPU in total.
+
+### Shared-library recovery
+
+Run `npm run bench:managed -- 100000 2 --recovery` and substitute 1000000 and 2600000 for the title count. Each run exports one profile, streams the attachment to the upload endpoint, previews it, changes a favorite and restores the profile with Replace. The checks cover the favorite, membership count and remaining shared assignments on the other profile. Recovery includes both profiles. The previous 100,000-title restore failed at the 128 MiB ceiling.
+
+| Titles | Export bytes | Recovery bytes | Export | Preview | Recovery + restore | PostgreSQL CPU during recovery + restore | Peak server RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 107,192,492 | 214,789,352 | 1.26 s | 1.97 s | 14.80 s | 9.09 s | 57,568 KiB |
+| 1,000,000 | 1,079,371,448 | 2,162,787,268 | 11.74 s | 19.89 s | 127.36 s | 84.62 s | 63,468 KiB |
+| 2,600,000 | 2,813,430,144 | 5,628,244,656 | 47.35 s | 55.49 s | 385.97 s | 280.18 s | 68,012 KiB |
+
+The largest single feed returned HTTP 502 during import. Its movie count exceeded the provider parser's one-million-row limit per response. Four catalogs of 650,000 titles each exercised recovery without changing that limit. After seeing repeated growing-table scans, we stopped the initial two larger restores and switched Replace to insert directly into the cleared library. The table shows successful reruns. These single runs overlapped other local tests. RSS includes import. The server's final metadata guard was verified separately by regression tests.
+
+Whole-fixture temporary blocks were 3,331, 146,455 and 445,379 respectively. Final database sizes were 223,598,271, 1,998,337,727 and 4,680,767,167 bytes. Restore materializes logical memberships for the selected profile. These sizes include that restored data. Allow space for WAL, encrypted staging and the recovery copy as described in [backup operations](backups.md).
+
+### Dashboard and physical TV
+
+The Chrome test downloaded a synthetic 129 MiB attachment. The page's JavaScript heap plus backing stores grew by about 206 KiB between samples. This measures the endpoints only and excludes browser download-manager memory. A superseded directory request was canceled, a 10,000-account search rendered ten rows, and Overview stopped polling at zero pending jobs and on close.
+
+On the updated LAN service, 30 warm requests per operation measured 8.42 ms p95 for Home, 4.37 ms for movies and 3.75 ms for episodes. The 66 picker reads recorded no busy responses, interruptions or timeouts. These were read-only probes. Concurrent refresh measurements used an isolated server.
+
+| SHIELD first playable choice | Earlier first open | Updated first open | Updated refreshes |
+| --- | ---: | ---: | ---: |
+| Movie | 235 ms | 323 ms | 224, 230 ms |
+| Episode | 407 ms | 217 ms | 196, 203 ms |
+
+All six updated selections met the 500 ms target. Different selections and cache states preclude attributing a timing change to the queue alone. The last episode search completed in 26.94 s. A two-second interval during manual episode playback showed 51 new presentation timestamps, compared with 56 frames in the earlier test. Playback closed normally. This short run does not establish long-session reliability or cover an outage on the live service. The failed reservation read was tested in isolation.

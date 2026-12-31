@@ -209,6 +209,21 @@ async function main() {
       console.log("PIN verified. Assigned playlists", lists.length);
       let refreshId: number | undefined;
       if (picker) {
+        step = "Home reads";
+        const homeTimes = [];
+        for (let i = 0; i <= 30; i++) {
+          const start = performance.now();
+          z.object({ recent: z.array(z.unknown()).max(10) }).parse(await request("home"));
+          if (i) homeTimes.push(performance.now() - start);
+        }
+        homeTimes.sort((a, b) => a - b);
+        console.log(
+          "Home warm",
+          homeTimes.length,
+          "p50 / p95 ms",
+          homeTimes[14]?.toFixed(2),
+          homeTimes[28]?.toFixed(2),
+        );
         const { duplicatePicker } = await import("./live-picker.ts");
         step = "duplicate picker";
         await duplicatePicker(request, lists, process.argv.includes("--expand"));

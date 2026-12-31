@@ -47,6 +47,16 @@ try {
   await db.query("ANALYZE programmes");
   await db.query(`INSERT INTO channel_logos(media,revision,pixels)
     SELECT id,1,repeat('A',32768) FROM media WHERE id<=1024`);
+  const temp = async () => {
+    if (process.env.NUVORA_QUERY_STATS !== "1") return 0;
+    const [row] = await db.query<{ blocks: string }>(
+      "SELECT sum(temp_blks_written) AS blocks FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())",
+    );
+    return Number(row?.blocks);
+  };
+  if (process.env.NUVORA_QUERY_STATS === "1")
+    await db.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
+  const initialTemp = await temp();
   const samples: number[] = [];
   let bytes = 0;
   for (let i = 0; i < 50; i++) {
@@ -75,6 +85,25 @@ try {
     bytes = Math.max(bytes, result.rawPayload.length);
   }
   samples.sort((a, b) => a - b);
+
+  const guideTemp = await temp();
+  const sync = async (path: string) => {
+    const result = await app.inject({
+      url: "/api/sync/" + path,
+      headers: { cookie: "nuvora=" + session },
+    });
+    assert.equal(result.statusCode, 200);
+    return result.json();
+  };
+  const snapshot = await sync("snapshot");
+  await measure("idle sync", () =>
+    sync(`changes?epoch=${snapshot.epoch}&after=${snapshot.cursor}`),
+  );
+  if (process.env.NUVORA_QUERY_STATS === "1")
+    console.log({
+      guideTempBlocks: guideTemp - initialTemp,
+      syncTempBlocks: (await temp()) - guideTemp,
+    });
 
   const art: number[] = [];
   for (let i = 0; i < 50; i++) {

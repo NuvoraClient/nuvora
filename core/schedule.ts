@@ -35,10 +35,10 @@ export function nextRun(plan: Schedule, after = Date.now()) {
     minute: "numeric",
     hourCycle: "h23",
   });
-  // Walk actual hours, including repeated hours at the end of daylight saving.
-  // Align to the local minute first (some zones have fractional UTC offsets).
+  // A 30-minute clock change can put the next matching minute halfway
+  // through an absolute hour. Align both half-hours to the requested minute.
   let time = Math.floor(after / 60000) * 60000 + 60000;
-  for (let i = 0; i < 24 * 16; i++) {
+  for (let i = 0; i < 48 * 16; i++) {
     const parts = Object.fromEntries(clock.formatToParts(time).map((p) => [p.type, p.value]));
     const delta = (Number(minute) - Number(parts.minute) + 60) % 60;
     if (
@@ -47,7 +47,7 @@ export function nextRun(plan: Schedule, after = Date.now()) {
       (days === "*" || days?.split(",").includes(String(weekdays.indexOf(parts.weekday ?? ""))))
     )
       return new Date(time);
-    time += (delta || 60) * 60000;
+    time += (delta % 30 || 30) * 60000;
   }
   throw Error("No matching time for schedule");
 }

@@ -169,7 +169,8 @@ pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateT
     }
     let minute = fields[0].parse::<u32>().map_err(|_| CHECK)?;
     let mut time = DateTime::from_timestamp(now.timestamp() / 60 * 60 + 60, 0).ok_or(CHECK)?;
-    for _ in 0..384 {
+    // Check both half-hours across 30-minute daylight saving changes.
+    for _ in 0..48 * 16 {
         let t = time.with_timezone(&zone);
         let delta = (minute + 60 - t.minute()) % 60;
         if delta == 0
@@ -181,7 +182,11 @@ pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateT
         {
             return Ok(Some(time));
         }
-        time += chrono::Duration::minutes(if delta == 0 { 60 } else { delta.into() });
+        time += chrono::Duration::minutes(if delta % 30 == 0 {
+            30
+        } else {
+            (delta % 30).into()
+        });
     }
     Err(CHECK)
 }
@@ -555,4 +560,18 @@ async fn reveal(
     audit(&mut tx, actor, "connection_reveal", actor, Some(id)).await?;
     tx.commit().await?;
     Ok(Json(data).into_response())
+}
+
+#[test]
+fn fractional_dst_preserves_the_next_matching_minute() {
+    for (cron, from, expected) in [
+        ("45 2 * * *", "2026-10-03T15:15:00Z", "2026-10-03T15:45:00Z"),
+        ("45 1 * * *", "2026-04-04T14:45:00Z", "2026-04-04T15:15:00Z"),
+    ] {
+        let plan = json!({"cron":cron,"zone":"Australia/Lord_Howe"});
+        assert_eq!(
+            after(Some(&plan), from.parse().unwrap()).unwrap(),
+            Some(expected.parse().unwrap())
+        );
+    }
 }

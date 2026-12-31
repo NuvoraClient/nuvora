@@ -1,5 +1,7 @@
 # Performance checks
 
+See the [stabilization measurements](catalog-performance.md#stabilization-measurements) for Home, picker and guide latency, temporary writes, Dashboard memory and shared-library recovery up to 2.6 million titles.
+
 See the [application-wide performance review](performance-audit.md) for paired SHIELD, Chrome, cloud listing and database results. Run `node tests/cloud-benchmark.ts` from the repository root to measure first result, full enumeration and peak process RSS for ten synthetic folders of 10,000 files each.
 
 For large server-managed Xtream feeds and the Android picker, start with the [PostgreSQL bottleneck map and deployment checks](catalog-performance.md). For Rust server timings and the memory acceptance threshold, use the [paired PostgreSQL measurements](rust-migration.md#reproduce-the-measurements). For individual probes, run `npm run build` and set `export NUVORA_RUST_BINARY=target/release/nuvora-server`. Each command through `infrastructure/rust-postgres.sh` starts a new private PostgreSQL 18 container and cleans it up on exit. Use `CONTAINER_ENGINE=podman` for Podman.
