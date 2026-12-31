@@ -697,7 +697,7 @@ async fn episodes(
     h: HeaderMap,
     Path((list, key)): Path<(i32, String)>,
 ) -> ApiResult {
-    let owner = scoped(&app, &h).await?.0;
+    let owner = crate::auth::profile_id(&app, &h).await?;
     if list <= 0 || !(1..=15).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_digit()) {
         return Err(UNAVAILABLE);
     }

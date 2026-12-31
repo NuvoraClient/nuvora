@@ -6,7 +6,7 @@ import { token } from "./fixture-crypto.ts";
 import { privateDatabase, rustInstallation } from "./rust-installation.ts";
 
 test("catalog matching targets authorized releases, exact episode coordinates and series", async (t) => {
-  const { db, api } = await rustInstallation(t);
+  const { db, api, base } = await rustInstallation(t);
   const account = { username: "admin", password: token() };
   await api("", "setup", account, 201);
   const cookie = await api("", "login", account);
@@ -14,6 +14,17 @@ test("catalog matching targets authorized releases, exact episode coordinates an
   const match = (payload: object, status = 200) => api(cookie, "library/matches", payload, status);
   const movie = { kind: "vod", title: "It", year: 2017, providers: ["tt1396484", "tmdb:346364"] };
   await api("", "library/matches", movie, 401);
+  for (const [key, status] of [
+    ["x-nuvora-account", 401],
+    ["x-nuvora-profile", 403],
+  ] as const) {
+    const stale = await fetch(base + "/api/library/matches", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json", "x-nuvora": "1", [key]: "2" },
+      body: JSON.stringify(movie),
+    });
+    assert.equal(stale.status, status);
+  }
   for (const bad of [
     { kind: "live" },
     { after: -1 },
@@ -134,6 +145,31 @@ test("catalog cursors preserve all authorized alternatives across the page bound
   assert.equal((await api(cookie, "playlists"))[0].entries, 1);
   await db.query("DELETE FROM playlists");
   assert.deepEqual(await db.query("SELECT * FROM playlist_stats"), []);
+});
+
+test("global searches keep other libraries and late cursors during catalog cleanup", async (t) => {
+  const { db, api } = await rustInstallation(t);
+  const account = { username: "admin", password: token() };
+  await api("", "setup", account, 201);
+  const cookie = await api("", "login", account);
+  await db.query("INSERT INTO playlists(owner,name) VALUES (1,'Old'),(1,'Other')");
+  await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
+    SELECT 1,n::text,'private','Feature '||n,'vod','Films','' FROM generate_series(1,15) n`);
+  await db.query(`INSERT INTO playlist_items(playlist,media,title,kind,category,provider)
+    SELECT CASE WHEN id IN (1,3,11,15) THEN 2 ELSE 1 END,id,title,kind,category,provider FROM media`);
+  await db.query(`INSERT INTO catalog_retired(playlist,kind,ids,entries)
+    VALUES(1,'vod','{[2,3),[4,11),[12,15)}',11)`);
+  const search = async (path: string) =>
+    (await api(cookie, "library?q=Feature" + path)).items.map((m: { id: number }) => m.id);
+  assert.deepEqual(await search(""), [1, 3, 11, 15]);
+  assert.deepEqual(await search("&kind=vod&after=3"), [11, 15]);
+  assert.deepEqual(await search("&kind=episode"), []);
+  // The bounded probe must defer to the complete index once the other
+  // library has more physical rows than the probe can hold.
+  await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
+    SELECT 1,n::text,'private','Feature '||n,'vod','Films','' FROM generate_series(16,1200) n`);
+  assert.deepEqual(await search("%201200&kind=vod"), [1200]);
+  assert.deepEqual(await search("&kind=vod&after=1198"), [1199, 1200]);
 });
 
 test("concurrent checks share one database read and stop waiting at the statement deadline", async (t) => {

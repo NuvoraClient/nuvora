@@ -1,6 +1,6 @@
 //! Interactive source resolution. Each caller authenticates independently.
 //! Only concurrent requests for identical inputs in the same profile share a read.
-use crate::{Shared, api::*, auth::scoped, diagnostics};
+use crate::{Shared, api::*, auth::profile_id, diagnostics};
 use axum::{Json, extract::State, http::HeaderMap, response::IntoResponse, routing::post};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -189,7 +189,7 @@ impl Lookups {
 
 async fn matches(State(app): State<Shared>, h: HeaderMap, Body(lookup): Body<Lookup>) -> ApiResult {
     lookup.validate()?;
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     let reading = app.lookups.acquire(owner, Check::Matches(lookup.clone()))?;
     let result = reading.get_or_init(|| lookup.query(&app, owner)).await;
     Ok(Json(result.as_ref().map_err(|e| Error(e.0, e.1))?).into_response())
@@ -239,10 +239,7 @@ pub async fn rows(
     app: &Shared,
     query: QueryScalar<'_, Postgres, Value, PgArguments>,
 ) -> ApiResult<Vec<Value>> {
-    interactive(app, async move |conn| {
-        Ok(query.persistent(false).fetch_all(conn).await?)
-    })
-    .await
+    interactive(app, async move |conn| Ok(query.fetch_all(conn).await?)).await
 }
 
 // Scope every statement deadline to this transaction. No connection is held
@@ -287,7 +284,9 @@ async fn transaction<T>(
     };
     let _elapsed = Measurement(&counters.database_us, Instant::now());
     let mut tx = read.connection.begin().await?;
-    sqlx::query("SELECT set_config('statement_timeout',
+    // Cache the parsed statement on this connection. Keep parameter-specific
+    // plans for partial indexes, playlist filters and generation pruning.
+    sqlx::query("SELECT set_config('plan_cache_mode','force_custom_plan',true), set_config('statement_timeout',
         CASE WHEN current_setting('statement_timeout')::interval > interval '0 seconds' AND current_setting('statement_timeout')::interval < interval '3 seconds'
             THEN current_setting('statement_timeout') ELSE '3s' END,true),
         set_config('client_connection_check_interval','250ms',true)")

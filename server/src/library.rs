@@ -1,4 +1,4 @@
-use crate::{Shared, api::*, auth::scoped};
+use crate::{Shared, api::*, auth::profile_id};
 use axum::{
     Json,
     extract::{MatchedPath, Path, Query, State},
@@ -34,7 +34,7 @@ async fn media(State(app): State<Shared>, h: HeaderMap, Path(id): Path<i32>) -> 
     if id <= 0 {
         return Err(INVALID);
     }
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     sqlx::query("SELECT catalog_pin($1,$2)")
         .bind(owner)
         .bind(id)
@@ -65,7 +65,7 @@ async fn favorite(
     if id <= 0 {
         return Err(INVALID);
     }
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     let mut tx = app.db.begin().await?;
     crate::managed::rebuild::activity(&mut tx, owner).await?;
     sqlx::query("SELECT catalog_pin($1,$2)")
@@ -105,7 +105,7 @@ async fn progress(
     {
         return Err(INVALID);
     }
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     if input.watched && input.seconds != 0.0 {
         return Err(Error(400, "A watched title has no resume point"));
     }
@@ -145,7 +145,7 @@ async fn episodes(
     if id <= 0 || q.playlist <= 0 || !(0..=999999999).contains(&q.after) {
         return Err(INVALID);
     }
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     sqlx::query("SELECT catalog_pin($1,$2)")
         .bind(owner)
         .bind(id)
@@ -200,7 +200,7 @@ async fn versions(State(app): State<Shared>, h: HeaderMap, Query(q): Query<Catal
     {
         return Err(INVALID);
     }
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     let tags: Vec<_> = q
         .providers
         .as_deref()
@@ -292,7 +292,7 @@ async fn attach(
     Ok(())
 }
 async fn home(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     // A single database snapshot keeps all four shelves consistent.
     let media = format!("FROM current_media WHERE owner=$1 AND visible AND {SHOWN}");
     let recent = r#"FROM (
@@ -400,7 +400,7 @@ async fn guide_counts(
     {
         return Err(INVALID);
     }
-    let owner = scoped(&app, &h).await?.0;
+    let owner = profile_id(&app, &h).await?;
     let read = app.guide_reads.pending(owner, &q);
     let (total, preceding) = read
         .get_or_init(|| count_visible(&app, owner, q))
@@ -475,7 +475,7 @@ async fn guide(
         after: w.after,
         q: None,
     };
-    page(&app, scoped(&app, &h).await?.0, filters, w).await
+    page(&app, profile_id(&app, &h).await?, filters, w).await
 }
 async fn library(State(app): State<Shared>, h: HeaderMap, Query(f): Query<Filters>) -> ApiResult {
     if !matches!(
@@ -490,7 +490,7 @@ async fn library(State(app): State<Shared>, h: HeaderMap, Query(f): Query<Filter
     {
         return Err(INVALID);
     }
-    page(&app, scoped(&app, &h).await?.0, f, Window::default()).await
+    page(&app, profile_id(&app, &h).await?, f, Window::default()).await
 }
 pub(super) fn source(scoped: bool, seek: bool) -> String {
     if !scoped {
@@ -633,16 +633,35 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         } else {
             " OFFSET (SELECT 0)"
         };
-        format!(
-            "WITH page AS MATERIALIZED (SELECT $2::int AS after_id, {count} AS fetch_count{page_kind})
-             SELECT /* library.page */ row_to_json(r) FROM page CROSS JOIN LATERAL (
+        let search = |source: &str| {
+            format!(
+                "SELECT /* library.page */ row_to_json(r) FROM page CROSS JOIN LATERAL (
                  {} AND (to_tsvector('simple',title || ' ' || category) @@ {term}
                    OR (kind='live' AND (channel_name IS NOT NULL OR channel_number IS NOT NULL)
                      AND to_tsvector('simple',{TITLE} || ' ' || category) @@ {term}))
                  ORDER BY {order} {sort} LIMIT page.fetch_count{offset}
              ) r ORDER BY r.{key} {sort}",
-            select("current_media media")
-        )
+                select(source)
+            )
+        };
+        let page = format!(
+            "WITH page AS MATERIALIZED (SELECT $2::int AS after_id, {count} AS fetch_count{page_kind})"
+        );
+        let full = search("current_media media");
+        if matches!(f.kind.as_deref(), None | Some("vod" | "episode")) {
+            // During cleanup the text index still includes retired titles.
+            // Seek into the gaps between retired ranges. Use the sample
+            // only when it covers the entire remaining physical library.
+            let probe = include_str!("sql/cleanup-search.sql");
+            let small = search("remaining media");
+            format!(
+                "{page}, {probe}
+                SELECT * FROM ({small}) limited WHERE (SELECT covered FROM coverage)
+                UNION ALL SELECT * FROM ({full}) normal WHERE NOT (SELECT covered FROM coverage)"
+            )
+        } else {
+            format!("{page} {full}")
+        }
     } else if let Some(q) = &query {
         // Search the supplying table directly. Mixing playlist and media
         // columns in one OR makes PostgreSQL visit every membership. The
@@ -694,16 +713,40 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
             select(&from_clause)
         )
     };
+    // In a shared managed catalog only pinned movies have a physical
+    // membership. Start from that sparse list even while an earlier copy
+    // awaits cleanup. Expanded episodes and live lineups can have additional
+    // rows, so those kinds keep their normal membership search.
+    let sql = if !guide && f.playlist.is_some() && f.kind.as_deref() == Some("vod") {
+        let pinned = select(include_str!("sql/pinned-movies.sql"));
+        let term = query.as_ref().map(|_| format!(
+            " AND to_tsvector('simple',title || ' ' || category) @@ plainto_tsquery('simple',${})", args.len()
+        )).unwrap_or_default();
+        format!("WITH managed AS MATERIALIZED (
+            SELECT enabled FROM catalog_access WHERE owner=$1 AND id=$3 AND connection IS NOT NULL)
+            SELECT * FROM ({sql}) classic WHERE NOT EXISTS(SELECT FROM playlists WHERE id=$3 AND generation IS NOT NULL AND connection IS NOT NULL)
+            UNION ALL
+            SELECT row_to_json(pin) FROM ({pinned}{term} ORDER BY id LIMIT 51) pin WHERE (SELECT enabled FROM managed)")
+    } else {
+        sql
+    };
     let sql = if !guide && matches!(f.kind.as_deref(), None | Some("vod" | "episode")) {
         let mut predicate = String::new();
         if f.kind.is_some() {
             let k = if f.playlist.is_some() { 4 } else { 3 };
             predicate.push_str(&format!(" AND e.kind=${k}"));
         }
-        if query.is_some() {
-            predicate.push_str(&format!(" AND to_tsvector('simple',e.title || ' ' || e.category) @@ plainto_tsquery('simple',${})",args.len()));
-        }
+        let candidates = if query.is_some() {
+            include_str!("sql/compact-search.sql")
+                .replace("{run}", include_str!("sql/compact-run.sql"))
+                .replace("{search}", "AND NOT (SELECT complete FROM enough) AND to_tsvector('simple',e.title || ' ' || e.category) @@ plainto_tsquery('simple',{term})")
+                .replace("{term}", &format!("${}", args.len()))
+        } else {
+            include_str!("sql/compact-run.sql").replace("{search}", "")
+        };
         let extra = include_str!("sql/compact-page.sql")
+            .replace("{candidates}", &candidates)
+            .replace("{allowed}", include_str!("sql/compact-allowed.sql"))
             .replace("{predicate}", &predicate)
             .replace(
                 "{playlist}",
@@ -722,13 +765,17 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     let page = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
         // A generic plan loses the term frequency that decides between those indexes.
         .persistent(query.is_none());
-    let mut rows = if f.playlist.is_some() && query.is_some() {
-        // For one short page, parallel scans can visit the entire playlist
-        // for a rare title or sort thousands of common hits in each worker.
-        // Keep the planner settings local to this search on the pooled connection.
+    let mut rows = if query.is_some() {
+        // The estimated full fallback cost can trigger JIT even when an
+        // ordered probe fills the page. Keep these settings transaction-local.
+        // For playlist joins avoid sorting common hits in every worker.
         let mut tx = app.db.begin().await?;
-        sqlx::query("SELECT set_config('jit','off',true),set_config('max_parallel_workers_per_gather','0',true)")
-            .execute(&mut *tx).await?;
+        let settings = if f.playlist.is_some() {
+            "SELECT set_config('jit','off',true),set_config('max_parallel_workers_per_gather','0',true)"
+        } else {
+            "SELECT set_config('jit','off',true)"
+        };
+        sqlx::query(settings).execute(&mut *tx).await?;
         let rows = page.fetch_all(&mut *tx).await?;
         tx.commit().await?;
         rows

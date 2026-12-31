@@ -67,10 +67,14 @@ async fn signed_in(app: &Shared, access: &str) -> ApiResult<Value> {
 }
 pub async fn current(app: &Shared, h: &HeaderMap) -> ApiResult<Value> {
     let user = signed_in(app, &access(h)).await?;
-    if header(h, "x-nuvora-account").is_some_and(|a| !a.is_empty() && a != id(&user).to_string()) {
+    check_account(h, id(&user))?;
+    Ok(user)
+}
+fn check_account(h: &HeaderMap, account: i32) -> ApiResult<()> {
+    if header(h, "x-nuvora-account").is_some_and(|a| !a.is_empty() && a != account.to_string()) {
         return Err(Error(401, "Account changed. Sign in again."));
     }
-    Ok(user)
+    Ok(())
 }
 pub fn id(user: &Value) -> i32 {
     user["id"].as_i64().unwrap() as i32
@@ -84,12 +88,32 @@ pub async fn admin(app: &Shared, h: &HeaderMap) -> ApiResult<i32> {
 }
 pub async fn scoped(app: &Shared, h: &HeaderMap) -> ApiResult<(i32, Value)> {
     let user = current(app, h).await?;
+    let id = check_profile(h, user["profileId"].as_i64().map(|n| n as i32))?;
+    Ok((id, user))
+}
+// A library read needs the active grant, without the theme policy,
+// appearance group, profile count or full account JSON. Never cache this
+// decision across requests, including requests that share a picker read.
+pub async fn profile_id(app: &Shared, h: &HeaderMap) -> ApiResult<i32> {
+    let (account, profile) = sqlx::query_as::<_, (i32, Option<i32>)>(
+        "SELECT s.account,x.profile FROM sessions s JOIN accounts a ON a.id=s.account
+         LEFT JOIN profile_access x ON x.account=s.account AND x.profile=s.profile
+         WHERE s.digest=$1 AND s.expires>now() AND s.access_expires>now() AND NOT a.disabled",
+    )
+    .bind(access(h))
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or(SIGN_IN)?;
+    check_account(h, account)?;
+    check_profile(h, profile)
+}
+fn check_profile(h: &HeaderMap, profile: Option<i32>) -> ApiResult<i32> {
     let fail = || Error(403, "Choose a profile");
-    let id = user["profileId"].as_i64().ok_or_else(fail)? as i32;
+    let id = profile.ok_or_else(fail)?;
     if header(h, "x-nuvora-profile").is_some_and(|p| !p.is_empty() && p != id.to_string()) {
         return Err(fail());
     }
-    Ok((id, user))
+    Ok(id)
 }
 async fn me(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let mut user = current(&app, &h).await?;

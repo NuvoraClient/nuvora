@@ -341,6 +341,21 @@ try {
     assert.equal((await call(`media/${selected}`)).revision, 0);
     await call(`media/${selected}/favorite`, { favorite: true }, "PUT");
     assert.equal((await call("library?kind=favorites")).items[0].id, selected);
+    const scope = `library?playlist=${playlist}&kind=vod`;
+    for (const path of [scope, "library?kind=vod"]) {
+      const prefix = await call(path + "&q=Movie");
+      assert.equal(prefix.items.length, 50);
+      const later = await call(path + "&q=Movie&after=" + prefix.next);
+      assert.equal(later.items.length, 50);
+      assert.ok(later.items[0].id > prefix.next);
+      const pinned = await call(path + "&q=It");
+      assert.equal(pinned.items.length, 1);
+      assert.equal(pinned.items[0].id, selected);
+      assert.equal(pinned.items[0].favorite, true);
+      const rare = await call(path + "&q=Movie%208999");
+      assert.equal(rare.items.length, 1);
+      assert.match(rare.items[0].title, /Movie 8999\b/);
+    }
   }
   const episode = async () => {
     const providers = ["tmdb:1000001"];
@@ -441,6 +456,20 @@ try {
         ),
       ]);
       assert.equal(expanded, 2);
+      if (process.argv.includes("--prepared")) {
+        assert.ok(!validators, "Prepared responses must send the full body");
+        const previous = await movie();
+        const current = await episode();
+        await measure("identical prebuilt Xtream", refresh, 1, 3);
+        assert.equal(await movie(), previous);
+        assert.equal(await episode(), current);
+        assert.equal(expanded, 2);
+        const start = performance.now();
+        let bytes = 0;
+        for (const series of [false, true])
+          for (const chunk of catalog(series)) bytes += Buffer.byteLength(chunk);
+        console.log({ generateOnlyMs: performance.now() - start, bytes });
+      }
       servingFiles = false;
       assert.equal((await seq()) - mark, copies * 2);
       assert.equal((await match({ kind: "vod", title: "Revised", year: 2025 })).items.length, 0);
@@ -555,6 +584,40 @@ try {
   }
   if (convert || process.argv.includes("--verify")) {
     await app.close();
+    if (process.argv.includes("--verify")) {
+      const db = new pg.Client({ connectionString: disposable() });
+      await db.connect();
+      try {
+        const generations = async () =>
+          (await db.query("SELECT id,generation FROM playlists ORDER BY id")).rows;
+        const assignments = await generations();
+        assert.ok(assignments.some((row) => row.generation != null));
+        const reads = lists;
+        execFileSync(serverBinary(), ["rollback-keys"]);
+        assert.equal((await db.query("SELECT max(version) n FROM migrations")).rows[0].n, 57);
+        assert.deepEqual(await generations(), assignments);
+        const updated = await rustProcess(process.cwd(), {});
+        try {
+          assert.deepEqual(await generations(), assignments);
+          const match = await fetch(updated.base + "/api/library/matches", {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json" },
+            body: JSON.stringify({ kind: "vod", title: "Revised", year: 2025, playlist }),
+          });
+          assert.equal(match.status, 200);
+          assert.equal((await match.json()).items.length, rename ? 1 : 0);
+          const index = await db.query(
+            "SELECT indexdef FROM pg_indexes WHERE indexname='catalog_entries_generation_catalog_key_idx'",
+          );
+          assert.match(index.rows[0].indexdef, /COLLATE "C"/);
+          assert.equal(lists, reads);
+        } finally {
+          await updated.close();
+        }
+      } finally {
+        await db.end();
+      }
+    }
     execFileSync(serverBinary(), ["rollback-storage"]);
     const previous = new pg.Client({ connectionString: disposable() });
     await previous.connect();
@@ -579,6 +642,12 @@ try {
           [playlist, selected],
         )
       ).rows[0].media;
+      const diskBytes = async () =>
+        Number(
+          (await previous.query("SELECT pg_database_size(current_database()) AS bytes")).rows[0]
+            .bytes,
+        );
+      const oldBytes = await diskBytes();
       const beforeUpgrade = lists;
       const started = performance.now();
       const upgraded = await rustProcess(process.cwd(), {});
@@ -622,6 +691,8 @@ try {
           (await previous.query("SELECT coalesce(sum(entries),0)::int n FROM catalog_retired"))
             .rows[0].n;
         const outstanding = await pending();
+        const publishedBytes = await diskBytes();
+        console.log({ oldBytes, publishedBytes });
         const check = await fetch(upgraded.base + "/api/overview", { headers });
         assert.equal(check.status, 200);
         const stats = await check.json();
@@ -673,21 +744,52 @@ try {
             16,
             96,
           );
+          const searchStarted = performance.now();
           const found = await fetch(
             upgraded.base + "/api/library?kind=vod&q=Movie&playlist=" + playlist,
             { headers },
           );
           assert.equal(found.status, 200);
           const entries = (await found.json()).items as { id: number }[];
+          const queuedSearchMs = performance.now() - searchStarted;
+          const favorite = await fetch(
+            upgraded.base + "/api/library?kind=vod&q=It&playlist=" + playlist,
+            { headers },
+          );
+          assert.equal(favorite.status, 200);
+          const saved = (await favorite.json()).items;
+          assert.equal(saved.length, 1);
+          assert.equal(saved[0].id, selected);
+          assert.equal(saved[0].favorite, true);
+          console.log({
+            queuedSearchMs,
+            queuedFavoriteMs: performance.now() - searchStarted - queuedSearchMs,
+          });
           assert.equal(entries.length, 50);
           assert.ok(entries.every((entry) => entry.id !== oldMovie));
+          const globalStart = performance.now();
+          const global = await fetch(upgraded.base + "/api/library?kind=vod&q=Movie", { headers });
+          assert.equal(global.status, 200);
+          const results = (await global.json()).items as { id: number }[];
+          assert.deepEqual(
+            results.map((r) => r.id),
+            entries.map((r) => r.id),
+          );
+          const globalMs = performance.now() - globalStart;
+          const retained = await fetch(upgraded.base + "/api/library?kind=vod&q=It", { headers });
+          assert.equal(retained.status, 200);
+          const matches = (await retained.json()).items;
+          assert.equal(matches.length, 1);
+          assert.equal(matches[0].id, selected);
+          assert.equal(matches[0].favorite, true);
+          console.log({ globalMs, retainedMs: performance.now() - globalStart - globalMs });
           const before = await previous.query(
             "SELECT sum(wal_bytes)::bigint AS wal,sum(temp_blks_written)::bigint AS temp FROM pg_stat_statements",
           );
           await measure(
             "retired catalog cleanup",
             async () => {
-              const deadline = Date.now() + 300000;
+              const deadline = Date.now() + Math.max(300000, profiles * 120000);
               while (await pending()) {
                 assert.ok(Date.now() < deadline, "Background cleanup did not finish");
                 await new Promise((resolve) => setTimeout(resolve, 100));
@@ -700,6 +802,7 @@ try {
             "SELECT sum(wal_bytes)::bigint AS wal,sum(temp_blks_written)::bigint AS temp FROM pg_stat_statements",
           );
           console.log({
+            afterCleanupBytes: await diskBytes(),
             cleanupWal: after.rows[0].wal - before.rows[0].wal,
             cleanupTemp: after.rows[0].temp - before.rows[0].temp,
           });
