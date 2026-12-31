@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 
+const picker = process.argv[2] === "--picker";
 const home = join(homedir(), ".local/share/nuvora-shield-test");
 const login = z.object({ username: z.string().min(3), password: z.string().min(12) });
 const credentials = z.object({
@@ -26,17 +27,17 @@ const version = z.object({
 let step = "private account configuration";
 let cookie = "";
 
-async function request(path: string, data?: object) {
+async function request(path: string, data?: object, token = cookie) {
   const res = await fetch(`http://127.0.0.1:18787/api/${path}`, {
     method: data ? "POST" : "GET",
     headers: {
       "X-Nuvora": "1",
       "User-Agent": "Nuvora local library checks",
       "Content-Type": "application/json",
-      cookie,
+      cookie: token,
     },
     body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(path.endsWith("/refresh") ? 300000 : picker ? 45000 : 15000),
     redirect: "error",
   });
   if (!res.ok) {
@@ -91,7 +92,7 @@ async function provision(accounts: z.infer<typeof credentials>, setupRequired: b
   });
 }
 
-async function catalog(kind: "vod" | "episode") {
+async function catalog(kind: "vod" | "episode", refresh?: () => Promise<unknown>) {
   step = "catalog browse";
   const start = performance.now();
   const page = entries.parse(await request(`library?kind=${kind}`));
@@ -155,16 +156,15 @@ async function catalog(kind: "vod" | "episode") {
       continue;
     step = "exact picker";
     const began = performance.now();
-    const result = entries.parse(
-      await request("library/matches", {
-        kind,
-        playlist: item.playlist,
-        title: dated?.[1] ?? title,
-        year: dated ? Number(dated[2]) : undefined,
-        providers: external ? [provider] : [],
-        ...(kind === "episode" && { season, episode: number }),
-      }),
-    );
+    const query = {
+      kind,
+      playlist: item.playlist,
+      title: dated?.[1] ?? title,
+      year: dated ? Number(dated[2]) : undefined,
+      providers: external ? [provider] : [],
+      ...(kind === "episode" && { season, episode: number }),
+    };
+    const result = entries.parse(await request("library/matches", query));
     console.log(
       kind,
       "picker",
@@ -174,6 +174,10 @@ async function catalog(kind: "vod" | "episode") {
       "ms",
     );
     if (!result.items.some((m) => m.id === item.id)) throw Error();
+    if (picker) {
+      const { measure } = await import("./live-picker.ts");
+      await measure(request, query, item.id, kind, refresh);
+    }
     return;
   }
   console.log(kind, "picker skipped. No suitable sample on the first page.");
@@ -188,10 +192,55 @@ async function main() {
   const status = z.object({ setupRequired: z.boolean() }).parse(await request("status"));
   if (process.argv[2] === "--provision") await provision(accounts, status.setupRequired);
   else if (status.setupRequired) throw Error();
+  const member = (adminCookie = "") =>
+    session(accounts.member, false, async () => {
+      step = "profile unlock";
+      const profiles = z
+        .array(z.object({ id: count, name: z.string(), protected: z.boolean() }))
+        .parse(await request("profiles"));
+      const selected = profiles.find((p) => p.name === accounts.member.profile);
+      if (!selected?.protected) throw Error();
+      const unlocked = z
+        .object({ profileId: count })
+        .parse(await request(`profiles/${selected.id}/unlock`, { pin: accounts.member.pin }));
+      if (unlocked.profileId !== selected.id) throw Error();
+      step = "profile library";
+      const lists = z.array(z.unknown()).parse(await request("profile-playlists?picker=1"));
+      console.log("PIN verified. Assigned playlists", lists.length);
+      let refreshId: number | undefined;
+      if (picker) {
+        const { duplicatePicker } = await import("./live-picker.ts");
+        step = "duplicate picker";
+        await duplicatePicker(request, lists, process.argv.includes("--expand"));
+        if (process.argv.includes("--refresh")) {
+          refreshId =
+            z
+              .array(
+                z.object({
+                  enabled: z.boolean(),
+                  connectionKind: z.string().nullish(),
+                  connection: count.nullish(),
+                }),
+              )
+              .parse(lists)
+              .find((p) => p.enabled && p.connectionKind === "xtream" && p.connection)
+              ?.connection ?? undefined;
+          if (!refreshId) throw Error();
+        }
+      }
+      await catalog(
+        "vod",
+        refreshId
+          ? () => request("admin/connections/" + refreshId + "/refresh", {}, adminCookie)
+          : undefined,
+      );
+      await catalog("episode");
+    });
   await session(accounts.admin, true, async () => {
     step = "administrator overview";
     const overview = z
       .object({
+        sourceChecks: z.record(z.string(), count).optional(),
         accounts: z.object({ total: count }),
         library: z.object({ live: count, vod: count, episode: count, radio: count }),
         libraryImports: z.object({ pendingIndexes: count }),
@@ -207,24 +256,26 @@ async function main() {
       overview.libraryImports.pendingIndexes,
     );
     console.log("Library counts", overview.library);
+    if (!picker) return;
+    const before = overview.sourceChecks;
+    if (!before) throw Error();
+    const adminCookie = cookie;
+    cookie = "";
+    try {
+      await member(adminCookie);
+    } finally {
+      cookie = adminCookie;
+    }
+    step = "picker counters";
+    const after = z
+      .object({ sourceChecks: z.record(z.string(), count) })
+      .parse(await request("overview")).sourceChecks;
+    console.log(
+      "Picker counter deltas",
+      Object.fromEntries(Object.entries(after).map(([k, v]) => [k, v - (before[k] ?? 0)])),
+    );
   });
-  await session(accounts.member, false, async () => {
-    step = "profile unlock";
-    const profiles = z
-      .array(z.object({ id: count, name: z.string(), protected: z.boolean() }))
-      .parse(await request("profiles"));
-    const selected = profiles.find((p) => p.name === accounts.member.profile);
-    if (!selected?.protected) throw Error();
-    const unlocked = z
-      .object({ profileId: count })
-      .parse(await request(`profiles/${selected.id}/unlock`, { pin: accounts.member.pin }));
-    if (unlocked.profileId !== selected.id) throw Error();
-    step = "profile library";
-    const lists = z.array(z.unknown()).parse(await request("profile-playlists?picker=1"));
-    console.log("PIN verified. Assigned playlists", lists.length);
-    await catalog("vod");
-    await catalog("episode");
-  });
+  if (!picker) await member();
   console.log("Live checks passed. Both test sessions signed out.");
 }
 try {

@@ -33,6 +33,16 @@ If the saved volume or keys are missing, the launcher stops. Check Docker and it
 
 Keep provider names, addresses, account details, identifiers, titles, raw API responses and logs out of reports and Git. Never point fixture, load, rollback or restore tests at this library. The disposable PostgreSQL runner deletes its database on exit and rejects direct server launches. `npm run test:isolated`, `npm run check` and `npm run test:rust` retain the separate regression suite for CI. On machines without a local library, `npm test` still runs that isolated suite.
 
+## Source picker checks
+
+Run `npm run test:picker` against the existing service. The command verifies the configured listeners, uses temporary sign-ins and reports first requests, 30 warm exact checks per available media type, duplicate counts, server counter differences and PostgreSQL resource snapshots. It requires Docker, cgroup v2 and the private test accounts. It never prints individual matches. The default run reads the catalog only.
+
+- Add `-- --tracks` to request the same managed details twice concurrently. Compare physical media and pin counts before and after.
+- Add `-- --expand` to publish up to three uncached versions from an assigned duplicate series through the normal provider API. These are real library additions. The first episode may be absent.
+- Add `-- --refresh` to request one normal refresh of the first enabled managed Xtream assignment as administrator. It changes the shared catalog for its assigned profiles. The command samples movie lookups during the refresh for up to 300 requests. It waits for the refresh response.
+
+Use separate runs to distinguish track inspection from normal publication. CPU usage and pressure totals are cumulative microseconds. Anonymous and file memory, temporary writes and database size use bytes. Other activity on this server affects all readings. For TV timings open **Sources** on a movie or long-press an episode and select **Choose source**. The debug build reports elapsed milliseconds to the first result. Keep only aggregate readings. See the [live report](catalog-performance.md#live-picker-measurements).
+
 ## Other Linux workstations
 
 Install the [development prerequisites](../README.md#local-development), Docker Engine with user access, systemd user services, `ip`, `ss`, `flock`, `curl` and `openssl`. The first start builds the Dashboard and release server. The user service is called `nuvora-library.service`. It starts on demand.

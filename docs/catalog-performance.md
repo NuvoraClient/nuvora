@@ -2,11 +2,50 @@
 
 For measurements on this workstation, [start the saved library](local-library.md) with `npm run server` and run `npm test`. Report only counts, timings and status. The synthetic benchmarks below use separate databases.
 
-To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve a series and episode in three calls. Ready choices remain playable. One 45-second deadline covers the entire Android check, including work waiting for a worker. Closing the picker or choosing **Refresh** cancels its calls.
+To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve an already expanded series and episode in two match calls per playlist. Ready choices remain playable. One 45-second deadline covers the initial Android check, including queued work. Each explicit **Check more** batch has its own 45 seconds. Closing the picker or choosing **Refresh** cancels its calls.
 
 On [schema 59](#schema-59-measurements), a million synthetic Xtream titles became usable for browsing, exact source checks and playback in **7.81 seconds**. That missed the five-second target. Broad search indexes finished in the background. With a full provider response an unchanged refresh took **292 ms**. Movie checks took **2.31 ms p95** and cached episode checks took **5.26 ms p95** for the three requests together. These are medians from three local runs.
 
 If a movie or episode still shows **Checking…** after installing both builds, start with [one isolated check](#monitoring). The server logs identify database waits and the Android picker shows which sources could not finish. Importing a playlist is a separate operation and can keep the database busy for minutes.
+
+## Live picker measurements
+
+On 2026-12-31 the SHIELD used the saved library over the LAN. The debug APK measured from the viewer action until the main thread updated the manual picker with at least one playable choice. This excludes the next display frame and video startup. First open means the first selection of that type after launching the updated client. No app or database cache was cleared.
+
+| SHIELD selection | First open | Two refreshes | Target |
+| --- | ---: | ---: | ---: |
+| Cached movie | 235 ms | 211, 201 ms | 500 ms |
+| Cached episode | 407 ms | 233, 204 ms | 500 ms |
+
+A previously unplayed episode had a choice after 201 ms in an earlier build that timed delivery to the UI. Other sources could answer while the provider worked. All checks took 21.03 s. Using the D-pad, **Check more** changed 175 choices to 178 and 73 remaining versions to 70. Focus stayed on the button. In another run a failed batch left 187 choices available and focus intact. The selected episode played afterward. Brief movie and episode playback produced 55 and 56 new video frames respectively across two-second sampling intervals. Refresh and dismissal during checks returned control to the viewer. Automated tests also exercised the full deadline, blocked sockets and late results.
+
+### Provider and database measurements
+
+The [live command](local-library.md#source-picker-checks) uses the local API. During the comparison the library had 1,081,402 movie memberships and four assigned playlists. Before deployment, a sequential replay expanded five versions, then returned four matches after **4,573 ms**. Provider work totaled 4,342 ms. The new flow checked three uncached versions from a ten-version series. The first new episode arrived after **719 ms** and **1,131 ms** in two separate batches, below the three-second target. Both published three versions. These measurements start after identifying candidates. The samples used different uncached versions to preserve the library. Provider conditions vary, so they do not establish a fixed speedup.
+
+| Local API measurement | Before | Updated server |
+| --- | ---: | ---: |
+| Warm movie match p95, 30 requests | 3.95 ms | 4.98 ms |
+| Warm episode match p95, 30 requests | 3.72 ms | 4.80 ms |
+| Interactive pool wait, cumulative | 5 ms | 5 ms |
+| Provider work, cumulative | 4,342 ms | 3,991 ms |
+| Interactive database time, cumulative | 839 ms | 318 ms |
+| Match SQL, cumulative | Unavailable | 180 ms |
+| Episode publication including reconciliation | Unavailable | 54 ms |
+| Reconciliation within publication | Unavailable | 4 ms |
+
+The totals include sampling and browse requests. Concurrent waits overlap. In a separate **20.22 s** normal refresh, 192 movie matches took **4.84 ms median and 6.43 ms p95**, below the 15 ms target. Simultaneous track reads shared one provider request per pair. Movie and episode inspection left physical media at 240,535 and pins at one.
+
+Read-only plan probes showed a first series page visiting 233,057 headers across partitions. Selecting the authorized generation before sorting, allowing for shadowed references and disabling JIT inside interactive transactions reduced execution from 364 to 45 ms on the same data. Skipping runs without playable episodes reduced an episode versions query from 89 to 1.5 ms. These are SQL timings, separate from HTTP response times. No index, schema or container resource limit changed.
+
+| PostgreSQL sample | CPU seconds | Anonymous MiB | File cache MiB | Temp writes MiB | Database MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sequential baseline | 7.75 | 54.9 → 107.7 | 2,813.3 → 2,814.5 | 262.9 | 2,253.61 → 2,254.13 |
+| Three uncached versions, final build | 3.71 | 160.3 → 165.5 | 271.6 → 302.0 | 87.6 | 2,254.79 → 2,254.89 |
+| Track inspection | 1.51 | 137.9 → 158.5 | 268.9 → 298.0 | 0 | 2,254.76 → 2,254.76 |
+| Normal refresh and reads | 16.47 | 24.3 → 63.1 | 149.0 → 183.1 | 701.1 | 2,254.14 → 2,254.15 |
+
+Both memory pressure stall totals stayed flat within each sample. The container restarted between builds, so file cache residency differs. These are container and database totals, including background activity. Temporary writes also occurred outside the timed checks. Attribution of the refresh writes remains open. The database grew from 2,363,086,527 bytes before the sequential replay to 2,364,438,207 after TV verification, **0.057%** against the 10% budget. The earlier addition of a separate library assignment is excluded. These short checks do not establish long-term growth, phone or tablet performance.
 
 ## Automatic library upgrades
 

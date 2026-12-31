@@ -9,7 +9,7 @@ unit=nuvora-library.service
 url=http://127.0.0.1:18787
 action=${1:-start}
 fail() { echo "$1" >&2; exit 1; }
-case "$action" in start|restart|stop|test|serve) ;; *) fail "Unknown server action." ;; esac
+case "$action" in start|restart|stop|test|picker|serve) ;; *) fail "Unknown server action." ;; esac
 mkdir -p "$base"
 [[ ! -L "$base" && -O "$base" && $(stat -c %a "$base") == 700 ]] || fail "The library home must be private (0700)."
 # The parent command holds this lock until the service has started.
@@ -49,7 +49,7 @@ if [[ -f "$base/instance" ]]; then
     fail "Cannot find the saved database. Check Docker and the selected context."
 elif [[ -e "$base/provision.done" || -e "$base/instance" ]]; then
   fail "Missing library identity. Restore the matching library home before starting."
-elif [[ "$action" == test ]]; then
+elif [[ "$action" == test || "$action" == picker ]]; then
   fail "Start the persistent library with npm run server first."
 fi
 if [[ "$action" == serve ]]; then
@@ -82,6 +82,21 @@ run_checks() {
     fail "Configure the private accounts file as described in docs/local-library.md."
   NODE_USE_ENV_PROXY=0 node tests/live-library.ts "$@" 3<"$base/accounts.json"
 }
+if [[ "$action" == picker ]]; then
+  shift
+  # Read only aggregate PostgreSQL counters from the verified local container.
+  snapshot() {
+    docker exec "$database" psql -U postgres -d nuvora -XAtq -c \
+      "SELECT json_build_object('databaseBytes',pg_database_size(current_database()),'tempBytes',temp_bytes,
+      'media',(SELECT count(*) FROM media),'pins',(SELECT count(*) FROM catalog_pins))
+      FROM pg_stat_database WHERE datname=current_database()" 2>/dev/null
+    docker exec "$database" sh -c 'grep -hE "^(usage_usec |anon |file |some |full )" /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.pressure' 2>/dev/null
+  }
+  snapshot
+  run_checks --picker "$@"
+  snapshot
+  exit
+fi
 if [[ "$action" == test ]]; then
   run_checks
   exit

@@ -4,6 +4,8 @@
 
 [Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4, sync version 5 and the existing beta 4 operations. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 59. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Android shows cached episodes before checking up to three more versions per playlist. **Check more** preserves available choices and has its own deadline. Movie matches appear independently of visible track details.
+- Nuvora Server reuses episode track information, shares concurrent metadata requests and reads shared catalog tracks without creating persistent media. Added [live picker checks](docs/local-library.md#source-picker-checks) and separate publication and reconciliation timings.
 - Large verified catalogs open for browsing, exact picker checks and playback while broad search indexes finish in the background. Android displays **Search indexing** and retries when a complete page needs the index. The Dashboard tracks pending builds and retries.
 - Simultaneous managed Xtream, M3U, Jellyfin, Emby and Plex refreshes can share identical provider downloads. Each connection retains independent permissions and storage.
 - Connected Android can send only the changed blocks of eligible personal M3U replacements. A full upload handles incompatible changes and older servers. See the [schema 59 measurements](docs/catalog-performance.md#schema-59-measurements).
