@@ -702,7 +702,11 @@
     <string name="no_titles">No titles found</string>
     <string name="import_content">Content  ·  %1$s</string>
     <string name="source_status">%1$s   ·   %2$s</string>
-    <string name="source_check_more">Check more (%1$d)</string>
+    <string name="source_checking_remaining">Checking… (%1$d left)</string>
+    <string name="source_connection_checking">Checking this connection for matching sources…</string>
+    <string name="source_connection_empty">This connection has no matches for this title.</string>
+    <string name="source_connection_timeout">This connection took too long to respond. Select Refresh to try again.</string>
+    <string name="source_connection_unavailable">Couldn’t finish checking this connection. Select Refresh to try again.</string>
     <string name="source_expired">Timed out</string>
     <string name="no_matching_groups">No matching groups</string>
     <string name="search_unavailable">Search unavailable. Try again.</string>

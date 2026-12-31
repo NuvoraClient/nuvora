@@ -127,7 +127,36 @@ class PickerDeadlineTest {
         }
     }
 
-    @Test fun moreHasItsOwnDeadlineAndKeepsTheExistingChoice() {
+    @Test fun emptyEpisodeCollectionsSkipPublicationButMissingDataIsAnError() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1",0),0)
+        val replies = listOf("""{"episodes":[]}""","""{"episodes":{}}""","""{"error":true}""").iterator()
+        server.createContext("/player_api.php") { request ->
+            val data = replies.next().toByteArray()
+            request.sendResponseHeaders(200,data.size.toLong())
+            request.responseBody.use { it.write(data) }
+        }
+        server.start()
+        try {
+            val client = Xtream("http://127.0.0.1:${server.address.port}","viewer","fixture")
+            val show = ProviderShow(1,"1","Series","1","Drama")
+            fun read() = client.episodes(show,{}) { fail("Published an empty episode list") }
+            assertFalse(read())
+            assertFalse(read())
+            assertThrows(InvalidPlaylist::class.java) { read() }
+        } finally { server.stop(0) }
+    }
+
+    private fun SourcePicker.waitForLabel(text: String) {
+        val main = shadowOf(Looper.getMainLooper())
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < end && text !in labels()) {
+            Thread.sleep(10)
+            main.idle()
+        }
+        assertTrue(labels().toString(), text in labels())
+    }
+
+    @Test fun automaticBatchHasItsOwnDeadlineAndKeepsTheFocusedChoice() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val main=shadowOf(Looper.getMainLooper())
             val picker=SourcePicker(Design(controller.get()),"Series") {}
@@ -136,54 +165,126 @@ class PickerDeadlineTest {
             val tab=WatchTab(Origin.PLAYLIST)
             val versions=(1..9).map { ProviderShow(1,"$it","Series","1","Drama") }
             kotlinx.coroutines.runBlocking {
-                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { _,manual ->
-                    if(manual) { pending.connect(); awaitCancellation() }
+                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { show,later ->
+                    if(later) {
+                        check(show.ref.toInt()<=6)
+                        pending.connect()
+                        awaitCancellation()
+                    }
                 }
             }
             picker.show(listOf(old))
-            picker.finish(false)
+            main.idle()
+            val card=(picker.dialog.window!!.decorView as ViewGroup).descendants.single { it.tag === old }
+            assertTrue(card.requestFocusFromTouch())
             main.idleFor(44,TimeUnit.SECONDS)
-            val more=(picker.dialog.window!!.decorView as ViewGroup).descendants
-                .filterIsInstance<TextView>().single { it.text=="Check more (6)" }
-            more.requestFocusFromTouch()
-            more.performClick()
+            picker.finish(false)
             assertTrue(pending.started.await(3,TimeUnit.SECONDS))
+            assertTrue(picker.labels().contains("1 source · Checking… (6 left)"))
             main.idleFor(2,TimeUnit.SECONDS)
             assertEquals(1L,pending.closed.count)
             picker.show(listOf(old,WatchOption("Additional",Origin.PLAYLIST) {}))
-            assertTrue(more.hasFocus())
+            assertTrue(card.hasFocus())
             main.idleFor(43,TimeUnit.SECONDS)
             assertTrue(pending.closed.await(2,TimeUnit.SECONDS))
-            assertEquals("Check more (3)",more.text)
             assertTrue(picker.labels().containsAll(listOf("Ready","Additional")))
             assertTrue(picker.labels().any { it.contains("Timed out") })
+            assertFalse(picker.labels().any { it.contains("Checking") })
+            assertTrue(picker.episodes.queued(tab))
             picker.dialog.dismiss()
         }
     }
 
-    @Test fun deferredVersionsAreNotEmptyUntilTheLastCheckCompletes() {
+    @Test fun allVersionsRunWithoutClicksAndOnlyTheFinalEmptyResultOffersSetup() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val picker=SourcePicker(Design(controller.get()),"Series") {}
             val tab=WatchTab(Origin.PLAYLIST)
             val step=WatchStep("Playlist",tab)
-            val versions=(1..4).map { ProviderShow(1,"$it","Series","1","Drama") }
+            val versions=(1..56).map { ProviderShow(1,"$it","Series","1","Drama") }
+            val seen=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
             kotlinx.coroutines.runBlocking {
-                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { _,_ -> }
+                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { show,_ ->
+                    check(seen.add(show.ref))
+                }
             }
             picker.status(step,"Done")
             picker.finish(false)
-            assertTrue(picker.labels().contains("More versions available"))
-            assertFalse(picker.labels().any { it.contains("No matches") })
-            (picker.dialog.window!!.decorView as ViewGroup).descendants
-                .filterIsInstance<TextView>().single { it.text=="Check more (1)" }.performClick()
-            val main=shadowOf(Looper.getMainLooper())
-            val end=System.nanoTime()+TimeUnit.SECONDS.toNanos(3)
-            while(System.nanoTime()<end && !picker.labels().contains("Unavailable in your sources")) {
-                Thread.sleep(10)
-                main.idle()
+            assertTrue(picker.labels().contains("Checking… (53 left)"))
+            assertFalse(picker.labels().any { it.contains("No matches") || it.contains("Check more") })
+            picker.waitForLabel("Unavailable in your sources")
+            assertEquals(56,seen.size)
+            assertTrue(picker.labels().contains(controller.get().getString(R.string.source_ask_admin)))
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun emptyAndFailedConnectionsExplainTheirOwnStateOnFocusAndHover() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker=SourcePicker(Design(controller.get()),"Series") {}
+            val root=picker.dialog.window!!.decorView as ViewGroup
+            val tabs=listOf("Ready","Empty","Offline","Slow").map { WatchTab(Origin.PLAYLIST,it,it) }
+            val steps=tabs.map { WatchStep(it.name,it) }
+            fun button(tab: WatchTab)=root.descendants.filterIsInstance<android.widget.Button>().single { it.text==tab.name }
+            picker.order(tabs)
+            steps.forEach { picker.status(it,"Checking…") }
+            picker.show(listOf(WatchOption("Match",Origin.PLAYLIST,tabs.first()) {}))
+            assertEquals(controller.get().getString(R.string.source_connection_checking),button(tabs[1]).tooltipText)
+            listOf("Done","Done","Unavailable","Timed out").forEachIndexed { i,state -> picker.status(steps[i],state) }
+            picker.finish(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(picker.labels().contains("1 source"))
+            assertFalse(picker.labels().any { "failed" in it || "Timed out" in it })
+            val expected=listOf(R.string.source_connection_empty,R.string.source_connection_unavailable,
+                R.string.source_connection_timeout)
+            for ((i,tab) in tabs.drop(1).withIndex()) {
+                val text=controller.get().getString(expected[i])
+                assertEquals(text,button(tab).tooltipText)
+                assertTrue(button(tab).requestFocusFromTouch())
+                assertTrue(picker.labels().toString(),text in picker.labels())
             }
-            assertTrue(picker.labels().contains("Unavailable in your sources"))
-            assertFalse(picker.labels().any { it.contains("More versions available") })
+            button(tabs.first()).performClick()
+            assertTrue(picker.labels().containsAll(listOf("1 source","Match")))
+            picker.dialog.dismiss()
+        }
+    }
+
+    @Test fun savedMatchErrorsDoNotBlameConnectionsCheckedByTheSharedIndex() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            for (indexState in listOf("Done", "Unavailable")) {
+                val picker=SourcePicker(Design(controller.get()),"Series") {}
+                val tab=WatchTab(Origin.PLAYLIST,"library","Library")
+                picker.order(listOf(tab))
+                picker.status(WatchStep("Saved matches"),"Unavailable")
+                picker.status(WatchStep("Indexed sources",sharedIndex=true),indexState)
+                picker.finish(true)
+                (picker.dialog.window!!.decorView as ViewGroup).descendants
+                    .filterIsInstance<android.widget.Button>().single { it.text==tab.name }.performClick()
+                val expected=if (indexState=="Done") R.string.source_connection_empty
+                    else R.string.source_connection_unavailable
+                assertTrue(controller.get().getString(expected) in picker.labels())
+                picker.dialog.dismiss()
+            }
+        }
+    }
+
+    @Test fun oneUnavailableVersionDoesNotStopOtherBatchesOrImplyAnEmptyResult() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val picker=SourcePicker(Design(controller.get()),"Series") {}
+            val tab=WatchTab(Origin.PLAYLIST)
+            val versions=(1..10).map { ProviderShow(1,"$it","Series","1","Drama") }
+            val seen=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            kotlinx.coroutines.runBlocking {
+                picker.episodes.initial(tab,versions,Film("fixture","Series",true),null,SourceRules()) { show,_ ->
+                    seen.add(show.ref)
+                    if (show.ref=="4") throw ServerError(502)
+                }
+            }
+            picker.status(WatchStep("Playlist",tab),"Done")
+            picker.finish(false)
+            picker.waitForLabel("Some sources couldn’t be checked")
+            assertEquals(10,seen.size)
+            assertFalse(picker.labels().any { "No matches" in it })
             picker.dialog.dismiss()
         }
     }

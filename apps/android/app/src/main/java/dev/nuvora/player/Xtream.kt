@@ -92,12 +92,14 @@ internal fun radioCategories(json: JsonReader, check: () -> Unit): Set<String> {
 // On resumption, skip unselected records without allocating maps for their fields.
 private fun JsonReader.seasons(check: () -> Unit) = sequence {
     beginObject()
+    var found = false
     while (hasNext()) {
         check()
         if (nextName() != "episodes") {
             skipValue()
             continue
         }
+        found = true
         val indexed = peek() == JsonToken.BEGIN_ARRAY
         if (indexed) beginArray() else beginObject()
         var index = 0
@@ -119,6 +121,7 @@ private fun JsonReader.seasons(check: () -> Unit) = sequence {
         if (indexed) endArray() else endObject()
     }
     endObject()
+    if (!found) throw InvalidPlaylist()
 }
 
 private const val PAGE_SIZE = 50
@@ -385,7 +388,7 @@ internal class Xtream(address: String, private val username: String, private val
         }
     }
 
-    fun <T> episodes(show: ProviderShow, check: () -> Unit, consume: (InputStream) -> T): T {
+    fun episodes(show: ProviderShow, check: () -> Unit, consume: (InputStream) -> Unit): Boolean {
         require(number.matches(show.ref))
         val series = java.security.MessageDigest.getInstance("SHA-256")
             .digest("$user/${show.ref}".toByteArray()).joinToString("") { "%02x".format(it) }
@@ -408,7 +411,12 @@ internal class Xtream(address: String, private val username: String, private val
                 }
                 if (json.peek()!=JsonToken.END_DOCUMENT) throw InvalidPlaylist()
             }
-            consume(PlaylistStream(entries.iterator()))
+            // A valid empty response has nothing to import. Leave it eligible
+            // for a later refresh, just like a managed playlist.
+            val rows = entries.iterator()
+            if (!rows.hasNext()) return@request false
+            consume(PlaylistStream(rows))
+            true
         }
     }
 

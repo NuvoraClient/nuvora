@@ -64,7 +64,7 @@ internal data class WatchTab(val origin:Origin, val addon:String="", val name:St
     // Managed labels can change while a lookup is running.
     val key get() = origin.name + ":" + addon
 }
-internal class WatchStep(var label:String, val tab:WatchTab?=null)
+internal class WatchStep(var label:String, val tab:WatchTab?=null, val sharedIndex:Boolean=false)
 internal class WatchOption(
     val label: String, val source: Origin, val tab: WatchTab = WatchTab(source),
     val details: String = "", val bytes: Long = 0, val tracks: SourceTracks? = null,
@@ -150,10 +150,10 @@ internal class Cinema(
         val account=links.account(row).first as Xtream
         account.test()
         check()
-        account.episodes(show,check) { input ->
+        val published=account.episodes(show,check) { input ->
             api.publish(PlaylistTarget(row.name,row,append=true),input,{},check)
         }
-        index.rememberShow(key)
+        if (published) index.rememberShow(key)
     }
 
     suspend fun open(show:ProviderShow)=lock.withLock {
@@ -404,7 +404,7 @@ internal class Cinema(
             val selected = preferred != null && fresh && if (tab == null) indexedPreferred
                 else preferred.origin == tab.origin && preferred.provider == owner
             if (selected) checkingPreferred = true
-            val step = WatchStep(label, tab)
+            val step = WatchStep(label, tab, sharedIndex = fresh && tab == null)
             val queued = System.nanoTime()
             tasks += launch(Dispatchers.IO) {
                 val results = Results(fresh)
@@ -561,39 +561,34 @@ internal class Cinema(
         if (!exact || xtream.isEmpty() || libraryRows.size != xtream.size ||
             (api as? Connect)?.profile?.optBoolean("canImport") != true)
             checkSource("Indexed sources") { indexed(); true }
-        // Explicit checks run under a fresh deadline, outside the completed
-        // autoplay publisher. They can only add choices to the manual picker.
+        // Background batches run after autoplay has finished. They can only
+        // add choices to the visible picker.
         val manualUpdates=Mutex()
         suspend fun publishManual() = manualUpdates.withLock {
             ready(serial.withLock { options.values.toList() })
         }
         for(row in xtream)checkSource(row.name,row.tab(),catalog=true) {
             val context=currentCoroutineContext()
-            var complete=true
-            val shows=try { api.matchingShows(row.id,film) { context.ensureActive() } }
-            catch(e:Exception) {
-                context.ensureActive()
-                complete=false
-                emptyList()
-            }
-            indexed(row,shows)
+            val lookup=runCatching { api.matchingShows(row.id,film) { context.ensureActive() } }
+            context.ensureActive()
+            indexed(row,lookup.getOrDefault(emptyList()))
+            val shows=lookup.getOrThrow()
             val managed=row.connectionKind=="xtream" && api is Connect
             val candidates=if(managed) shows else shows.filterNot {
                 index.expanded(positionDigest("episodes",row.handle,it.ref))
             }
             val localWriter=Mutex()
             val updates=Mutex()
-            checks.initial(row.tab(),candidates,film,preferred,rules) { show,manual ->
+            checks.initial(row.tab(),candidates,film,preferred,rules) { show,background ->
                 if(managed) expand(row,show) else localWriter.withLock { expand(row,show) }
                 currentCoroutineContext().ensureActive()
                 updates.withLock {
-                    if(manual) {
+                    if(background) {
                         Results(false).indexed(row,shows)
                         publishManual()
                     } else indexed(row,shows)
                 }
             }
-            complete
         }
         for(scan in scans) checkSource("${scan.kind.display} · ${scan.label}",WatchTab(scan.kind),scan.owner) {
             val found=mutableListOf<Version>()
@@ -660,10 +655,10 @@ internal class Cinema(
                         }
                     }
                     readShelf()
-                    checks.initial(tab,shelf.matchedShows,film,preferred,rules) { show,manual ->
+                    checks.initial(tab,shelf.matchedShows,film,preferred,rules) { show,background ->
                         model.expandDirect(shelf,show)
                         currentCoroutineContext().ensureActive()
-                        if(manual) {
+                        if(background) {
                             Results(false).readShelf()
                             publishManual()
                         } else readShelf()

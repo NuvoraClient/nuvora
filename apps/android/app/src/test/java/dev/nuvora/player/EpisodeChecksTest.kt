@@ -29,11 +29,15 @@ class EpisodeChecksTest {
             picked.add(show.ref)
         }
         assertEquals(listOf("56","55","54"),picked)
-        assertEquals(52,checks.remaining)
-        checks.more(tab)
-        assertEquals(6,picked.size)
-        assertEquals(49,checks.remaining)
-        while(checks.remaining>0) checks.more(null)
+        assertTrue(checks.queued(tab))
+        assertEquals(52,checks.remaining(null))
+        while (true) {
+            val batch=checks.next() ?: break
+            assertEquals(tab,batch.tab)
+            batch.run()
+        }
+        assertFalse(checks.queued(tab))
+        assertEquals(0,checks.remaining(null))
         assertEquals(55,picked.distinct().size)
         assertEquals("53",picked.last())
         assertFalse(picked.contains("1"))
@@ -69,9 +73,15 @@ class EpisodeChecksTest {
         assertEquals(listOf(false,true),jobs.awaitAll())
         assertEquals(2,peak)
         assertEquals(5,done.size)
-        assertEquals(104,checks.remaining)
-        checks.more(tab)
-        assertEquals(49,checks.remaining(tab))
-        assertEquals(52,checks.remaining(tab.copy(addon="other")))
+        val firstBatch=checks.next()!!
+        firstBatch.run()
+        assertEquals(49,checks.remaining(firstBatch.tab))
+        assertEquals(101,checks.remaining(null))
+        val secondBatch=checks.next()!!
+        assertNotEquals(firstBatch.tab,secondBatch.tab)
+        secondBatch.run()
+        assertEquals(98,checks.remaining(null))
+        assertEquals(11,done.size)
+        assertEquals(2,peak)
     }
 }

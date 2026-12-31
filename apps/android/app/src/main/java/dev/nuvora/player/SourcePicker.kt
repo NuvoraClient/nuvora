@@ -36,7 +36,18 @@ internal class SourcePicker(
     private val options = d.column()
     private val checks = d.column()
     private val empty = d.column().apply { isVisible = false }
-    private val results = d.scroll(d.column().apply { addView(options); addView(empty); addView(checks) })
+    private val connectionMessage = d.text("", 16).apply {
+        gravity = Gravity.CENTER
+        setPadding(d.dp(16), d.dp(40), d.dp(16), d.dp(16))
+        isVisible = false
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val results = d.scroll(d.column().apply {
+        addView(options)
+        addView(connectionMessage)
+        addView(empty)
+        addView(checks)
+    })
     private val spacious=d.wide && d.context.resources.displayMetrics.widthPixels>=d.dp(660)
     private val message = d.text("Checking sources…", 13).apply {
         setTextColor(d.contrast(d.accent,d.background))
@@ -116,22 +127,17 @@ internal class SourcePicker(
             buttons[selected]?.requestFocus()
         }
     }
-    val episodes = EpisodeChecks()
-    private val opened = started
-    private var firstPlayable = false
-    private var batch = false
-    private var expired = false
-    private val more = d.button("Check more") { checkMore() }.apply {
-        isVisible=false
-        id=View.generateViewId()
-        setOnKeyListener { _,code,event ->
-            if (spacious && code==KeyEvent.KEYCODE_DPAD_DOWN && event.action==KeyEvent.ACTION_DOWN)
-                buttons[selected]?.requestFocus() == true
-            else false
+    val episodes = EpisodeChecks {
+        withContext(Dispatchers.Main) {
+            if (!done && dialog.isShowing) updateSummary()
         }
     }
-    private var jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var calls = PickerCalls()
+    private val opened = started
+    private var firstPlayable = false
+    private var backgroundChecks = false
+    private var expired = false
+    private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val calls = PickerCalls()
     private var deadline = started + 45_000L
     private fun remaining() = deadline - android.os.SystemClock.elapsedRealtime()
 
@@ -143,28 +149,19 @@ internal class SourcePicker(
     // This Main-thread timer also covers bootstrap, permit queues and track
     // probes. Never wait for a blocked IO child before showing the retry UI.
     private var timer: Job? = null
-    private fun checkMore() {
-        val tab=selected
-        if (!done || episodes.remaining(tab)==0 || !dialog.isShowing) return
-        batch=true
-        expired=false
-        done=false
-        if(!jobs.isActive) {
-            calls=PickerCalls()
-            jobs=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
-            lookups.clear()
-        }
-        deadline=android.os.SystemClock.elapsedRealtime()+45_000L
-        val step=WatchStep("More versions",tab)
-        status(step,"Checking…")
+    private fun continueChecking(batch: EpisodeChecks.Batch) {
+        backgroundChecks = true
+        deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
+        val step = labels.keys.firstOrNull { it.tab == batch.tab } ?: WatchStep(batch.tab.name, batch.tab)
+        status(step, "Checking…")
         resolve {
-            val state=try {
-                episodes.more(tab)
+            val state = try {
+                batch.run()
                 "Done"
-            } catch(_: java.net.SocketTimeoutException) { "Timed out" }
-            catch(_: Exception) { currentCoroutineContext().ensureActive(); "Unavailable" }
-            withContext(Dispatchers.Main) { status(step,state) }
-            WatchResult(emptyList(),state!="Done")
+            } catch (_: java.net.SocketTimeoutException) { "Timed out" }
+            catch (_: Exception) { currentCoroutineContext().ensureActive(); "Unavailable" }
+            withContext(Dispatchers.Main) { status(step, state) }
+            WatchResult(emptyList(), state != "Done")
         }
     }
 
@@ -237,8 +234,6 @@ internal class SourcePicker(
                         message.maxWidth=dp(320)
                         addView(message,WRAP,WRAP)
                     }
-                    // Make the next batch reachable above a long TV list.
-                    if (spacious) addView(more,LinearLayout.LayoutParams(WRAP,WRAP).apply { marginEnd=dp(8) })
                     val size=if(tv)dp(38) else WRAP
                     if(preferences?.orderLocked==false)addView(action(context.getString(R.string.source_order),R.drawable.ic_order,::reorder),
                         LinearLayout.LayoutParams(size,size).apply { marginEnd=dp(6) })
@@ -273,7 +268,6 @@ internal class SourcePicker(
                     if(choice.playable) { close(); choice.play() }
                 }
                 flex(list)
-                if (!spacious) stack(more,4)
             }
             if (waiting || automatic) content.addView(column().apply {
                 setPadding(dp(20),dp(16),dp(20),dp(16))
@@ -346,8 +340,6 @@ internal class SourcePicker(
             id = View.generateViewId()
             isSelected = tab == selected
             setOnKeyListener { _,code,event ->
-                if (spacious && more.isVisible && code==KeyEvent.KEYCODE_DPAD_UP && event.action==KeyEvent.ACTION_DOWN)
-                    return@setOnKeyListener more.requestFocus()
                 if(code!=KeyEvent.KEYCODE_DPAD_DOWN || event.action!=KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 if(list.isVisible && adapter.count>0) {
                     list.requestFocus()
@@ -402,48 +394,77 @@ internal class SourcePicker(
             section.heading.text = d.context.getString(R.string.source_status, prefix + key.name, section.count.toString())
         }
         for ((step, label) in labels) {
-            if (step !in pending && step !in failed && step.tab?.let { sections[it]?.count } == 0) {
-                val state = if (episodes.remaining(step.tab)>0) "More versions available" else "No matches"
-                label.text=d.context.getString(R.string.source_status,step.label,state)
+            val state = when {
+                step in pending || !done && step.tab?.let(episodes::queued) == true -> "Checking…"
+                step in issues -> issues.getValue(step)
+                step.tab?.let { sections[it]?.count } == 0 -> "No matches"
+                else -> null
             }
-            label.isVisible = (selected == null || step.tab == selected) &&
-                (step in pending || step.tab?.let { sections[it]?.count } == 0 || step in failed)
+            label.isVisible = selected == null && shown == 0 && state != null
+            if (label.isVisible) label.text = d.context.getString(R.string.source_status, step.label, state)
         }
-        if(listChanged)displayList()
-        val count = selected?.let { sections[it]?.count } ?: shown
-        val left=episodes.remaining(selected)
-        if (done || !batch) {
-            val restore=more.hasFocus() && left==0
-            more.isVisible=done && left>0
-            more.text=d.context.getString(R.string.source_check_more,left)
-            if(restore) buttons[selected]?.requestFocus()
-        } else more.text="Checking…"
-        empty.isVisible = done && !partial && shown == 0 && selected == null && left==0
-        val busy = !done && (selected == null || pending.any { it.tab == selected || it.tab == null })
+        if (listChanged) displayList()
+        updateSummary()
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            for ((key, button) in buttons) {
+                if (key == null) continue
+                val hint = if (sections[key]?.count == 0) explanation(checking(key), issue(key)) else null
+                if (button.tooltipText != hint) button.tooltipText = hint
+            }
+        }
+    }
+
+    private fun updateSummary() {
+        val tab = selected
+        val count = tab?.let { sections[it]?.count } ?: shown
+        val busy = if (tab == null) !done else checking(tab)
+        val issue = tab?.let(::issue)
+        empty.isVisible = done && !partial && shown == 0 && tab == null
+        connectionMessage.isVisible = tab != null && count == 0
+        if (connectionMessage.isVisible) connectionMessage.text = explanation(busy, issue)
+        val left = if (busy && backgroundChecks) episodes.remaining(tab) else 0
+        val total = if (count == 1) "1 source" else "$count sources"
         message.text = when {
-            !busy && expired && count>0 -> "$count sources · Timed out"
-            !busy && expired -> "Timed out · Some sources couldn’t be checked"
-            count > 0 && !busy && (partial || failed.isNotEmpty()) && selected==null -> "$count sources · Some checks failed"
-            count > 0 -> "$count " + (if (count == 1) "source" else "sources") + if (busy) "    ·    Checking…" else ""
+            left > 0 -> (if (count > 0) "$total · " else "") + d.context.getString(R.string.source_checking_remaining, left)
+            count > 0 && busy -> "$total    ·    Checking…"
+            count > 0 && (issue == "Timed out" || tab == null && expired) -> "$total · Timed out"
+            count > 0 && issue != null -> "$total · Some versions unavailable"
+            count > 0 -> total
             busy -> "Checking sources…"
-            selected!=null && failed.any { it.tab==selected } -> labels[failed.first { it.tab==selected }]?.text.toString()
-            partial && selected==null -> "Some sources couldn’t be checked"
-            left>0 -> "More versions available"
-            selected != null -> "No matching sources"
+            tab != null -> issue ?: "No matching sources"
+            expired -> "Timed out · Some sources couldn’t be checked"
+            partial -> "Some sources couldn’t be checked"
             else -> "Unavailable in your sources"
         }
     }
 
-    private val failed = mutableSetOf<WatchStep>()
+    // Tabs backed only by the shared index have no individual worker.
+    private fun checking(tab: WatchTab) = !done && (episodes.queued(tab) ||
+        pending.any { it.tab == tab } || !backgroundChecks && labels.keys.none { it.tab == tab })
+
+    private val issues = mutableMapOf<WatchStep, String>()
+
+    private fun issue(tab: WatchTab): String? {
+        val local = issues.entries.firstOrNull { it.key.tab == tab }
+        if (local != null) return local.value
+        if (labels.keys.any { it.tab == tab }) return null
+        return issues.entries.firstOrNull { it.key.sharedIndex }?.value
+    }
+
+    private fun explanation(busy: Boolean, issue: String?) = d.context.getString(when {
+        busy -> R.string.source_connection_checking
+        issue == "Timed out" -> R.string.source_connection_timeout
+        issue != null -> R.string.source_connection_unavailable
+        else -> R.string.source_connection_empty
+    })
 
     fun status(step: WatchStep, state: String) = with(d) {
         if (done) return@with
         step.tab?.let(::section)
-        val label = labels.getOrPut(step) { text("", 14).also { checks.stack(it, 2) } }
+        labels.getOrPut(step) { text("", 14).also { checks.stack(it, 2) } }
         if (state == "Checking…") pending.add(step) else pending.remove(step)
-        if (state !in listOf("Checking…","Done")) failed.add(step)
-        if (state=="Timed out") expired=true
-        label.text = context.getString(R.string.source_status, step.label, state)
+        // Retain an earlier error when another batch on this connection succeeds.
+        if (state != "Checking…" && state != "Done") issues[step] = state
         update(listChanged=false)
     }
 
@@ -622,13 +643,18 @@ internal class SourcePicker(
 
     fun finish(incomplete: Boolean) {
         if (done || !dialog.isShowing) return
-        if (automatic && !batch) chooseAvailable()
+        if (automatic && !backgroundChecks) chooseAvailable()
         if (committed) return
         reveal()
+        partial = partial || incomplete || issues.isNotEmpty()
+        // The first round has settled autoplay. Keep its rows and focus while
+        // draining every playlist, stopping on dismissal or a hard deadline.
+        if (!expired && jobs.isActive) {
+            episodes.next()?.let { return continueChecking(it) }
+        }
         done = true
-        partial = partial || incomplete
         if (BuildConfig.DEBUG) android.util.Log.d("Nuvora","Picker finished ${android.os.SystemClock.elapsedRealtime()-opened}ms")
-        if (!partial && shown == 0 && episodes.remaining==0) with(d) {
+        if (!partial && shown == 0) with(d) {
             if (manageSources == null) {
                 empty.stack(text(context.getString(R.string.source_ask_admin), 15))
             } else {
@@ -639,10 +665,9 @@ internal class SourcePicker(
                 })
             }
         }
-        for (step in pending) {
-            labels[step]?.text = d.context.getString(R.string.source_status, step.label,
-                d.context.getString(R.string.source_expired))
-            failed.add(step)
+        for (step in labels.keys) {
+            if (step in pending || expired && step.tab?.let(episodes::queued) == true)
+                issues[step] = d.context.getString(R.string.source_expired)
         }
         pending.clear()
         update()

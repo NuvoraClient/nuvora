@@ -260,10 +260,10 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
             val job=currentCoroutineContext()
             val check={job.ensureActive()}
             check()
-            requireNotNull(shelf.xtream).episodes(show,check) {
+            val published=requireNotNull(shelf.xtream).episodes(show,check) {
                 db.publish(PlaylistTarget(list.name,list,append=true),it,{},check)
             }
-            times.edit { putBoolean(marker,true) }
+            if (published) times.edit { putBoolean(marker,true) }
         }
     }
     private suspend fun cloudList(cloud:DebridApi?,request:JSONObject):String{
