@@ -2,7 +2,7 @@
 
 For measurements on this workstation, [start the saved library](local-library.md) with `npm run server` and run `npm test`. Report only counts, timings and status. The synthetic benchmarks below use separate databases.
 
-To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve an already expanded series and episode in two match calls per playlist. Ready choices remain playable. One 45-second deadline covers the initial Android check, including queued work. Each explicit **Check more** batch has its own 45 seconds. Closing the picker or choosing **Refresh** cancels its calls.
+To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve an already expanded series and episode in two match calls per playlist. Ready choices remain playable. One 45-second deadline covers the initial Android check, including queued work. The picker automatically checks remaining editions in batches of up to three, rotating between playlists. Each batch has its own 45 seconds. The total search can take longer on a series with many editions. A hard deadline stops the queue and leaves current results playable. Closing the picker or choosing **Refresh** cancels its calls.
 
 On [schema 59](#schema-59-measurements), a million synthetic Xtream titles became usable for browsing, exact source checks and playback in **7.81 seconds**. That missed the five-second target. Broad search indexes finished in the background. With a full provider response an unchanged refresh took **292 ms**. Movie checks took **2.31 ms p95** and cached episode checks took **5.26 ms p95** for the three requests together. These are medians from three local runs.
 
@@ -17,7 +17,17 @@ On 2026-12-31 the SHIELD used the saved library over the LAN. The debug APK meas
 | Cached movie | 235 ms | 211, 201 ms | 500 ms |
 | Cached episode | 407 ms | 233, 204 ms | 500 ms |
 
-A previously unplayed episode had a choice after 201 ms in an earlier build that timed delivery to the UI. Other sources could answer while the provider worked. All checks took 21.03 s. Using the D-pad, **Check more** changed 175 choices to 178 and 73 remaining versions to 70. Focus stayed on the button. In another run a failed batch left 187 choices available and focus intact. The selected episode played afterward. Brief movie and episode playback produced 55 and 56 new video frames respectively across two-second sampling intervals. Refresh and dismissal during checks returned control to the viewer. Automated tests also exercised the full deadline, blocked sockets and late results.
+A previously unplayed episode had a choice after 201 ms in an earlier build that timed delivery to the UI. Other sources could answer while the provider worked. All checks took 21.03 s. In the earlier manual build, **Check more** changed 175 choices to 178 and 73 remaining versions to 70. Focus stayed on the button. In another run a failed batch left 187 choices available and focus intact. The selected episode played afterward. Brief movie and episode playback produced 55 and 56 new video frames respectively across two-second sampling intervals. Refresh and dismissal during checks returned control to the viewer. Automated tests also exercised the full deadline, blocked sockets and late results.
+
+### Automatic episode checks
+
+In a follow-up SHIELD run on the same day, the first result appeared after **404 ms**. The picker finished with 224 choices after 55.41 s. Focusing a connection with zero matches showed an empty message. Returning to **All** showed the count without a warning.
+
+On another episode, the first playable result appeared after **251 ms**. Without further input the count grew from **131 to 187**. The search finished in **201.62 s**. A viewer could choose from the available results throughout. A long search can span several batches even though each batch has a deadline.
+
+On the final build, an uncached selection returned its first result in **1.33 s**. The SHIELD showed 148 sources with 33 checks left, then 172 with one left. At **61.91 s**, the counter cleared and 173 sources remained. The D-pad could focus the list.
+
+A separate read-only run measured 30 warm requests per media type at 3.66 ms p95 for movies and 3.57 ms p95 for episodes. Database size and persistent media counts were unchanged across those reads.
 
 ### Provider and database measurements
 

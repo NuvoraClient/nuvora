@@ -160,7 +160,9 @@ When you choose **Sources**, the picker checks indexed versions of the selected 
 
 From **Home**, open **Settings**, then **Playback sources → Refresh**. Connected accounts need the current Nuvora Server. Refresh reads your enabled movie and episode playlists, scanned media folders and available media server libraries. For cloud files and addon videos, open the individual selection and choose **Link for playback**. Refresh again after changing a playlist, folder scan or server library.
 
-For episodes, Android shows authorized cached results while it checks up to three more Xtream versions per playlist. **Check more** shows how many remain in the selected tab. Each press checks up to three more with a new 45-second deadline. On TV, press Up from the tabs to reach it. Earlier choices stay playable. New results from this button always wait for your selection.
+For episodes, Android shows authorized cached results first and automatically searches the remaining Xtream versions. While the picker stays open, you can browse or play any result. After the first round, **Checking…** shows how many versions remain for the current tab. **All** counts versions across playlists.
+
+Focus a connection on TV or tap its tab to see why it has no results. A completed search with no matches is normal. If the connection timed out or was unavailable, use **Refresh** to try again. On Android 8 and later, hovering over an empty tab also shows its status.
 
 On wide screens the source picker puts file details and track information side by side. Up and Down move one row at a time. In long lists, Channel Up and Down or Page Up and Down move by a screen. Long descriptions wrap to show all lines.
 
