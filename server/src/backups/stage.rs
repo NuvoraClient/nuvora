@@ -1,7 +1,22 @@
 use super::*;
 use crate::security::{Vault, token};
 use serde::de::{DeserializeSeed, Deserializer, Error as DeError, MapAccess, SeqAccess, Visitor};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+// serde_json can allocate a complete string before calling the visitor.
+// Bound bytes consumed by metadata plus the current block, even when an
+// authenticated but malformed archive contains one enormous token.
+struct Budget<R>(R, Arc<AtomicUsize>);
+impl<R: Read> Read for Budget<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        if self.1.fetch_add(n, Relaxed) + n > INLINE_LIMIT {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(n)
+    }
+}
 
 pub struct Archive {
     pub data: Value,
@@ -18,6 +33,7 @@ pub struct Store {
     vault: Vault,
     fields: HashMap<(usize, String), Index>,
     nodes: usize,
+    buffered: Arc<AtomicUsize>,
 }
 impl Store {
     fn flush(&mut self, i: usize, field: &str, rows: &mut Vec<Value>) -> ApiResult<()> {
@@ -123,6 +139,7 @@ impl<'de> Visitor<'de> for Seed<'_> {
     fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Value, S::Error> {
         let mut out = vec![];
         let base = self.0.nodes;
+        let retained = self.0.buffered.load(Relaxed);
         let mut bytes = 0;
         loop {
             let at = if matches!(self.1, At::Accounts) {
@@ -136,12 +153,13 @@ impl<'de> Visitor<'de> for Seed<'_> {
             if let At::Bulk(i, ref field) = self.1 {
                 bytes += row.to_string().len();
                 out.push(row);
-                if bytes >= 512 * 1024 || out.len() == 128 {
+                if bytes >= 512 * 1024 || out.len() == 512 {
                     self.0
                         .flush(i, field, &mut out)
                         .map_err(|_| S::Error::custom("Stage failed"))?;
                     bytes = 0;
                     self.0.nodes = base;
+                    self.0.buffered.store(retained, Relaxed);
                 }
             } else {
                 out.push(row)
@@ -152,17 +170,23 @@ impl<'de> Visitor<'de> for Seed<'_> {
                 .flush(i, &field, &mut out)
                 .map_err(|_| S::Error::custom("Stage failed"))?;
             self.0.nodes = base;
+            self.0.buffered.store(retained, Relaxed);
         }
         Ok(Value::Array(out))
     }
 }
 pub fn parse(reader: impl Read, folder: &Path, fingerprint: String) -> anyhow::Result<Archive> {
-    let mut d = serde_json::Deserializer::from_reader(reader);
+    let buffered = Arc::new(AtomicUsize::new(0));
+    let mut d = serde_json::Deserializer::from_reader(BufReader::with_capacity(
+        65536,
+        Budget(reader, buffered.clone()),
+    ));
     let mut store = Store {
         file: tempfile::tempfile_in(folder)?,
         vault: Vault::new(&token())?,
         fields: HashMap::new(),
         nodes: 0,
+        buffered,
     };
     let mut data = Seed(&mut store, At::Root).deserialize(&mut d)?;
     d.end()?;

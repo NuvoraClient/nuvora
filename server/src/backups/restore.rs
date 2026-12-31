@@ -12,7 +12,7 @@ struct Maps {
     lists: Ids,
     groups: Ids,
     services: Ids,
-    links: Ids,
+    mapped: usize,
     rebuild: bool,
 }
 fn number(v: &Value) -> ApiResult<i32> {
@@ -95,7 +95,9 @@ async fn activity(
     Ok(())
 }
 impl Maps {
-    fn link(&mut self, store: &mut Store, i: usize) -> ApiResult<()> {
+    // Keep only the current batch in Rust. Temporary tables belong to the
+    // restore transaction and are cleared between destination profiles.
+    async fn link(&self, db: &mut PgConnection, store: &mut Store, i: usize) -> ApiResult<()> {
         let mut managed = Ids::new();
         for batch in store.batches(i, "tables/playlists") {
             for row in batch? {
@@ -106,14 +108,57 @@ impl Maps {
         }
         if !managed.is_empty() {
             for batch in store.batches(i, "tables/playlist_items") {
+                let mut keys = Vec::new();
+                let mut services = Vec::new();
                 for row in batch? {
                     if let Some(id) = managed.get(&number(&row["playlist"])?) {
-                        self.links.insert(number(&row["media"])?, *id);
+                        keys.push(number(&row["media"])?);
+                        services.push(*id);
+                    }
+                }
+                sqlx::query("INSERT INTO restore_links SELECT * FROM unnest($1::int[],$2::int[]) ON CONFLICT DO NOTHING")
+                    .bind(keys).bind(services).execute(&mut *db).await?;
+            }
+        }
+        Ok(())
+    }
+    async fn load(&mut self, db: &mut PgConnection, ids: Vec<i32>) -> ApiResult<()> {
+        self.media.clear();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let pairs = sqlx::query_as::<_, (i32, i32)>(
+            "SELECT old_id,new_id FROM restore_media WHERE old_id=ANY($1)",
+        )
+        .bind(ids)
+        .fetch_all(&mut *db)
+        .await?;
+        self.media.extend(pairs);
+        Ok(())
+    }
+    async fn load_settings(&mut self, db: &mut PgConnection, rows: &[Value]) -> ApiResult<()> {
+        let mut ids = Vec::new();
+        for r in rows {
+            let value = &r["data"];
+            for field in ["media", "channel"] {
+                if let Ok(id) = number(&value[field]) {
+                    ids.push(id);
+                }
+            }
+            if matches!(text(&r["name"]), "channelFormats" | "backupChannels")
+                && let Some(entries) = value.as_object()
+            {
+                for (key, row) in entries {
+                    if let Ok(id) = key.parse::<i32>() {
+                        ids.push(id);
+                    }
+                    if let Ok(id) = number(&row["id"]) {
+                        ids.push(id);
                     }
                 }
             }
         }
-        Ok(())
+        self.load(db, ids).await
     }
     fn remap(&self, name: &str, value: &mut Value) {
         if !self.rebuild {
@@ -186,16 +231,29 @@ impl Library<'_> {
         fields: &str,
         mut rows: Vec<Value>,
     ) -> ApiResult<()> {
+        self.maps.media.clear();
+        let ids = rows
+            .iter()
+            .map(|row| number(&row["id"]))
+            .collect::<ApiResult<Vec<_>>>()?;
+        let links: Ids = if self.maps.services.is_empty() {
+            Ids::new()
+        } else {
+            sqlx::query_as::<_, (i32, i32)>(
+                "SELECT old_id,service FROM restore_links WHERE old_id=ANY($1)",
+            )
+            .bind(ids)
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .collect()
+        };
         let mut seen = HashSet::new();
         let mut duplicates = false;
         for row in &mut rows {
             let old = number(&row["id"])?;
             if let Some(address) = row["address"].as_str() {
-                let service = self
-                    .maps
-                    .links
-                    .get(&old)
-                    .and_then(|id| self.maps.services.get(id));
+                let service = links.get(&old).and_then(|id| self.maps.services.get(id));
                 let prefix = service.map(|id| format!("{id}|")).unwrap_or_default();
                 let fp = digest(&format!("{}|{prefix}{address}", self.owner));
                 row["address"] = json!(self.app.vault.seal(address)?);
@@ -215,6 +273,13 @@ impl Library<'_> {
         } else {
             self.media_batch(db, fields, rows).await?;
         }
+        let (old, new): (Vec<_>, Vec<_>) = self.maps.media.iter().map(|(&k, &v)| (k, v)).unzip();
+        self.maps.mapped += old.len();
+        sqlx::query("INSERT INTO restore_media SELECT * FROM unnest($1::int[],$2::int[])")
+            .bind(old)
+            .bind(new)
+            .execute(&mut *db)
+            .await?;
         Ok(())
     }
     async fn media_batch(
@@ -223,18 +288,27 @@ impl Library<'_> {
         fields: &str,
         rows: Vec<Value>,
     ) -> ApiResult<()> {
-        let query = if self.activity {
-            "UPDATE current_media m SET favorite=b.favorite,seconds=b.seconds,completed=b.completed,progress_updated=b.progress_updated,revision=m.revision+1 FROM jsonb_populate_recordset(NULL::media,$2) b WHERE m.owner=$1 AND m.fingerprint=b.fingerprint RETURNING b.id,m.id"
-        } else {
-            "SELECT b.id,m.id FROM current_media m JOIN jsonb_populate_recordset(NULL::media,$2) b ON m.fingerprint=b.fingerprint WHERE m.owner=$1"
-        };
+        // Replace starts from an empty profile. Repeated UPDATE joins see
+        // stale planner statistics while the transaction builds the library.
+        // For Merge, seek by owner and fingerprint once per incoming row.
         let mut rows = Value::Array(rows);
-        let found = sqlx::query_as::<_, (i32, i32)>(query)
-            .bind(self.owner)
-            .bind(&rows)
-            .fetch_all(&mut *db)
-            .await?;
-        self.maps.media.extend(found);
+        if !self.maps.rebuild || !self.replace {
+            let matched = "SELECT b.*,found.id AS target FROM jsonb_populate_recordset(NULL::media,$2) b
+                CROSS JOIN LATERAL (SELECT id FROM current_media WHERE owner=$1 AND fingerprint=b.fingerprint OFFSET 0) found";
+            let query = if self.activity {
+                format!("WITH batch AS MATERIALIZED ({matched})
+                  UPDATE media m SET favorite=b.favorite,seconds=b.seconds,completed=b.completed,progress_updated=b.progress_updated,
+                  live_watched=b.live_watched,revision=m.revision+1 FROM batch b WHERE m.id=b.target AND m.owner=$1 RETURNING b.id,m.id")
+            } else {
+                format!("SELECT id,target FROM ({matched}) matched")
+            };
+            let found = sqlx::query_as::<_, (i32, i32)>(&query)
+                .bind(self.owner)
+                .bind(&rows)
+                .fetch_all(&mut *db)
+                .await?;
+            self.maps.media.extend(found);
+        }
         if !self.maps.rebuild {
             return Ok(());
         }
@@ -251,8 +325,16 @@ impl Library<'_> {
                 .push(row);
         }
         for (cols, batch) in missing {
+            // Older archives can contain aliases of the same playable URL.
+            let conflict = if !self.replace {
+                ""
+            } else if self.activity {
+                "ON CONFLICT(owner,fingerprint) DO UPDATE SET favorite=excluded.favorite,seconds=excluded.seconds,completed=excluded.completed,progress_updated=excluded.progress_updated,live_watched=excluded.live_watched"
+            } else {
+                "ON CONFLICT(owner,fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint"
+            };
             let query = format!(
-                "WITH b AS (SELECT * FROM jsonb_populate_recordset(NULL::media,$1)), saved AS (INSERT INTO media({cols}) SELECT {cols} FROM b RETURNING id,fingerprint) SELECT b.id,saved.id FROM saved JOIN b USING(fingerprint)"
+                "WITH b AS (SELECT * FROM jsonb_populate_recordset(NULL::media,$1)), saved AS (INSERT INTO media({cols}) SELECT {cols} FROM b {conflict} RETURNING id,fingerprint) SELECT b.id,saved.id FROM saved JOIN b USING(fingerprint)"
             );
             let pairs = sqlx::query_as::<_, (i32, i32)>(&query)
                 .bind(Value::Array(batch))
@@ -269,6 +351,11 @@ impl Library<'_> {
         fields: &str,
         rows: Vec<Value>,
     ) -> ApiResult<()> {
+        let ids = rows
+            .iter()
+            .filter_map(|row| number(&row["media"]).ok())
+            .collect();
+        self.maps.load(db, ids).await?;
         let mut sets: HashMap<String, Vec<Value>> = HashMap::new();
         let conflict = if self.replace {
             ""
@@ -363,7 +450,22 @@ impl Library<'_> {
                     .await?;
             }
         }
-        self.maps.link(store, i)?;
+        // A unique index protects live positions. Clear the old ranks before
+        // applying a reordered snapshot, including swaps across batches.
+        if self.activity {
+            sqlx::query("CREATE TEMP TABLE restore_history ON COMMIT DROP AS SELECT id,live_watched FROM media WHERE owner=$1 AND live_watched IS NOT NULL")
+                .bind(self.owner).execute(&mut *db).await?;
+            sqlx::query(
+                "UPDATE media SET live_watched=NULL WHERE owner=$1 AND live_watched IS NOT NULL",
+            )
+            .bind(self.owner)
+            .execute(&mut *db)
+            .await?;
+        }
+        self.maps.link(db, store, i).await?;
+        sqlx::query("ANALYZE restore_links")
+            .execute(&mut *db)
+            .await?;
         for &(table, fields) in TABLES {
             if !self.maps.rebuild && table != "media" {
                 continue;
@@ -375,6 +477,30 @@ impl Library<'_> {
                     self.insert(db, table, fields, batch?).await?;
                 }
             }
+            if table == "media" {
+                sqlx::query("ANALYZE restore_media")
+                    .execute(&mut *db)
+                    .await?;
+            }
+        }
+        if self.activity {
+            // Retain channels absent from the archive without colliding with
+            // incoming ranks. A matched NULL rank intentionally clears history.
+            sqlx::query(
+                "WITH unmatched AS (
+                SELECT h.id,h.live_watched FROM restore_history h WHERE NOT EXISTS(
+                    SELECT FROM restore_media r WHERE r.new_id=h.id)
+            ), positions AS (
+                SELECT id,coalesce((SELECT max(live_watched) FROM media WHERE owner=$1),0)+
+                    row_number() OVER(ORDER BY live_watched) AS rank FROM unmatched
+            ) UPDATE media m SET live_watched=p.rank FROM positions p WHERE m.id=p.id",
+            )
+            .bind(self.owner)
+            .execute(&mut *db)
+            .await?;
+            sqlx::query("DROP TABLE restore_history")
+                .execute(&mut *db)
+                .await?;
         }
         if self.maps.rebuild {
             // A merge can add memberships to a previously compared playlist.
@@ -409,7 +535,7 @@ fn columns(fields: &str, table: &str, row: &Value) -> String {
 
 impl Library<'_> {
     async fn sync(
-        &self,
+        &mut self,
         db: &mut PgConnection,
         store: &mut Store,
         i: usize,
@@ -427,6 +553,7 @@ impl Library<'_> {
                     .execute(&mut *db)
                     .await?;
             }
+            self.maps.load_settings(db, array(&m["locks"])).await?;
             for row in array(&m["locks"]) {
                 let name = text(&row["name"]);
                 let mut value = row["data"].clone();
@@ -459,7 +586,9 @@ impl Library<'_> {
         }
         for batch in store.batches(i, "records") {
             let mut records = vec![];
-            for mut row in batch? {
+            let batch = batch?;
+            self.maps.load_settings(db, &batch).await?;
+            for mut row in batch {
                 let mut name = text(&row["name"]).to_owned();
                 if !validate::allowed(&name, selection) {
                     continue;
@@ -513,8 +642,15 @@ pub async fn restore(
     if has(v, "settings") {
         globals(db, &a.data).await?;
     }
+    sqlx::query("CREATE TEMP TABLE restore_media(old_id integer PRIMARY KEY, new_id integer NOT NULL) ON COMMIT DROP").execute(&mut *db).await?;
+    sqlx::query("CREATE TEMP TABLE restore_links(old_id integer PRIMARY KEY, service integer NOT NULL) ON COMMIT DROP").execute(&mut *db).await?;
     let mut library_rows = 0;
     for (i, owner) in owners.into_iter().enumerate() {
+        if i > 0 {
+            sqlx::query("TRUNCATE restore_media,restore_links")
+                .execute(&mut *db)
+                .await?;
+        }
         let member = &a.data["accounts"][i];
         let mut lib = Library {
             app,
@@ -535,7 +671,7 @@ pub async fn restore(
         if has(v, "library") || lib.activity {
             lib.import(db, &mut a.store, i).await?;
             if lib.maps.rebuild {
-                library_rows += lib.maps.media.len();
+                library_rows += lib.maps.mapped;
             }
         }
         lib.sync(db, &mut a.store, i, member, &selection).await?;

@@ -612,3 +612,5 @@ Diagnostics export uses an allowlist of process counters and version numbers. No
 ## Stabilization
 
 Home reads the current profile and a maximum of ten eligible unpinned entries per generation, kind and range before merging by public ID. Android still checks membership and sync on every wake. Changes, WebSocket invalidations and reconnects bypass the two-minute shelf interval. Read-only match POSTs no longer trigger sync invalidations.
+
+The administrator archive limit applies to encoded bytes. Storage reads it once at startup. Export counts Base64 padding and the authenticated envelope. Uploads use session-bound temporary files. Validation holds a single job permit through both authentication passes, even after a client disconnect. The parser limits unstaged bytes and encrypts batches of up to 512 records. PostgreSQL temporary tables map media and service links within the restore transaction, with separate maps per profile. Replace inserts directly into the cleared library. Merge resolves incoming fingerprints against existing media. A temporary history snapshot allows position swaps without violating the unique live history index.

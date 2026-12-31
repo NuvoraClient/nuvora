@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { readdir } from "node:fs/promises";
+import { request } from "node:http";
+import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 import { archiveKey, decodeArchive, encodeArchive, token, vault } from "./fixture-crypto.ts";
 import { rustInstallation as installation } from "./rust-installation.ts";
 
 test("owner backups exclude secrets by default, restore encrypted sources and roll back failed imports", async (t) => {
-  const { api, db, key } = await installation(t);
+  const { api, db, key, base } = await installation(t);
   const admin = { username: "Owner", password: token() },
     member = { username: "Guest", password: token() };
   await api("", "setup", admin, 201);
@@ -135,6 +139,13 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const { name } = await api(owner, "backups", config);
   const { file } = await api(owner, "backups/" + name);
   await api(guest, "backups/" + name, undefined, 403);
+  await api(guest, "backups/" + name + "?download=1", undefined, 403);
+  const attachment = await fetch(base + "/api/backups/" + name + "?download=1", {
+    headers: { cookie: owner },
+  });
+  assert.equal(attachment.headers.get("content-disposition"), `attachment; filename="${name}"`);
+  assert.equal(attachment.headers.get("content-type"), "application/octet-stream");
+  assert.equal(await attachment.text(), file);
   const cleared = JSON.stringify(await decodeArchive(file, config.password));
   for (const forbidden of [
     endpoint.url,
@@ -385,15 +396,15 @@ test("activity exports cross cursor boundaries and preserve Unicode without incl
   const owner = await api("", "login", admin);
   await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
     SELECT p.id,'film-'||n,'private','Café 🎬 '||n,'vod','Movies','',n
-    FROM profiles p CROSS JOIN generate_series(1,257) AS n`);
+    FROM profiles p CROSS JOIN generate_series(1,1025) AS n`);
   const config = { password: token(), secrets: false, sections: ["activity"] };
   const { name } = await api(owner, "backups", config);
   const { file } = await api(owner, "backups/" + name);
   const archive = await decodeArchive(file, config.password);
   const media = archive.accounts[0]?.tables.media;
   assert.ok(media);
-  assert.equal(media.length, 257);
-  assert.equal(new Set(media.map((r) => r.fingerprint)).size, 257);
+  assert.equal(media.length, 1025);
+  assert.equal(new Set(media.map((r) => r.fingerprint)).size, 1025);
   for (const row of media) {
     assert.equal(row.title, "Café 🎬 " + row.seconds);
     assert.equal(row.address, null);
@@ -408,7 +419,7 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   const other = await api("", "login", admin);
   await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
     SELECT p.id,'film-'||n,'private','Café 🎬 '||n,'vod','Movies','',n
-    FROM profiles p CROSS JOIN generate_series(1,257) AS n`);
+    FROM profiles p CROSS JOIN generate_series(1,1025) AS n`);
   const password = token();
   const { name } = await api(owner, "backups", {
     password,
@@ -421,12 +432,12 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   const preview = (source: object, status = 200, cookie = owner) =>
     api(cookie, "backups/preview", { password, ...source }, status);
   const saved = await preview({ name });
-  assert.equal(saved.accounts[0].media, 257);
+  assert.equal(saved.accounts[0].media, 1025);
   const original = await decodeArchive(file, password);
   const key = await archiveKey(password);
   const { accounts, ...metadata } = original;
   const old = encodeArchive(JSON.stringify({ accounts, ...metadata, version: 1 }), key);
-  assert.equal((await preview({ file: old })).accounts[0].media, 257);
+  assert.equal((await preview({ file: old })).accounts[0].media, 1025);
   original.accounts[0]!.tables.media!.at(-1)!.unexpected = "reject even the final batch";
   await preview({ file: encodeArchive(JSON.stringify(original), key) }, 400);
   await preview({ name, file }, 400);
@@ -450,6 +461,77 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   });
   await preview(ticket, 404);
   assert.deepEqual(await db.query("SELECT count(*)::int AS n FROM media WHERE seconds>0"), [
-    { n: 257 },
+    { n: 1025 },
   ]);
+});
+
+test("activity restore swaps existing Live TV history positions across batches", async (t) => {
+  const { api, db } = await installation(t);
+  const login = { username: "Owner", password: token() };
+  await api("", "setup", login, 201);
+  const owner = await api("", "login", login);
+  await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,live_watched)
+    SELECT p.id,'channel-'||n,'private','Channel '||n,'live','Live','',n FROM profiles p CROSS JOIN generate_series(1,600)n`);
+  const config = { password: token(), sections: ["activity"], secrets: false };
+  const { name } = await api(owner, "backups", config);
+  const input = { name, password: config.password };
+  const { review } = await api(owner, "backups/preview", input);
+  await db.query("UPDATE media SET live_watched=live_watched+1000");
+  await db.query("UPDATE media SET live_watched=1601-live_watched");
+  await api(owner, "backups/restore", {
+    ...input,
+    review,
+    sections: config.sections,
+    replace: false,
+  });
+  assert.deepEqual(
+    await db.query("SELECT count(*)::int n FROM media WHERE fingerprint='channel-'||live_watched"),
+    [{ n: 600 }],
+  );
+});
+
+test("stream limits reject oversized uploads and exports without publishing partial files", async (t) => {
+  const { api, db, home, base } = await installation(t, 1);
+  const login = { username: "Owner", password: token() };
+  await api("", "setup", login, 201);
+  const owner = await api("", "login", login);
+  assert.equal((await api(owner, "backups")).archiveLimit, 1048576);
+  await api(owner, "backups/uploads", "A".repeat(1048577), 413);
+  const interrupted = request(base + "/api/backups/uploads", {
+    method: "POST",
+    headers: {
+      cookie: owner,
+      "x-nuvora": "1",
+      "content-type": "text/plain",
+      "content-length": "8192",
+    },
+  });
+  interrupted.on("error", () => {});
+  interrupted.write("A".repeat(4096));
+  const pending = async () =>
+    (await readdir(join(home, "backups"))).some((f) => f.endsWith(".upload"));
+  try {
+    for (let i = 0; i < 100 && !(await pending()); i++) await pause(10);
+    assert.ok(await pending());
+  } finally {
+    interrupted.destroy();
+  }
+  for (let i = 0; i < 100 && (await pending()); i++) await pause(10);
+  assert.equal(await pending(), false);
+  await db.query(`INSERT INTO media(owner,fingerprint,address,title,kind,category,provider)
+    SELECT p.id,'film-'||n,'private',repeat('a',400),'vod','Movies','' FROM profiles p CROSS JOIN generate_series(1,2000)n`);
+  const config = { password: token(), sections: ["activity"], secrets: false };
+  await api(owner, "backups", config, 413);
+  const settings = { ...config, sections: ["settings"] };
+  const { name } = await api(owner, "backups", settings);
+  const input = { name, password: settings.password };
+  const { review } = await api(owner, "backups/preview", input);
+  await api(
+    owner,
+    "backups/restore",
+    { ...input, review, sections: settings.sections, replace: false },
+    413,
+  );
+  assert.deepEqual(await readdir(join(home, "backups")), [name]);
+  assert.deepEqual(await db.query("SELECT count(*)::int n FROM media"), [{ n: 2000 }]);
 });

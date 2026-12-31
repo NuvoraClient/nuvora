@@ -43,11 +43,13 @@ fn cipher(mode: Mode, key: &Material, iv: &[u8]) -> anyhow::Result<Crypter> {
 pub struct Export<'a> {
     writer: EncoderWriter<'static, base64::engine::GeneralPurpose, BufWriter<&'a mut File>>,
     cipher: Crypter,
-    bytes: usize,
+    bytes: u64,
+    limit: u64,
+    folder: &'a Path,
     buffer: Vec<u8>,
 }
 impl<'a> Export<'a> {
-    pub fn new(file: &'a mut File, key: &Material) -> ApiResult<Self> {
+    pub fn new(file: &'a mut File, key: &Material, storage: &'a Storage) -> ApiResult<Self> {
         let mut nonce = [0; 12];
         rand_bytes(&mut nonce).map_err(|_| INTERNAL)?;
         let mut writer = EncoderWriter::new(BufWriter::with_capacity(65536, file), &STANDARD);
@@ -58,13 +60,20 @@ impl<'a> Export<'a> {
             writer,
             cipher: cipher(Mode::Encrypt, key, &nonce).map_err(|_| INTERNAL)?,
             bytes: 52,
+            limit: storage.limit,
+            folder: &storage.folder,
             buffer: Vec::new(),
         })
     }
     pub fn push(&mut self, part: &str) -> ApiResult<()> {
-        self.bytes += part.len();
-        if self.bytes > 96 * 1024 * 1024 {
-            return Err(Error(413, "Choose fewer backup sections or one member"));
+        let before = self.bytes;
+        self.bytes += part.len() as u64;
+        let encoded = self.bytes.div_ceil(3) * 4;
+        if encoded > self.limit {
+            return Err(TOO_LARGE);
+        }
+        if before == 52 || before / CHUNK != self.bytes / CHUNK {
+            space(self.folder, 2 * CHUNK + 2 * part.len() as u64)?;
         }
         self.buffer.resize(part.len() + 16, 0);
         let n = self
@@ -90,7 +99,8 @@ impl<'a> Export<'a> {
 struct Encoded<R> {
     src: R,
     hash: Sha256,
-    bytes: usize,
+    bytes: u64,
+    limit: u64,
 }
 impl<R: Read> Read for Encoded<R> {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
@@ -99,8 +109,8 @@ impl<R: Read> Read for Encoded<R> {
             if n == 0 {
                 return Ok(0);
             }
-            self.bytes += n;
-            if self.bytes > LIMIT {
+            self.bytes += n as u64;
+            if self.bytes > self.limit {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             self.hash.update(&b[..n]);
@@ -140,11 +150,17 @@ impl Read for Plain<'_> {
         Ok(0)
     }
 }
-pub fn read(input: impl Read, password: &str, folder: &Path) -> anyhow::Result<stage::Archive> {
+pub fn read(
+    input: impl Read,
+    password: &str,
+    folder: &Path,
+    limit: u64,
+) -> anyhow::Result<stage::Archive> {
     let mut encoded = Encoded {
         src: BufReader::new(input),
         hash: Sha256::new(),
         bytes: 0,
+        limit,
     };
     let mut file = tempfile::tempfile_in(folder)?;
     let len = io::copy(&mut DecoderReader::new(&mut encoded, &STANDARD), &mut file)?;

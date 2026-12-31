@@ -28,7 +28,10 @@ const host = Object.values(networkInterfaces())
       !permittedAddress(x.address, false),
   )?.address;
 assert.ok(host, "A local private IPv4 interface is required");
-const size = Number(process.argv[2] ?? 100000);
+const total = Number(process.argv[2] ?? 100000);
+// Keep each provider feed within the normal import budget.
+const catalogs = process.argv.includes("--recovery") && total > 1000000 ? 4 : 1;
+const size = total / catalogs;
 const profiles = Number(process.argv[3] ?? 1);
 assert.ok(Number.isInteger(size) && size >= 10000 && size <= 1000000);
 assert.ok([1, 2, 5].includes(profiles));
@@ -346,6 +349,95 @@ async function runBenchmark() {
     return result.items[0].id;
   };
 
+  if (process.argv.includes("--recovery")) {
+    const password = token();
+    const sections = ["library", "providers", "activity"];
+    const selected = await movie();
+    for (let i = 1; i < catalogs; i++) {
+      const next = await call("admin/connections", { ...options, label: "Fixture " + i });
+      await measure(
+        "additional shared catalog",
+        () => call(`admin/connections/${next.id}/refresh`, {}),
+        1,
+        1,
+      );
+    }
+    console.log({ catalogs, total });
+    await call(`media/${selected}/favorite`, { favorite: true }, "PUT");
+    let name = "";
+    await measure(
+      "export profile",
+      async () => {
+        ({ name } = await call("backups", {
+          username: "benchmark",
+          password,
+          sections,
+          secrets: true,
+        }));
+      },
+      1,
+      1,
+    );
+    const file = await fetch(app.base + "/api/backups/" + name + "?download=1", { headers });
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get("content-disposition") ?? "", /^attachment/);
+    const bytes = Number(file.headers.get("content-length"));
+    assert.ok(bytes > 0 && file.body);
+    console.log({ bytes });
+    const uploaded = await fetch(app.base + "/api/backups/uploads", {
+      method: "POST",
+      headers: { ...headers, "content-type": "text/plain", "content-length": String(bytes) },
+      body: file.body,
+      duplex: "half",
+    } as RequestInit);
+    assert.equal(uploaded.status, 200);
+    const input = { ...(await uploaded.json()), password };
+    let review = "";
+    await measure(
+      "preview upload",
+      async () => {
+        const preview = await call("backups/preview", input);
+        assert.equal(preview.accounts[0].media, movies * catalogs);
+        review = preview.review;
+      },
+      1,
+      1,
+    );
+    await call(`media/${selected}/favorite`, { favorite: false }, "PUT");
+    let recovery = "";
+    await measure(
+      "recover all and restore profile",
+      async () => {
+        ({ recovery } = await call("backups/restore", {
+          ...input,
+          review,
+          sections,
+          replace: true,
+        }));
+      },
+      1,
+      1,
+    );
+    const copy = await fetch(app.base + "/api/backups/" + recovery + "?download=1", { headers });
+    assert.equal(copy.status, 200);
+    const recoveryBytes = Number(copy.headers.get("content-length"));
+    await copy.body?.cancel();
+    assert.ok(recoveryBytes > bytes || profiles === 1);
+    assert.equal((await call("home")).favorites.length, 1);
+    assert.equal(
+      (await call("profile-playlists")).reduce(
+        (sum: number, row: { entries: number }) => sum + row.entries,
+        0,
+      ),
+      total,
+    );
+    assert.equal(
+      (await db.query("SELECT id FROM playlists WHERE generation IS NOT NULL")).length,
+      (profiles - 1) * catalogs,
+    );
+    console.log({ recoveryBytes, peakKiB: await peakKiB(), database: await counters() });
+    return;
+  }
   if (process.argv.includes("--home")) {
     const home = async () => assert.equal((await call("home")).recent.length, 10);
     await home();

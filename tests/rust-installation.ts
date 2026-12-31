@@ -56,7 +56,7 @@ export async function testApp(
   return { db, app, key, url, home };
 }
 
-export async function rustInstallation(t: TestContext) {
+export async function rustInstallation(t: TestContext, archiveMiB?: number) {
   const url = await privateDatabase();
   const home = await mkdtemp(join(tmpdir(), "nv-rust-"));
   const key = token();
@@ -64,6 +64,7 @@ export async function rustInstallation(t: TestContext) {
     NUVORA_DATABASE_URL: url,
     NUVORA_MEDIA_KEY: key,
     NUVORA_HOME: home,
+    ...(archiveMiB ? { NUVORA_BACKUP_LIMIT_MIB: String(archiveMiB) } : {}),
   });
   t.after(async () => {
     try {
@@ -98,5 +99,5 @@ export async function rustInstallation(t: TestContext) {
         ? JSON.parse(raw)
         : null;
   }
-  return { db, key, api, base };
+  return { db, key, api, base, home };
 }

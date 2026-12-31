@@ -15,6 +15,7 @@ import { ApiError, api, message } from "../../packages/api/client.ts";
 import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 
 type Status = {
+  archiveLimit: number;
   files: string[];
   schedule: null | {
     days: number;
@@ -63,16 +64,13 @@ function fileDetails(name: string) {
     date: new Date(Number(time)).toLocaleString(),
   };
 }
-async function archive(name: string) {
-  return (await api<{ file: string }>("backups/" + name)).file;
-}
-async function download(name: string) {
-  const data = await archive(name);
+function download(name: string) {
+  // Hand the response straight to the browser download manager. The server
+  // rechecks the administrator cookie when the attachment request arrives.
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+  link.href = "/api/backups/" + encodeURIComponent(name) + "?download=1";
   link.download = name;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 export function Backups() {
   const [status, setStatus] = useState<Status>();
@@ -127,7 +125,7 @@ export function Backups() {
     setBusy(true);
     setError("");
     try {
-      await download(name);
+      download(name);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -263,6 +261,7 @@ export function Backups() {
               mode={task.mode}
               saved={task.file}
               plan={status.schedule}
+              archiveLimit={status.archiveLimit}
               close={(result) => {
                 setTask(undefined);
                 if (result) {
@@ -282,11 +281,13 @@ function BackupEditor({
   mode,
   saved,
   plan,
+  archiveLimit,
   close,
 }: {
   mode: Task;
   saved?: string;
   plan: Status["schedule"];
+  archiveLimit: number;
   close: (result?: string) => void;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -387,7 +388,7 @@ function BackupEditor({
       const username = String(data.get("profile") ?? "").toLowerCase() || undefined;
       const { name } = await api<{ name: string }>("backups", "POST", { ...config, username });
       try {
-        await download(name);
+        download(name);
       } catch {
         close("Backup saved. Download failed. Try Download under Saved backups.");
         return;
@@ -478,8 +479,8 @@ function BackupEditor({
                   required
                   onChange={(e) => {
                     const item = e.target.files?.[0];
-                    const tooBig = item && item.size > 128 * 1024 * 1024;
-                    setError(tooBig ? "Choose a backup smaller than 128 MiB." : "");
+                    const tooBig = item && item.size > archiveLimit;
+                    setError(tooBig ? `Choose a backup up to ${archiveLimit / 1048576} MiB.` : "");
                     select(tooBig ? undefined : item);
                   }}
                 />

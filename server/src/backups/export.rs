@@ -196,7 +196,13 @@ pub async fn make(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    write(&mut tx, app, config, Export::new(temp.as_file_mut(), &key)?).await?;
+    write(
+        &mut tx,
+        app,
+        config,
+        Export::new(temp.as_file_mut(), &key, &app.backups)?,
+    )
+    .await?;
     tx.commit().await?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(folder.join(&name))

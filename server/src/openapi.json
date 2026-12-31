@@ -963,6 +963,12 @@
       "get": {
         "parameters": [
           {
+            "in": "query",
+            "name": "download",
+            "schema": { "type": "string", "enum": ["1"] },
+            "description": "Stream the encrypted archive as an attachment."
+          },
+          {
             "schema": {
               "type": "string"
             },
@@ -973,7 +979,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Default Response"
+            "description": "JSON file field up to 128 MiB or a streamed attachment with download=1"
           }
         }
       }

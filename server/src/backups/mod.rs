@@ -36,7 +36,16 @@ use tokio::{
 };
 use uuid::Uuid;
 
-const LIMIT: usize = 128 * 1024 * 1024;
+const INLINE_LIMIT: usize = 128 * 1024 * 1024;
+const TOO_LARGE: Error = Error(413, "Backup exceeds the configured archive limit");
+const CHUNK: u64 = 8 << 20;
+fn space(folder: &Path, required: u64) -> ApiResult<()> {
+    let stats = rustix::fs::statvfs(folder).map_err(|_| INTERNAL)?;
+    if stats.f_bavail.saturating_mul(stats.f_frsize) < required.saturating_add(64 << 20) {
+        return Err(Error(507, "Free space on the backup volume and retry"));
+    }
+    Ok(())
+}
 const UNKNOWN: Error = Error(404, "Unknown backup");
 const BAD: Error = Error(400, "Invalid backup");
 const AGAIN: Error = Error(409, "Preview the backup again");
@@ -88,11 +97,12 @@ impl Upload {
     }
 }
 pub struct Storage {
+    limit: u64,
     folder: PathBuf,
     uploads: Mutex<HashMap<String, Upload>>,
     slots: Arc<Semaphore>,
     running: Mutex<()>,
-    jobs: Semaphore,
+    jobs: Arc<Semaphore>,
 }
 impl Storage {
     pub fn new(folder: PathBuf) -> anyhow::Result<Self> {
@@ -113,12 +123,20 @@ impl Storage {
                 fs::remove_file(file.path())?;
             }
         }
+        let limit = std::env::var("NUVORA_BACKUP_LIMIT_MIB")
+            .unwrap_or_else(|_| "8192".into())
+            .parse::<u64>()?;
+        anyhow::ensure!(
+            (1..=65536).contains(&limit),
+            "NUVORA_BACKUP_LIMIT_MIB must be 1–65536"
+        );
         Ok(Self {
+            limit: limit << 20,
             folder,
             uploads: Mutex::default(),
             slots: Arc::new(Semaphore::new(8)),
             running: Mutex::default(),
-            jobs: Semaphore::new(1),
+            jobs: Arc::new(Semaphore::new(1)),
         })
     }
     fn files(&self) -> ApiResult<Vec<String>> {
@@ -179,12 +197,16 @@ pub fn register(r: &mut Routes) {
     r.add(
         "/api/backups/preview",
         "post",
-        post(inspect).layer(axum::extract::DefaultBodyLimit::max(LIMIT + 1024 * 1024)),
+        post(inspect).layer(axum::extract::DefaultBodyLimit::max(
+            INLINE_LIMIT + 1024 * 1024,
+        )),
     );
     r.add(
         "/api/backups/restore",
         "post",
-        post(inspect).layer(axum::extract::DefaultBodyLimit::max(LIMIT + 1024 * 1024)),
+        post(inspect).layer(axum::extract::DefaultBodyLimit::max(
+            INLINE_LIMIT + 1024 * 1024,
+        )),
     );
 }
 async fn list(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
@@ -198,7 +220,10 @@ async fn list(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
             )
         });
     }
-    Ok(Json(json!({"files":app.backups.files()?,"schedule":p})).into_response())
+    Ok(
+        Json(json!({"files":app.backups.files()?,"schedule":p,"archiveLimit":app.backups.limit}))
+            .into_response(),
+    )
 }
 async fn create(State(app): State<Shared>, h: HeaderMap, Body(v): Body<Value>) -> ApiResult {
     let actor = admin(&app, &h).await?;
@@ -236,9 +261,36 @@ async fn download(
     State(app): State<Shared>,
     h: HeaderMap,
     Param(name): Param<String>,
+    uri: axum::http::Uri,
 ) -> ApiResult {
     admin(&app, &h).await?;
     let mut file = tokio::fs::File::from_std(app.backups.open(&name)?);
+    let len = file.metadata().await?.len();
+    if uri.query() == Some("download=1") {
+        let stream = async_stream::try_stream! {
+            let mut buf=vec![0;65536];
+            loop {
+                let n = file.read(&mut buf).await?;
+                if n==0 { break; }
+                yield axum::body::Bytes::copy_from_slice(&buf[..n]);
+            }
+        };
+        return Ok((
+            [
+                ("content-type", "application/octet-stream".to_owned()),
+                (
+                    "content-disposition",
+                    format!("attachment; filename=\"{name}\""),
+                ),
+                ("content-length", len.to_string()),
+            ],
+            body(stream),
+        )
+            .into_response());
+    }
+    if len > INLINE_LIMIT as u64 {
+        return Err(Error(413, "Use the attachment download for this backup"));
+    }
     let stream = async_stream::try_stream! {
         yield axum::body::Bytes::from_static(b"{\"file\":\"");
         let mut buf=vec![0;65536];
@@ -384,12 +436,23 @@ async fn upload(State(app): State<Shared>, req: Request) -> ApiResult {
         .tempfile_in(&app.backups.folder)?
         .into_parts();
     let mut file = tokio::fs::File::from_std(file);
-    let mut bytes = 0;
+    let expected = header(req.headers(), "content-length")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    if expected > app.backups.limit {
+        return Err(TOO_LARGE);
+    }
+    space(&app.backups.folder, expected)?;
+    let mut bytes = 0u64;
     let mut stream = req.into_body().into_data_stream();
     while let Some(chunk) = stream.try_next().await.map_err(|_| BAD)? {
-        bytes += chunk.len();
-        if bytes > LIMIT {
-            return Err(Error(413, "Backup too large"));
+        let before = bytes;
+        bytes = bytes.checked_add(chunk.len() as u64).ok_or(TOO_LARGE)?;
+        if bytes > app.backups.limit {
+            return Err(TOO_LARGE);
+        }
+        if before == 0 || before / CHUNK != bytes / CHUNK {
+            space(&app.backups.folder, CHUNK + chunk.len() as u64)?;
         }
         file.write_all(&chunk).await?;
     }
@@ -421,7 +484,7 @@ async fn source(
     app: &Shared,
     v: &mut Value,
     session: &str,
-) -> ApiResult<Box<dyn std::io::Read + Send>> {
+) -> ApiResult<(Box<dyn std::io::Read + Send>, u64)> {
     let unavailable = Error(404, "Backup unavailable. Select it again.");
     if ["name", "file", "uploadId"]
         .iter()
@@ -432,31 +495,37 @@ async fn source(
         return Err(Error(400, "Select one backup"));
     }
     if let Value::String(file) = v["file"].take() {
-        return Ok(Box::new(std::io::Cursor::new(file)));
+        let len = file.len() as u64;
+        return Ok((Box::new(std::io::Cursor::new(file)), len));
     }
     if let Some(name) = v["name"].as_str() {
-        return Ok(Box::new(app.backups.open(name).map_err(|_| unavailable)?));
+        let file = app.backups.open(name).map_err(|_| unavailable)?;
+        let len = file.metadata()?.len();
+        return Ok((Box::new(file), len));
     }
     let uploads = app.backups.uploads.lock().await;
     let u = uploads
         .get(text(&v["uploadId"]))
         .filter(|u| u.available(session, now()))
         .ok_or(unavailable)?;
-    Ok(Box::new(File::open(&u.file)?))
+    let file = File::open(&u.file)?;
+    let len = file.metadata()?.len();
+    Ok((Box::new(file), len))
 }
 async fn inspect(State(app): State<Shared>, req: Request) -> ApiResult {
     let actor = admin(&app, req.headers()).await?;
     let session = access(req.headers());
     let apply = req.uri().path().ends_with("/restore");
-    let _job = app
+    let job = app
         .backups
         .jobs
-        .try_acquire()
+        .clone()
+        .try_acquire_owned()
         .map_err(|_| Error(429, "Backup in progress"))?;
     let Body(mut v) = Body::<Value>::from_request(req, &app).await?;
     if !password(&v)
         || v.get("file")
-            .is_some_and(|f| !(64..=LIMIT).contains(&text(f).len()))
+            .is_some_and(|f| !(64..=INLINE_LIMIT).contains(&text(f).len()))
         || v.get("name")
             .is_some_and(|n| !n.is_string() || text(n).len() > 100)
         || v.get("uploadId")
@@ -469,18 +538,25 @@ async fn inspect(State(app): State<Shared>, req: Request) -> ApiResult {
     {
         return Err(if apply { AGAIN } else { BAD });
     }
-    let input = source(&app, &mut v, &session).await?;
+    let (input, len) = source(&app, &mut v, &session).await?;
+    if len > app.backups.limit {
+        return Err(TOO_LARGE);
+    }
+    space(&app.backups.folder, len * 2)?;
     let folder = app.backups.folder.clone();
     let password = zeroize::Zeroizing::new(text(&v["password"]).to_owned());
-    let archive = tokio::task::spawn_blocking(move || envelope::read(input, &password, &folder))
-        .await
-        .map_err(|_| INTERNAL)?
-        .map_err(|_| {
-            Error(
-                400,
-                "Check the passphrase, archive version and file integrity",
-            )
-        })?;
+    // A disconnected HTTP request must not release the permit while a
+    // blocking validation pass is still consuming disk and memory.
+    let (_job, parsed) =
+        tokio::task::spawn_blocking(move || (job, envelope::read(input, &password, &folder, len)))
+            .await
+            .map_err(|_| INTERNAL)?;
+    let archive = parsed.map_err(|_| {
+        Error(
+            400,
+            "Check the passphrase, archive version and file integrity",
+        )
+    })?;
     let preview = family::review(&mut *app.db.acquire().await?, &session, &archive, false).await?;
     if !apply {
         return Ok(Json(preview).into_response());
@@ -495,6 +571,12 @@ async fn inspect(State(app): State<Shared>, req: Request) -> ApiResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn insufficient_disk_space_is_reported_before_processing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(space(dir.path(), u64::MAX).unwrap_err().0, 507);
+    }
+
     #[test]
     fn upload_expires_even_before_the_next_sweep() {
         let entry = Upload {
