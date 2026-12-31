@@ -64,12 +64,15 @@ Maintainers can choose **server**, **android** or **combined** in **Actions → 
 
 For local development on Linux, install Rust 1.101.0 with rustfmt and Clippy, a C toolchain, pkg-config, OpenSSL development headers, Node.js 24.12 or newer within 24.x, npm and Docker or Podman. The server uses PostgreSQL 18. Node builds the Dashboard and runs development tools. The deployed server needs neither Node nor Java.
 
+For the [persistent local library and SHIELD](docs/local-library.md) with Docker Engine and a systemd user session, run one command from the repository root.
+
 ```sh
-npm run dev
+npm run server
 ```
 
-Open http://127.0.0.1:8787. A fresh checkout runs `npm ci` automatically. Set a private `NUVORA_SETUP_CODE` before first start on a shared machine. The launcher starts a private PostgreSQL container, builds the Dashboard and server and keeps the database volume, encryption key and backups across restarts. Stop with Ctrl+C. For a previous embedded installation, [transfer a stopped copy](docs/rust-migration.md#rehearsing-pglite-transfer) into a new local home before the first start. Use `npm run dev:rust` for a disposable instance.
+Open [http://127.0.0.1:18787](http://127.0.0.1:18787). The server runs in the background and keeps your accounts, connections, keys and PostgreSQL data. Repeat the command after reboot. Use `npm test` for live checks on the configured workstation. `npm run dev:rust` uses the same persistent launcher.
 
+Once the library is configured, plain `npm run dev` also reconnects to it. On other machines or with a separate `NUVORA_RUST_HOME`, [foreground development](docs/rust-migration.md#development) uses its own volume and defaults to port 8787. A fresh checkout runs `npm ci` automatically. For a previous embedded installation, [transfer a stopped copy](docs/rust-migration.md#rehearsing-pglite-transfer) into a new local home before first use.
 
 Source is available under the [MIT license](LICENSE). See [third-party notices](docs/third-party.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project references include the [specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md) and [current status](PROGRESS.md).
 

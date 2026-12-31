@@ -1130,6 +1130,8 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
+Use [the persistent local library](docs/local-library.md) on port 18787 for SHIELD and real-provider checks. Run `npm run server` and then `npm test`. Keep all connection details private. See [the restart verification](#2026-12-31--persistent-local-library).
+
 Start with [catalog publication and search readiness](#2026-12-31--catalog-publication-and-search-readiness) and the [schema 59 rollout](docs/catalog-performance.md#automatic-library-upgrades). Verify the current candidate on native arm64 and physical Android hardware before publication. The beta 3 and beta 4 checklist below is historical.
 
 [Beta 3](https://github.com/NuvoraClient/nuvora/releases/tag/v0.2.0-beta.3) is the published baseline. [Server and Android 0.2.0-beta.4](docs/beta-4.md) are prepared locally. Keep the signed `updates` branch at `4df9b25` until publication promotes the catalog. After pushing `main`, check **Verify Nuvora** and run [Release](docs/release.md#publish-a-beta) with **combined**. Review both native image scans and test the signed `beta-apk` over beta 3 before approving `beta-publication`. Record the release result and check the next Android-only update on TV and phone. Continue [Goal 14 · Production readiness](docs/goals.md#goal-14--production-readiness).
@@ -1751,3 +1753,10 @@ Investigated high PostgreSQL load and reports of **Checking…** on server-manag
 - [x] Played a movie and an expanded episode during active indexing. Verified rollback and reuse of existing GIN indexes, interrupted index recovery, all 59 populated upgrade boundaries, PGlite transfer, HTTP contracts, browser journeys and the private provider suite including signed SMB. Rehearsed one and five 100,000-title legacy profiles with scheduling off. Backup and restore passed at 10,000 titles. At 100,000 titles export and preview passed but restore returned HTTP 413 during the automatic recovery export with two profile assignments. The existing 128 MiB encoded limit remains in effect.
 - [x] Passed `npm run check` with 24 Rust tests and 163 project tests. The conditional signed SMB case passed separately with `npm run test:providers`. Built Android debug and passed 14 focused JVM tests. The Android HTTPS catalog test waited through indexing, read 50 result pages and confirmed that only the address change required another full upload.
 - [ ] The five-second target remains open. Background indexing still costs PostgreSQL CPU. Five-profile sustained picker p95 was 15.95 ms. Verify actual provider bandwidth, cold storage, physical Android and native arm64 before release. No production deployment or eight-hour soak ran.
+
+## 2026-12-31 · Persistent local library
+
+- [x] Added [one-command startup](docs/local-library.md) with `npm run server` on port 18787. The service uses an owner-only home and a persistent Docker volume. The old disposable runner now refuses direct server launches. The previous temporary database was already gone and its contents could not be recovered.
+- [x] Verified that replacing the PostgreSQL container kept the same database identity. Checked both requested accounts, profile PIN, SHIELD health over ADB and repeat startup without a process change. A missing Docker context prevented startup. Kept private files outside Git.
+- [x] Passed shell syntax, formatting, type checking, lint, release startup and `npm test` against the real service. The checks created and signed out their own sessions. The isolated regression suite and synthetic benchmarks were left separate.
+- [ ] The library had no assigned titles during verification. Repeat the live checks after import to measure search and movie and episode matches. Report only counts, timings and status.

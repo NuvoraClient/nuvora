@@ -1,5 +1,7 @@
 # Self-hosting Nuvora Server
 
+For the local Docker test library and SHIELD on port 18787, use [`npm run server`](local-library.md). The Compose instructions below create a separate deployment.
+
 For the downloadable package, start with the [beta installation guide](beta-4.md). This checkout builds the Rust server and static web assets. For an earlier embedded installation, [transfer a stopped copy to PostgreSQL](rust-migration.md#rehearsing-pglite-transfer) first. The following build commands apply to a source checkout. The Compose file keeps PostgreSQL private and publishes the application on loopback by default. Run commands at the repository root with Docker Compose v2 or newer. The standalone Compose executable accepts `docker-compose` in place of `docker compose`.
 
 1. Copy `.env.example` to a new private `.env` file and restrict its permissions to the server operator. For each blank generate a different value with `openssl rand -hex 32`. The database password must be URL-safe. Preserve the media key across deployments.

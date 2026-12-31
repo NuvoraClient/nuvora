@@ -1,5 +1,7 @@
 # PostgreSQL and large libraries
 
+For measurements on this workstation, [start the saved library](local-library.md) with `npm run server` and run `npm test`. Report only counts, timings and status. The synthetic benchmarks below use separate databases.
+
 To use the indexed picker, upgrade Nuvora Server and install an Android build from this checkout. Older clients can keep using the earlier API. A client using catalog version 4 can request a matching movie directly or resolve a series and episode in three calls. Ready choices remain playable. One 45-second deadline covers the entire Android check, including work waiting for a worker. Closing the picker or choosing **Refresh** cancels its calls.
 
 On [schema 59](#schema-59-measurements), a million synthetic Xtream titles became usable for browsing, exact source checks and playback in **7.81 seconds**. That missed the five-second target. Broad search indexes finished in the background. With a full provider response an unchanged refresh took **292 ms**. Movie checks took **2.31 ms p95** and cached episode checks took **5.26 ms p95** for the three requests together. These are medians from three local runs.

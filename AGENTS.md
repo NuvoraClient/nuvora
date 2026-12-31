@@ -27,6 +27,8 @@ Use Node.js 24 and npm from the repository root. Run `npm ci` for locked depende
 
 ## Testing & Milestones
 
+On the configured test workstation, use [`npm run server`](docs/local-library.md) on port 18787 and `npm test` for routine real-library checks. Preserve the running server, private home, Docker volume and SHIELD app data. Never seed, wipe or replace this library with fixtures. Keep connection details out of output, screenshots, documents and Git. Report only aggregate counts, timings and status. Reserve disposable runners and `npm run check` for isolated regression work.
+
 Name tests `*.test.ts` and describe observable behavior. Exercise failure paths, permissions and persistence with synthetic data or authorized media. Never commit secrets, local databases or personal playlists. Run builds and tests after significant changes. Record untested hardware, credentials and platform dependencies explicitly.
 
 Apply section 29 of the specification before claiming completion. Update `PROGRESS.md`, `ROADMAP.md`, the changelog and affected guides with each milestone. Commit verified changes in focused Conventional Commits such as `feat(iptv): stream playlist imports`. Review staged changes and leave unrelated work untouched. Include scope, linked issues, verification and relevant screenshots in pull requests.

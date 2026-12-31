@@ -6,6 +6,8 @@
 
 The final Alpine image contains the native server, static Dashboard, web assets and notices. The server performs signed SMB reads with smb-rs, using private addresses and a read-only account. Node builds the browser bundle and drives tests and the one-time PGlite transfer. A comparison script extracts the pinned beta 4 sources into the ignored build directory for isolated compatibility tests. Production runs one backend at a time.
 
+The [local test library](docs/local-library.md) uses one Linux user service on loopback port 18787. It pairs an owner-only server home with one named Docker volume and verifies the listener before sending test credentials. ADB forwards only to the selected SHIELD. Routine checks use the running server API. Tests that populate, migrate or discard databases use separate infrastructure.
+
 The permanent requirements live in [PROJECT_SPEC.md](PROJECT_SPEC.md). The first acceptance path is section 31. These decisions separate the working foundation from planned adapters.
 
 ## Android TV preview channels
