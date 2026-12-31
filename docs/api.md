@@ -6,7 +6,7 @@ Responses include a server-generated `X-Request-Id`. Use it to correlate a failu
 
 ## Client compatibility
 
-`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 57 server returns the following values.
+`GET /status` (public) and `GET /me` (authenticated) include the same built-in compatibility fields. The schema 58 server returns the following values.
 
 ```json
 {

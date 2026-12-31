@@ -33,7 +33,7 @@ For the first updater, install over a test device running beta 3 with a sample l
 
 The shared `.github/actions/server-image` action builds the production Dockerfile on native Linux amd64 and arm64. It rejects Node, Java, SQLite and an unexpected runtime user. The upgrade fixture uses the exact published beta 4 manifest digest. The test client runs in its own disposable container. Compare both the SPDX runtime inventory and the CycloneDX target package inventory. The latter can include Rust build dependencies. Publication compares the Cargo inventory and license file with the copies inside each approved image.
 
-For a local rehearsal, follow the [migration guide](rust-migration.md). Review changes to the release base image, locked crates, Dashboard assets and required notices. Keep the previous release accessible and preserve the same PostgreSQL database, private media key and backup volume for rollback. Returning from schema 57, 56, 55, 54, 53 or 52 to a schema 51 image requires the [offline catalog rollback](rust-migration.md#rollout-and-rollback) first.
+For a local rehearsal, follow the [migration guide](rust-migration.md). Review changes to the release base image, locked crates, Dashboard assets and required notices. Keep the previous release accessible and preserve the same PostgreSQL database, private media key and backup volume for rollback. Returning from schema 58, 57, 56, 55, 54, 53 or 52 to a schema 51 image requires the [offline catalog rollback](rust-migration.md#rollout-and-rollback) first.
 
 ## Maintainer setup
 
