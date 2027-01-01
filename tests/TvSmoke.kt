@@ -1266,13 +1266,51 @@ class TvSmoke : Instrumentation() {
             }
             slots(2)
         }
+        fun sound(index: Int) {
+            val name = if (index == 0) "North" else "South"
+            val other = if (index == 0) "South" else "North"
+            await("only $name audio advancing") {
+                val pair = players()
+                val badge = activity.getString(R.string.multiview_sound, name)
+                pair.size == 2 && pair.all { it.isPlaying } &&
+                    pair[index].currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+                    pair[index].audioFormat != null && pair[1-index].audioFormat == null &&
+                    !pair[1-index].currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+                    root.descendants.any { it.isShown && it.contentDescription == badge } &&
+                    root.descendants.filterIsInstance<Button>().any {
+                        it.text == activity.getString(R.string.multiview_audio, other)
+                    }
+            }
+            val before = ui { players().map { it.videoDecoderCounters!!.renderedOutputBufferCount } }
+            await("both videos advancing with $name audio") {
+                val pair = players()
+                pair.size == 2 && pair.indices.all { pair[it].videoDecoderCounters!!.renderedOutputBufferCount > before[it]+3 }
+            }
+        }
         pair()
+        sound(1)
+        val outputs=IntArray(2)
+        ui {
+            players().forEachIndexed { index, player ->
+                player.addAnalyticsListener(object:AnalyticsListener {
+                    override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime,
+                            audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+                        outputs[index]=audioTrackConfig.encoding
+                    }
+                })
+            }
+        }
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("audio switched") { players().map { it.volume } == listOf(0f,1f) }
+        sound(0)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        sound(1)
+        val encodings=ui { outputs.map { androidx.media3.common.util.Util.getEncodingString(it) } }
+        check(outputs.all { it!=0 })
+        results.appendLine("Audio outputs on switch: "+encodings.joinToString())
         hideControls()
         if(ui { players().size==2 }) key(KeyEvent.KEYCODE_BACK)
-        await("Back keeps the primary") { players() == listOf(first) && first.volume == 1f && first.isPlaying }
+        await("Back keeps the primary") { players() == listOf(first) && first.audioFormat != null && first.isPlaying }
         slots(1)
         pair()
         ui { model.verifySession() }

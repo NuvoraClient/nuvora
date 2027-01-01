@@ -369,7 +369,9 @@ try {
           "-f",
           "lavfi",
           "-i",
-          "anullsrc=r=48000:cl=stereo",
+          phases.some((p) => p.endsWith("-advanced"))
+            ? "sine=frequency=440:sample_rate=48000,volume=0.1"
+            : "anullsrc=r=48000:cl=stereo",
           "-shortest",
           "-c:v",
           "copy",
@@ -519,6 +521,34 @@ try {
       "forced",
       join(web, "forced.mkv"),
     ]);
+  }
+  let south = "";
+  if (phases.some((p) => p.endsWith("-advanced"))) {
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      join(web, "movie.mp4"),
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=880:sample_rate=48000,volume=0.1",
+      "-shortest",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "ac3",
+      "-ac",
+      "6",
+      "-f",
+      "hls",
+      "-hls_time",
+      "2",
+      "-hls_list_size",
+      "0",
+      join(web, "south.m3u8"),
+    ]);
+    south = (await readFile(join(web, "south.m3u8"), "utf8")).replace(/^south\d+\.ts/gm, "/$&");
   }
   const archive = (await readFile(join(web, "live.m3u8"), "utf8")).replace(/^live\d+\.ts/gm, "/$&");
   const startup = phases.some((phase) => phase.endsWith("-output"))
@@ -1071,6 +1101,8 @@ try {
       }
       if (req.url?.startsWith("/multi/")) {
         if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
+        if (req.url === "/multi/South.m3u8" && south)
+          return res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(south);
         if (req.url === "/multi/Offline.m3u8") return res.writeHead(404).end();
         if (req.url === "/multi/North.m3u8" && !recovering) return res.destroy();
         if (req.url === "/multi/North.m3u8" && stallSegment) {

@@ -435,7 +435,12 @@ internal class Playback(
 
     override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
         // Keep choices only for this title, including a new reservation after pause.
-        if (videoTracks == null) state.tracks = parameters
+        // Multiview temporarily detaches the inactive audio renderer. Never
+        // carry that mute into a later reservation or a restored player.
+        if (videoTracks == null) state.tracks =
+            if (broadcast && C.TRACK_TYPE_AUDIO in parameters.disabledTrackTypes)
+                parameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+            else parameters
     }
 
     fun save() {

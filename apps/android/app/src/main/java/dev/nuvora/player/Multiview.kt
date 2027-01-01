@@ -46,9 +46,9 @@ internal class Multiview(
             prepare()
         }
     }
-    private val audio = design.button("") { listen(!listening) }
+    private val audio = design.button("") { sound?.switch() }
     private val close = design.button(design.context.getString(R.string.multiview_close)) { hide() }
-    private var listening = false
+    private var sound: MultiviewAudio? = null
     private var title = ""
     private var previous: View? = null
     val showing get() = pane.isVisible
@@ -81,7 +81,8 @@ internal class Multiview(
             extra = player
             player.setAudioAttributes(AudioAttributes.DEFAULT, false)
             video.player = player
-            listen(false)
+            player.trackSelectionParameters = defaults.applyTo(player.trackSelectionParameters)
+            sound = MultiviewAudio(design, primary, video, player, title, audio)
             player.addListener(secondary)
             alternate = stream.formats.selected != stream.formats.primary
             player.setLiveChannel(design.context, stream.formats.item(), defaults.buffer)
@@ -91,17 +92,6 @@ internal class Multiview(
             fail()
         }
         close.post { if (showing && design.tv) close.requestFocusFromTouch() }
-    }
-
-    private fun listen(second: Boolean) {
-        listening = second
-        primary.engine.volume = if (second) 0f else 1f
-        extra?.volume = if (second) 1f else 0f
-        audio.text = design.context.getString(R.string.multiview_audio,
-            if (second) primary.state.title?.title else title)
-        audio.maxLines = 2
-        audio.ellipsize = TextUtils.TruncateAt.END
-        audio.isVisible = true
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -153,13 +143,14 @@ internal class Multiview(
         video.removeCallbacks(retry)
         video.removeCallbacks(fallback)
         alternate = false
+        sound?.close()
+        sound = null
         extra?.let {
             it.removeListener(secondary)
             video.player = null
             it.release()
         }
         extra = null
-        primary.engine.volume = 1f
         slot?.let(model::releasePlayback)
         slot = null
     }
