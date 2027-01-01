@@ -61,13 +61,5 @@ export function dashboardTime(date: Date, withDate = true) {
 }
 export function Timestamp({ value }: { value: string }) {
   const date = new Date(value);
-  const full = dashboardTime(date) + " · " + localZone();
-  return (
-    <details className="job-timestamp">
-      <summary title={full}>
-        <time dateTime={value}>{jobTime(date, usesAmPm())}</time>
-      </summary>
-      <span>{full}</span>
-    </details>
-  );
+  return <time dateTime={value}>{jobTime(date, usesAmPm())}</time>;
 }

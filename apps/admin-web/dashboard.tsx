@@ -92,7 +92,7 @@ export function Dashboard({
   }, [page]);
   const [expanded, expand] = useState<number>();
   const create = useRef<HTMLDialogElement>(null);
-  const theme = useRef<HTMLDialogElement>(null);
+  const appearance = useRef<HTMLDialogElement>(null);
   const [adding, setAdding] = useState(false);
   return (
     <main className="dashboard">
@@ -135,21 +135,10 @@ export function Dashboard({
         </div>
         <div className="dash-nav dash-tools" id="server-tools" data-open={tools}>
           <div className="dash-label">Customization</div>
-          <label className="dash-clock">
-            Time format
-            <select
-              value={clock.format}
-              onChange={(e) => clock.change(e.target.value as ClockFormat)}
-            >
-              {clockFormats.map((f) => (
-                <option key={f}>{f}</option>
-              ))}
-            </select>
-          </label>
           <SettingsTemplates />
-          <button type="button" onClick={() => theme.current?.showModal()}>
+          <button type="button" onClick={() => appearance.current?.showModal()}>
             <Palette />
-            Server theme
+            Appearance
           </button>
           <div className="dash-label">Server</div>
           <Overview />
@@ -284,14 +273,28 @@ export function Dashboard({
           />
         )}
       </dialog>
-      <dialog ref={theme} aria-label="Server theme">
+      <dialog ref={appearance} aria-label="Appearance">
         <div className="bar">
-          <h2>Server theme</h2>
-          <button type="button" onClick={() => theme.current?.close()}>
+          <h2>Appearance</h2>
+          <button type="button" onClick={() => appearance.current?.close()}>
             Close
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
+        <div className="server-default">
+          <label>
+            Time format
+            <select
+              value={clock.format}
+              onChange={(e) => clock.change(e.target.value as ClockFormat)}
+            >
+              {clockFormats.map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+          </label>
+          <span>Saved in this browser. Automatic follows your local time zone.</span>
+        </div>
         <div className="server-default">
           <label>
             Server default theme

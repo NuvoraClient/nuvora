@@ -584,7 +584,10 @@ try {
   const defaultSaved = admin.waitForResponse(
     (r) => r.url().endsWith("/defaults/appearance") && r.ok(),
   );
-  await admin.getByRole("button", { name: "Server theme" }).click();
+  const appearance = admin
+    .locator("aside[aria-label=Dashboard]")
+    .getByRole("button", { name: "Appearance", exact: true });
+  await appearance.click();
   await admin.getByLabel("Server default theme").selectOption("oled");
   await defaultSaved;
   await admin.keyboard.press("Escape");
@@ -1076,9 +1079,12 @@ try {
   await family.getByText("Setting updated").waitFor();
   await family.getByRole("button", { name: "Close", exact: true }).click();
   await admin.getByRole("button", { name: "Connections", exact: true }).click();
+  await appearance.click();
   const dashboardClock = admin.getByRole("combobox", { name: "Time format", exact: true });
   assert.equal(await dashboardClock.inputValue(), "Automatic");
   await dashboardClock.selectOption("AM/PM");
+  await capture(admin, "dashboard-appearance");
+  await admin.keyboard.press("Escape");
   assert.equal(await admin.evaluate(() => localStorage.getItem("nuvora.dashboard.clock")), "AM/PM");
   const services = admin.getByRole("dialog", { name: "Connections" });
   await admin.getByRole("button", { name: "Add connection" }).click();
@@ -1307,9 +1313,10 @@ try {
     .locator("time");
   assert.match(await completedTime.innerText(), /^Today at /);
   assert.match(await completedTime.innerText(), / (AM|PM)$/);
-  await completedTime.click();
-  await services.locator(".job-timestamp[open] span").waitFor();
-  await completedTime.click();
+  assert.equal(
+    await completedTime.evaluate((el) => el.closest("summary,details,button,[title]")),
+    null,
+  );
   const finishedAt = await completedTime.getAttribute("datetime");
   const nextRunAt = await scheduledTime.getAttribute("datetime");
   assert.ok(finishedAt && nextRunAt && Date.parse(nextRunAt) > Date.parse(finishedAt));
@@ -1318,7 +1325,9 @@ try {
   await services.getByRole("button", { name: "Close", exact: true }).click();
   const openOverview = admin.getByRole("button", { name: "Overview", exact: true });
   if (!(await openOverview.isVisible())) await tools.click();
+  await appearance.click();
   await dashboardClock.selectOption("24-hour");
+  await admin.keyboard.press("Escape");
   await openOverview.click();
   const activity = overview
     .locator("div")

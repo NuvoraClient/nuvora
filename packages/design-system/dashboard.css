@@ -1271,40 +1271,17 @@
   background: transparent;
   padding: 0;
 }
-.dash-clock {
-  display: grid;
-  gap: 4px;
-  padding: 6px 10px;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-.dash-clock select {
-  width: 100%;
-  min-width: 0;
-}
 .refresh-time {
   color: var(--muted);
   font-size: 0.875rem;
   margin-top: 0.5rem;
 }
-.refresh-time .job-timestamp {
-  display: inline-block;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.job-timestamp summary {
-  list-style: none;
-  cursor: pointer;
+.refresh-time time {
   color: var(--text);
   font-weight: 500;
 }
-.job-timestamp time {
-  text-decoration: underline dotted var(--muted);
-  text-underline-offset: 3px;
-}
 @media (max-width: 560px) {
-  .refresh-time .job-timestamp {
+  .refresh-time time {
     display: block;
   }
 }

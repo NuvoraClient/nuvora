@@ -615,6 +615,8 @@ form select,
   font-size: 0.9rem;
 }
 .server-default select {
+  min-height: 42px;
+  width: 100%;
   min-width: 0;
   margin: 0;
 }
@@ -629,9 +631,10 @@ form select,
 .server-default {
   display: grid;
   gap: 8px;
+  padding-block: 18px;
+}
+.server-default + .server-default {
   border-top: 1px solid var(--edge);
-  margin-top: 32px;
-  padding-block: 24px;
 }
 .server-default span {
   color: var(--muted);
