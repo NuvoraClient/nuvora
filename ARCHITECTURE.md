@@ -98,6 +98,14 @@ Ajv validates JSON without type coercion. In particular, zero cannot be coerced 
 
 The browser shares a pending renewal within a tab, then uses [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) and rechecks access across tabs. Environments without Web Locks coordinate only within one tab. Concurrent refresh from separate tabs there may require signing in again. Android synchronizes exchanges and persists both replacements together before retrying.
 
+## Android watch parties
+
+The [watch party API](docs/api.md#watch-parties) uses the selected profile and stable session ID. One server process holds up to 256 rooms with eight participants each. Room IDs, member IDs and invitation codes live only in memory. A two-second sweep expires missing members and rechecks sessions and grants in one batch. Only members receive the room’s WebSocket hint. Party activity stays outside the profile sync journal and backups.
+
+The host publishes the catalog identity and measured duration of a prepared source. Each player independently resolves a source and uses the standard reservation and progress paths. The server checks the viewer’s reservation for readiness and playback commands. Runtime and work metadata are client reports. Duration matching cannot prove that two cuts align.
+
+`core/rust/src/party.rs` owns the monotonic timeline. One revision orders commands and a generation separates episodes. Android estimates the clock offset from the lowest round-trip time of the last eight samples. A Media3 command wrapper sends host actions to the server and disables guest transport controls. The coordinator alone applies the returned timeline to the engine. Repeated drift above 500 ms for 600 ms causes a corrective seek with a three-second cooldown. New commands and reconnection can correct immediately. The normal pause gate rechecks stream capacity before resuming a parked reader.
+
 ## Playback reservations
 
 Migration 9 adds a nullable member limit and a table of short-lived player reservations. Each reservation refers to the stable session ID. It stores no title or provider address. The start transaction locks the account before checking the live session, media ownership and available slots. Reading the count in a subsequent statement serializes competing starts with each other and with policy edits. Only a successful start returns a decrypted URL.

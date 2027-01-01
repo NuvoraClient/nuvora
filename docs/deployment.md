@@ -25,7 +25,7 @@ Allow incoming TCP 8787 only from the SHIELD or other trusted clients. Verify th
 
 ## Remote access
 
-Nuvora does not configure remote access. Arrange routing and access rules independently, for example through your own Tailscale or NetBird network. Use a single origin reachable by all Android clients for artwork, playlist relays and playback. With a trusted HTTPS proxy, preserve Host, both Set-Cookie fields and WebSocket upgrades for `/api/sync/events`. Disable access logging of private URLs. Do not expose the database or uninitialized Dashboard. Verify login, artwork, playback, revocation and reconnection from each network you choose to support.
+Nuvora does not configure remote access. Arrange routing and access rules independently, for example through your own Tailscale or NetBird network. Use a single origin reachable by all Android clients for artwork, playlist relays and playback. With a trusted HTTPS proxy, preserve Host, both Set-Cookie fields and WebSocket upgrades for `/api/sync/events` and [watch parties](watch-party.md) at `/api/watch-parties/events`. Disable access logging of private URLs. Do not expose the database or uninitialized Dashboard. Verify login, artwork, playback, revocation and reconnection from each network you choose to support.
 
 ## Testing with real data via Compose
 
@@ -101,7 +101,7 @@ Keep the previous image, Compose file, environment and verified database backup.
 
 Startup migrates PostgreSQL from beta 4 schema 51 to schema 59. Allow time and disk headroom for [catalog index creation](catalog-performance.md#deployment). Schema 58 rebuilds the shared title key index and scans existing media for progress before the server starts accepting requests. Schema 59 rebuilds the exact key index to support keys prepared during ingestion and keeps existing search indexes. New large catalogs can finish broad search indexing after publication. For large imports reserve scratch space in `NUVORA_HOME` for encrypted snapshots and comparison records. Allow 68 bytes per incoming row per shared connection or per profile for the original layout. A [background upgrade](catalog-performance.md#automatic-library-upgrades) starts once per version and contacts every assigned server-managed library, even if its timer is off. Track publication and remaining cleanup on the Dashboard. Reserve temporary space for both catalogs, encrypted Xtream replay files, index builds and WAL. A failed download leaves the previous catalog usable. Background deletes make space reusable inside PostgreSQL. The container volume may stay the same size. Allow additional space for offline expansion before a downgrade. Before reverting to beta 4, stop the server and run the new image’s offline `rollback-catalog` command. Keep the previous deployment available, run only one server at a time and follow the [rollback procedure](rust-migration.md#rollout-and-rollback) if necessary. Verify `/health`, the deployed version and Android rules at `/api/status`, then reload the browser and check sign-in and playback.
 
-Use [Dashboard backups](backups.md) for portable configuration archives. Preserve the separate backups volume during upgrades. Forward WebSocket upgrades for /api/sync/events.
+Use [Dashboard backups](backups.md) for portable configuration archives. Preserve the separate backups volume during upgrades. Forward WebSocket upgrades for `/api/sync/events` and `/api/watch-parties/events`.
 
 ### Upgrading large libraries
 

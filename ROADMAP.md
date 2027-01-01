@@ -20,6 +20,12 @@
 - [x] Run Dashboard refreshes in the background with progress and enforce Multiview limits per configured connection.
 - [ ] Repeat on native arm64 and physical touch devices and verify extended playback. The existing one-million-row provider response limit still applies.
 
+## Android watch parties
+
+- [x] Add private, code-based rooms on one Nuvora Server with distinct signed-in profiles, host playback controls, readiness, removal and reconnection.
+- [x] Resolve each viewer’s movie or episode separately through the Android picker, including addons. Reject incompatible runtimes, recover buffering guests and wait for the host to advance episodes.
+- [ ] Run the [physical playback checks](docs/watch-party.md#verification-before-release) across TV, phone, tablet and a remote connection. Measure drift, control latency and catch-up with eight real players for two hours.
+
 ## Nuvora Server beta 5
 
 This checkout targets Server beta 5 and includes companion Android source picker improvements for a future client build. Keep [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) available for rollback and use the [Rust migration guide](docs/rust-migration.md) for acceptance checks.

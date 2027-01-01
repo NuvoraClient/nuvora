@@ -20,6 +20,7 @@ Watch live TV, movies and series from your own sources on Android. Use Nuvora on
 - **Control playback.** Play HLS, MPEG-TS and DASH, switch audio and subtitles, and adjust movie speed. Use timeshift or schedule recordings on supported channels.
 - **Make it yours.** Rearrange Home rows, create themes and map remote buttons. Use Offline mode to keep your setup on one device without a server account.
 - **Share with family.** Assign connections once in the Dashboard. Give each profile its own PIN, preferences, watch history and synced progress.
+- **[Watch together](docs/watch-party.md).** Start a private party for up to eight Android viewers on one Nuvora Server. Join by code, choose your own copy and follow the host’s playback. Available in the development builds.
 
 ## Showcase
 

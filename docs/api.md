@@ -149,6 +149,27 @@ Migration 27 adds an optional positive `connections` field to successful playbac
 - Send `DELETE /playback/{playbackId}` on completion, failure or close, and on pause with older servers. It returns 204 even for an absent or foreign reservation. It only releases the caller’s own reservation. Sign-out and revocation also release slots.
 - Administrators set a member’s limit using `PUT /users/{id}/playback-limit` with `{ "playbackLimit": 2 }`. Use a positive integer or null for unlimited. The operation returns the updated account and records an audit event. Lowering a limit preserves current reservations. `GET /overview` reports `activePlaybacks` across enabled accounts.
 
+## Watch parties
+
+`GET /me` advertises `watchPartyVersion: 1`. Require an active session and an unlocked profile on the same server for every operation, including the WebSocket. Send `X-Nuvora-Profile` and the usual client header. Android hides party actions on older servers. See [Watch together](watch-party.md).
+
+Use the following paths under `/api/watch-parties`. Positions, durations and monotonic server times are in milliseconds. A work contains `imdb`, `title`, optional `year` and `tmdb`, and both `season` and `episode` for an episode. Never send provider identifiers, links or headers in work metadata.
+
+| Method and suffix | Request and effect |
+| --- | --- |
+| `POST` at the base path | Send `work`, `playbackId`, `duration` and `position`. Creates a paused room and returns 201. A retry with the same host, reservation and title returns the same room. |
+| `POST /join` | Send the eight-digit string `code`. With `preview: true` returns only `work` and the host’s profile `name`. Omit preview to take a seat and select a source. The code expires after ten minutes. Preview and join share limits of ten attempts per session and 60 per peer per minute. |
+| `GET /current` | Read the caller’s current snapshot. |
+| `PUT /current/status` | Send `room`, `generation`, `state` and optional `position`. Both `ready` and `buffering` require the viewer’s own `playbackId` and `duration`. Other states are `choosing`, `reconnecting`, `error` and `ended`. The host establishes the reference runtime for each episode. |
+| `POST /current/control` | Host sends `room`, `revision` and `action`. Use `play`, `pause` with optional `position`, `seek` with `position` or `next` with a later episode’s `work` after the host finishes. Advancing resets readiness and duration. |
+| `POST /current/manage` | Host sends `room` to replace the code. An optional `remove` member ID also ejects a guest. |
+| `DELETE /current` | Send `room` to leave. A host closes the room. Returns 204. |
+| WebSocket `/events` | Accepts no query string. Receives the literal `party` on connection and when the room changes. Fetch the authenticated snapshot. Reconcile periodically even if a hint is lost. |
+
+Snapshots return `room`, `me`, `host`, `work`, `members` (room-specific ID, name, state and host flag), and `code` (null except for the host with an active code). The timeline includes `now`, `generation`, `revision`, `duration`, `position`, `at`, `playing`, `buffering` and `ended`. While playing, advance from `position` by the positive part of `now - at`, capped at the runtime. Play and playing seeks schedule a start 1,500 ms ahead. Guest buffering affects presence only.
+
+Each profile and session may occupy one seat. A missing room or invalid invitation returns 404. A full room, occupied profile, stale revision or generation, or pending reference runtime returns 409. Expired or ineligible playback returns 410. A duration outside the five-second tolerance returns 422. Clients keep making normal playback renewal and profile progress requests separately. Party heartbeats confer no media access.
+
 ## Session renewal
 
 Login and pairing redemption set two HttpOnly, SameSite=Strict cookies. `nuvora` grants up to 15 minutes of access. `nuvora_refresh` is scoped to `/api` and expires at the original device deadline. The default is 12 hours. A non-admin Android login or pairing redemption with a valid installation ID, a `Nuvora Android/` user agent and `X-Nuvora-Stay-Signed-In: 1` can request 30 days. Requests with Origin or Sec-Fetch-Mode stay at 12 hours. Refresh cannot extend the original deadline. Devices report `expires` in UTC. HTTPS deployments set Secure. Clients must handle both Set-Cookie fields separately.
