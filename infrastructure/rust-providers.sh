@@ -55,12 +55,39 @@ for _ in {1..60}; do
   sleep .25
 done
 if [[ " $* " == *" --schedule "* ]]; then
+  # Pause only the fixture's scheduled retry. A session insert needs a key
+  # share lock on its profile while the publisher holds its writer lock.
+  guide_db(){ podman exec -i "$name-db" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d nuvora_test "$@"; }
+  guide_db <<'SQL'
+CREATE TABLE login_checked(done boolean);
+CREATE FUNCTION check_guide_writer() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(82731);
+  FOR i IN 1..150 LOOP
+    IF EXISTS (SELECT FROM login_checked) THEN
+      IF current_setting('statement_timeout')='0' THEN RAISE EXCEPTION 'unbounded guide publication'; END IF;
+      RETURN NEW;
+    END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RAISE EXCEPTION 'no concurrent login check';
+END $$;
+CREATE TRIGGER check_guide_writer BEFORE INSERT ON programmes FOR EACH ROW
+  WHEN (NEW.title='Morning Retry') EXECUTE FUNCTION check_guide_writer();
+SQL
   # Advance only the synthetic failed guide's retry time. The service still runs its normal timer.
   (
     for _ in {1..60}; do
       updated=$(podman exec "$name-db" psql -U postgres -d nuvora_test -Atq -c \
         "UPDATE connections SET lease=now()-interval '1 minute',guide_due=now()-interval '1 minute' WHERE kind='m3u' AND last_error IS NOT NULL AND guide_hours>0 AND refreshed IS NOT NULL RETURNING id;")
-      if [[ -n "$updated" ]]; then exit 0; fi
+      if [[ -n "$updated" ]]; then break; fi
+      sleep .5
+    done
+    for _ in {1..150}; do
+      if [[ $(guide_db -c "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND objid=82731 AND granted") == 1 ]]; then
+        guide_db -c 'BEGIN; SELECT id FROM profiles FOR KEY SHARE NOWAIT; INSERT INTO login_checked VALUES(true); COMMIT' >/dev/null
+        exit 0
+      fi
       sleep .5
     done
     exit 1

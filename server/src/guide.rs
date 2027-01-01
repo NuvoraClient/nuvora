@@ -607,7 +607,8 @@ pub async fn managed(
     use tokio::io::{AsyncBufReadExt, AsyncSeekExt};
     let mut spool = tokio::fs::File::from_std(tempfile::tempfile_in(&app.home)?);
     let mut hash = Sha256::new();
-    let result=tokio::time::timeout(std::time::Duration::from_secs(600),async{
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+    let result=tokio::time::timeout_at(deadline,async{
         let input=nuvora_providers::feeds::feed(provider,url).await.map_err(|_|Error(502,"Refresh failed. Check credentials, endpoint and network access."))?;
         let mut rows=std::pin::pin!(nuvora_iptv::xmltv::parse(input));
         let malformed=||Error(502,"The XMLTV guide is empty or malformed.");
@@ -645,13 +646,18 @@ pub async fn managed(
         }
         let mut tx=app.db.begin().await?;
         for (profile,list,revision) in lists{
-            sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR UPDATE").bind(profile).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
+            // A dropped SQL future does not stop an executing PostgreSQL statement.
+            // Bound both lock acquisition and publication by the remaining budget.
+            guide_timeout(&mut tx, deadline).await?;
+            // Serialize writers without blocking the foreign keys on new sessions.
+            sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR NO KEY UPDATE").bind(profile).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
             sqlx::query("UPDATE playlists SET revision=revision+1 WHERE id=$1 AND owner=$2 AND revision=$3 AND connection=$4 RETURNING id")
                 .bind(list).bind(profile).bind(revision).bind(connection).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
 
             if skip{continue}
             sqlx::query("UPDATE playlists SET guide_digest=$2,guide_lineup=sha256(convert_to(catalog_digest[1],'UTF8')) WHERE id=$1")
                 .bind(list).bind(&digest).execute(&mut *tx).await?;
+            guide_timeout(&mut tx, deadline).await?;
             let count:i32=sqlx::query_scalar(include_str!("sql/guide-publish.sql")).bind(list).bind(&stage.upload).bind(false).fetch_one(&mut *tx).await?;
             if count==0{return Err(Error(422,"No matching guide entries"))}
         }
@@ -664,4 +670,20 @@ pub async fn managed(
         .execute(&app.db)
         .await?;
     result
+}
+
+async fn guide_timeout(
+    db: &mut sqlx::PgConnection,
+    deadline: tokio::time::Instant,
+) -> ApiResult<()> {
+    // PostgreSQL treats a zero timeout as unlimited.
+    let ms = deadline
+        .saturating_duration_since(tokio::time::Instant::now())
+        .as_millis()
+        .max(1);
+    sqlx::query("SELECT set_config('statement_timeout',$1,true)")
+        .bind(ms.to_string())
+        .execute(db)
+        .await?;
+    Ok(())
 }
