@@ -1266,6 +1266,25 @@
 .refresh-progress small {
   color: var(--muted);
 }
+.family .refresh-progress [role="status"] {
+  position: static;
+  background: transparent;
+  padding: 0;
+}
+.refresh-time {
+  display: block;
+  font-size: 0.875rem;
+  margin-top: 0.5rem;
+}
+.refresh-time time {
+  display: inline-block;
+  color: var(--text);
+}
+@media (max-width: 560px) {
+  .refresh-time time {
+    display: block;
+  }
+}
 .refresh-progress progress {
   display: block;
   width: 100%;

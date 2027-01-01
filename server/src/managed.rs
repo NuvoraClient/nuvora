@@ -221,7 +221,7 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
             "Refresh failed"
         }
     });
-    sqlx::query("UPDATE connections SET lease=CASE WHEN $3::text IS NULL THEN NULL ELSE now()+interval '5 minutes' END,last_error=$3,
+    sqlx::query("UPDATE connections SET refresh_finished=now(),lease=CASE WHEN $3::text IS NULL THEN NULL ELSE now()+interval '5 minutes' END,last_error=$3,
         refreshed=CASE WHEN $4 THEN now() ELSE refreshed END,refresh_due=CASE WHEN $4 THEN $5 ELSE refresh_due END,
         guided=CASE WHEN $6 THEN now() ELSE guided END,guide_due=CASE WHEN $6 THEN $7 ELSE guide_due END WHERE id=$1 AND revision=$2")
         .bind(id).bind(service.revision).bind(failure).bind(catalog_ok&&playlist).bind(next).bind(result.is_ok()&&guide).bind(guided).execute(&app.db).await?;

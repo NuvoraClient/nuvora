@@ -263,6 +263,8 @@ In **Playlists**, select an enabled source and choose **Automatic playlist refre
 
 In **Dashboard → Connections**, select a server-managed connection and choose **Refresh now**. You can leave the Dashboard. Reopen that connection or **Overview** to see the stage, elapsed time and available item and transfer counts. A moving bar indicates a job without a known total. Repeated requests join the current refresh. After a failure, check the connection and choose **Retry refresh**. Search may continue indexing after the library is ready. Direct connections refresh on the Android device.
 
+**Finished** shows when the latest refresh ended, including a failed attempt. The next line identifies the next library refresh, programme guide update or retry. Times use your browser’s time zone. The server checks for due work once a minute, so a job may start later if another refresh is running. Manual-only connections show **No automatic refresh scheduled**.
+
 In **Dashboard → Connections**, select **Import content** options for M3U and Xtream and open [**Refresh schedule**](docs/images/refresh-editor.png) to set separate times for the library and programme guide. **Stream limit** controls how many streams can play at once. Direct connections refresh on the next visit after a scheduled time. See [automatic backups](docs/backups.md) for scheduling profile copies.
 
 - Playlist scheduling uses an M3U URL, Xtream or portal connection saved on this device. Guide scheduling uses a saved or automatically discovered XMLTV URL. Reimport files manually.

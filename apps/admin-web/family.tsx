@@ -290,6 +290,7 @@ export function Family({ services }: { services: boolean }) {
                 report={report}
                 saved={async (next) => {
                   await reload();
+                  progress.refresh();
                   choose(next);
                   if (!next) modal.current?.close();
                   if (!id) search("");

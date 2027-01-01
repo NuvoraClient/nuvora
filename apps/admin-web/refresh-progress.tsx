@@ -1,16 +1,36 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, message } from "../../packages/api/client.ts";
 
+const nextLabel = {
+  library: "Next library refresh",
+  guide: "Next guide refresh",
+  both: "Next library and guide refresh",
+  assignment: "Next profile sync",
+  retry: "Next retry",
+};
+const localTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "long",
+});
+
+function Timestamp({ value }: { value: string }) {
+  return <time dateTime={value}>{localTime.format(new Date(value))}</time>;
+}
+
 export type RefreshJob = {
   connection: number;
   label: string;
-  state: "queued" | "running" | "indexing" | "failed" | "retry" | "done";
+  state: "scheduled" | "queued" | "running" | "indexing" | "failed" | "retry" | "done";
   phase?: string;
   error?: string;
   processed?: number;
   downloaded?: number;
   expected?: number;
   elapsedMs?: number;
+  finishedAt?: string | null;
+  nextRunAt?: string | null;
+  nextRunKind?: keyof typeof nextLabel | null;
+  dueNow?: boolean;
 };
 
 export function busy(job?: RefreshJob) {
@@ -19,6 +39,7 @@ export function busy(job?: RefreshJob) {
 export function status(job?: RefreshJob) {
   if (!job) return "";
   return {
+    scheduled: "Refresh scheduled",
     queued: "Queued",
     running: job.phase || "Refreshing",
     indexing: "Library ready · Indexing search",
@@ -82,7 +103,7 @@ export function RefreshProgress({ job }: { job: RefreshJob }) {
   const details = [
     job.processed ? job.processed.toLocaleString() + " items" : "",
     bytes ? (bytes / 1048576).toFixed(1) + " MiB" : "",
-    job.elapsedMs ? Math.floor(job.elapsedMs / 1000) + "s" : "",
+    job.elapsedMs ? (job.elapsedMs < 1000 ? "<1s" : Math.floor(job.elapsedMs / 1000) + "s") : "",
   ].filter(Boolean);
   return (
     <div className="refresh-progress">
@@ -95,8 +116,26 @@ export function RefreshProgress({ job }: { job: RefreshJob }) {
           value={known ? bytes : undefined}
         />
       )}
+      {job.finishedAt && (
+        <small className="refresh-time">
+          Finished <Timestamp value={job.finishedAt} />
+        </small>
+      )}
+      {!busy(job) && job.nextRunKind && (
+        <small className="refresh-time">
+          {nextLabel[job.nextRunKind]} {job.nextRunAt && <Timestamp value={job.nextRunAt} />}
+          {job.dueNow && (job.nextRunAt ? " · Due now" : "due now")}
+        </small>
+      )}
+      {job.nextRunKind === null && !busy(job) && (
+        <small className="refresh-time">No automatic refresh scheduled</small>
+      )}
       {(job.state === "failed" || job.state === "retry") && (
-        <p>{job.error || "Check the connection settings and try again."}</p>
+        <p>
+          {job.error && job.error !== status(job)
+            ? job.error
+            : "Check the connection settings and try again."}
+        </p>
       )}
     </div>
   );

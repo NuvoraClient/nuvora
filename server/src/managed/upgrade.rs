@@ -27,11 +27,13 @@ pub async fn register(app: &Shared) -> anyhow::Result<()> {
             .bind(VERSION)
             .execute(&mut *db)
             .await?;
-        sqlx::query("INSERT INTO catalog_jobs(version,connection)
-            SELECT $1,id FROM connections WHERE mode<>'direct'
-              AND kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','smb','debrid','alldebrid','premiumize','torbox')
-              AND EXISTS(SELECT FROM profile_connections WHERE connection=connections.id)
-            ORDER BY id").bind(VERSION).execute(&mut *db).await?;
+        sqlx::query(
+            "INSERT INTO catalog_jobs(version,connection)
+            SELECT $1,id FROM connection_refresh_plan ORDER BY id",
+        )
+        .bind(VERSION)
+        .execute(&mut *db)
+        .await?;
         sqlx::query("INSERT INTO catalog_jobs(version,playlist)
             SELECT $1,id FROM playlists WHERE connection IS NULL AND NOT quick AND generation IS NULL
             AND EXISTS(SELECT FROM playlist_items WHERE playlist=playlists.id AND kind IN ('vod','episode'))

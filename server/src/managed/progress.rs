@@ -78,11 +78,16 @@ pub(super) async fn submit(
 ) -> ApiResult {
     admin(&app, &h).await?;
     let mut tx = app.db.begin().await?;
-    let (direct,eligible,busy)=sqlx::query_as::<_,(bool,bool,bool)>("SELECT mode='direct',
-        kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','smb','debrid','alldebrid','premiumize','torbox')
-        AND EXISTS(SELECT FROM profile_connections WHERE connection=c.id),
+    let (direct, eligible, busy) = sqlx::query_as::<_, (bool, bool, bool)>(
+        "SELECT mode='direct',
+        EXISTS(SELECT FROM connection_refresh_plan p WHERE p.id=c.id),
         coalesce(lease>now() AND last_error IS NULL,false)
-        FROM connections c WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?.ok_or(UNAVAILABLE)?;
+        FROM connections c WHERE id=$1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(UNAVAILABLE)?;
     if direct {
         return Err(Error(409, "This connection refreshes on the device"));
     }
@@ -117,23 +122,9 @@ pub(super) async fn submit(
 
 pub(super) async fn list(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     admin(&app, &h).await?;
-    let jobs=sqlx::query_scalar::<_,Value>("WITH activity AS (
-        SELECT c.id,c.label,c.last_error,c.refreshed,j.state,j.phase,j.processed,j.downloaded,j.expected,j.started,j.finished,
-          coalesce(c.lease>now() AND c.last_error IS NULL AND j.state IS DISTINCT FROM 'running',false) AS scheduled,
-          EXISTS(SELECT FROM catalog_index_jobs i JOIN catalog_generations g ON g.id=i.generation WHERE g.connection=c.id) AS indexing
-        FROM connections c LEFT JOIN catalog_jobs j ON j.connection=c.id AND j.version=$1
-        WHERE c.mode<>'direct')
-        SELECT jsonb_build_object('connection',id,'label',label,
-          'state',CASE WHEN scheduled THEN 'running' WHEN state IN ('queued','running','retry') THEN state
-              WHEN last_error IS NOT NULL THEN 'failed' WHEN indexing THEN 'indexing'
-              WHEN state='failed' AND (refreshed IS NULL OR refreshed<finished) THEN 'failed' ELSE 'done' END,
-          'phase',CASE WHEN scheduled THEN 'Refreshing library' ELSE phase END,
-          'processed',CASE WHEN scheduled THEN 0 ELSE processed END,
-          'downloaded',CASE WHEN scheduled THEN 0 ELSE downloaded END,'expected',expected,
-          'elapsedMs',CASE WHEN NOT scheduled THEN extract(epoch FROM (coalesce(finished,clock_timestamp())-started))*1000 END,
-          'error',last_error)
-        FROM activity WHERE scheduled OR indexing OR state IN ('queued','running','retry','failed') OR started IS NOT NULL
-        ORDER BY started DESC NULLS FIRST,id")
-        .bind(upgrade::VERSION).fetch_all(&app.db).await?;
+    let jobs = sqlx::query_scalar::<_, Value>(include_str!("../sql/refresh-progress.sql"))
+        .bind(upgrade::VERSION)
+        .fetch_all(&app.db)
+        .await?;
     Ok(Json(jobs).into_response())
 }

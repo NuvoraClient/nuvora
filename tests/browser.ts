@@ -1250,6 +1250,41 @@ try {
   await admin.getByLabel("Search connections").fill("guide");
   await admin.getByRole("button", { name: "Manage Family guide" }).click();
   await services.getByRole("button", { name: "Retry refresh" }).waitFor();
+  const completedTime = services.getByText(/^Finished /).locator("time");
+  const scheduledTime = services.getByText(/^Next library refresh/).locator("time");
+  const finishedAt = await completedTime.getAttribute("datetime");
+  const nextRunAt = await scheduledTime.getAttribute("datetime");
+  assert.ok(finishedAt && nextRunAt && Date.parse(nextRunAt) > Date.parse(finishedAt));
+  assert.ok(await services.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture(admin, "refresh-times-mobile");
+  await services.getByRole("button", { name: "Close", exact: true }).click();
+  const openOverview = admin.getByRole("button", { name: "Overview", exact: true });
+  if (!(await openOverview.isVisible())) await tools.click();
+  await openOverview.click();
+  const activity = overview
+    .locator("div")
+    .filter({
+      has: admin.getByRole("heading", { name: "Family guide" }),
+    })
+    .last();
+  assert.equal(
+    await activity
+      .getByText(/^Finished /)
+      .locator("time")
+      .getAttribute("datetime"),
+    finishedAt,
+  );
+  assert.equal(
+    await activity
+      .getByText(/^Next library refresh/)
+      .locator("time")
+      .getAttribute("datetime"),
+    nextRunAt,
+  );
+  assert.ok(await overview.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth));
+  await capture(admin, "refresh-overview-mobile");
+  await admin.keyboard.press("Escape");
+  await admin.getByRole("button", { name: "Manage Family guide" }).click();
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("input[name=url]").count(), 0);
   assert.ok(await services.getByLabel("Kids", { exact: true }).isChecked());

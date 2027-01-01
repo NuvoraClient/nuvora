@@ -222,6 +222,8 @@ test("managed connections use scoped sign-in, cloud file identities and independ
               (j: { connection: number }) => j.connection === id,
             );
             assert.ok(["queued", "running"].includes(active.state));
+            assert.equal(active.finishedAt, null);
+            assert.equal(active.nextRunAt, null);
           } finally {
             blocked.resolve();
           }
@@ -234,6 +236,9 @@ test("managed connections use scoped sign-in, cloud file identities and independ
           assert.notEqual(current.state, "failed");
           if (["done", "indexing"].includes(current.state)) {
             assert.ok(current.elapsedMs >= 0);
+            assert.ok(Number.isFinite(Date.parse(current.finishedAt)));
+            assert.equal(current.nextRunAt, null);
+            assert.equal(current.nextRunKind, null);
             break;
           }
           assert.ok(i < 99);
@@ -265,11 +270,70 @@ test("managed connections use scoped sign-in, cloud file identities and independ
           assert.deepEqual(row, { season: 2, episode: 4 });
           empty = true;
           await call(root + "/refresh", {});
+          const updated = (await call("admin/refresh-jobs")).find(
+            (j: { connection: number }) => j.connection === id,
+          );
+          assert.ok(Number.isFinite(Date.parse(updated.finishedAt)));
+          assert.equal(updated.elapsedMs, null);
           assert.equal((await call("library?kind=vod")).items.length, 0);
         }
         await call("connections/" + id + "/enabled", { enabled: false }, 200, "PUT");
         assert.equal((await call("library?kind=vod")).items.length, 0);
       }
+    },
+  );
+  await t.test(
+    "refresh times use the earliest eligible timer, backoff or queued retry",
+    async () => {
+      const { id } = await call(base, {
+        label: "Timed library",
+        kind: "m3u",
+        endpoint: { url: "https://example.invalid/playlist" },
+        profiles,
+        hours: 24,
+        schedule: { zone: "UTC", cron: "35 7 * * *" },
+      });
+      const read = async () =>
+        (await call("admin/refresh-jobs")).find((j: { connection: number }) => j.connection === id);
+      const pending = await read();
+      assert.equal(pending.state, "scheduled");
+      assert.equal(pending.finishedAt, null);
+      assert.equal(pending.nextRunKind, "library");
+      assert.equal(new Date(pending.nextRunAt).toISOString().slice(11, 16), "07:35");
+      await db.query(
+        `UPDATE connections SET refresh_due=NULL, refreshed=now(), refresh_finished=now(),
+       guide_hours=2, guided=now() WHERE id=$1`,
+        [id],
+      );
+      const complete = await read();
+      assert.equal(complete.state, "done");
+      assert.equal(complete.nextRunKind, "guide");
+      assert.equal(Date.parse(complete.nextRunAt) - Date.parse(complete.finishedAt), 7200000);
+      await db.query(
+        `UPDATE connections SET guide_hours=0, refreshed=NULL, last_error='Refresh failed',
+       lease=refresh_finished+interval '5 minutes' WHERE id=$1`,
+        [id],
+      );
+      const failed = await read();
+      assert.equal(failed.state, "failed");
+      assert.equal(failed.nextRunKind, "library");
+      assert.equal(Date.parse(failed.nextRunAt) - Date.parse(failed.finishedAt), 300000);
+      await db.query("UPDATE connections SET lease=NULL WHERE id=$1", [id]);
+      const due = await read();
+      assert.equal(due.dueNow, true);
+      assert.equal(due.nextRunAt, null);
+      assert.equal(due.nextRunKind, "library");
+      await db.query(
+        `INSERT INTO catalog_jobs(version,connection,state,finished,due)
+       SELECT version,$1,'retry',now(),now()+interval '30 minutes' FROM catalog_releases`,
+        [id],
+      );
+      const retry = await read();
+      assert.equal(retry.nextRunKind, "retry");
+      assert.equal(Date.parse(retry.nextRunAt) - Date.parse(retry.finishedAt), 1800000);
+      await db.query("DELETE FROM profile_connections WHERE connection=$1", [id]);
+      assert.equal(await read(), undefined);
+      await db.query("DELETE FROM connections WHERE id=$1", [id]);
     },
   );
   await t.test(

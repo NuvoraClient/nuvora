@@ -55,7 +55,9 @@ Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 
 
 With schema 61, administrators can use `POST /admin/connections/{id}/refresh-job` without a body. HTTP 202 returns `connection` and `joined`. Direct and unassigned connections return 409. The existing synchronous refresh endpoints remain available. Closing the client does not cancel publication.
 
-`GET /admin/refresh-jobs` returns the latest jobs with connection ID, label, state, phase, processed entries, downloaded bytes, optional expected bytes, elapsed milliseconds and a safe error description. States are `queued`, `running`, `indexing`, `done`, `retry` and `failed`. A transfer size only describes downloads. It cannot predict the duration of publication or indexing.
+`GET /admin/refresh-jobs` returns the latest jobs with connection ID, label, state, phase, processed entries, downloaded bytes, optional expected bytes, elapsed milliseconds and a safe error description. States are `scheduled`, `queued`, `running`, `indexing`, `done`, `retry` and `failed`. A transfer size only describes downloads. It cannot predict the duration of publication or indexing.
+
+Schema 62 adds `finishedAt` and `nextRunAt` as nullable ISO timestamps with offsets. `finishedAt` includes unsuccessful attempts. `nextRunKind` identifies the earliest eligible job as `library`, `guide`, `both`, `assignment` or `retry`. A retry supersedes regular timers. A null kind on a completed job means no automatic refresh is scheduled. `dueNow` includes initial intervals and new assignments that have no fixed time. Queued and running jobs omit timing estimates until the attempt ends. The scheduler checks due work every minute.
 
 ## Video versions
 
