@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
-pub const SCHEMA: i32 = 62;
+pub const SCHEMA: i32 = 63;
 const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/001.sql"),
     include_str!("../../migrations/002.sql"),
@@ -65,6 +65,7 @@ const MIGRATIONS: [&str; SCHEMA as usize] = [
     include_str!("../../migrations/060.sql"),
     include_str!("../../migrations/061.sql"),
     include_str!("../../migrations/062.sql"),
+    include_str!("../../migrations/063.sql"),
 ];
 
 #[derive(PartialEq, Eq)]
@@ -119,13 +120,18 @@ pub async fn rollback_catalog(url: &str, target: i32) -> Result<()> {
         .await?;
     let version = applied.len() as i32;
     ensure!(
-        matches!(target, 51..=61)
+        matches!(target, 51..=62)
             && version > target
             && version <= SCHEMA
             && applied.iter().copied().eq(1..=version),
         "Unsupported catalog rollback"
     );
-    if version >= 62 {
+    if version >= 63 {
+        sqlx::raw_sql(include_str!("../../migrations/063-down.sql"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if version >= 62 && target < 62 {
         sqlx::raw_sql(include_str!("../../migrations/062-down.sql"))
             .execute(&mut *tx)
             .await?;

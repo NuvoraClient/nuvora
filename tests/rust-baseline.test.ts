@@ -26,7 +26,7 @@ test("Rust serves the beta 4 surface plus authenticated catalog and guide operat
 
 test("each Rust migration preserves the corresponding beta 4 SQL", async () => {
   assert.equal(migrations.length, 51);
-  assert.equal(postgresMigrations.length, 62);
+  assert.equal(postgresMigrations.length, 63);
   for (const [i, sql] of postgresMigrations.entries()) {
     const name = String(i + 1).padStart(3, "0");
     const file = new URL(`../packages/database/migrations/${name}.sql`, import.meta.url);

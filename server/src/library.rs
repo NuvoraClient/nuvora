@@ -558,6 +558,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     }
     let query = f.q.filter(|s| !s.is_empty());
     let global_search = query.is_some() && f.playlist.is_none();
+    let catalog_kind = matches!(f.kind.as_deref(), None | Some("vod" | "episode"));
     let mut page_kind = String::new();
     let mut filter = format!("owner=$1 AND visible AND {SHOWN}");
     match f.kind.as_deref() {
@@ -628,6 +629,42 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
         FROM {from} WHERE {filter} AND {seek}"#
         )
     };
+    // Avoid planning the shared catalog and retirement branches on every
+    // keystroke for physical-only libraries. Read eligibility and the page
+    // in one snapshot so publication cannot switch storage between them.
+    let mut shared = !guide && catalog_kind;
+    let mut cleanup = false;
+    let search_tx = if query.is_some() {
+        let mut tx = app
+            .db
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .await?;
+        // The fallback cost can trigger JIT even when an ordered probe fills
+        // the page. Piggyback the eligibility checks on this existing trip.
+        if global_search && catalog_kind {
+            let (_, generations, retired) = sqlx::query_as::<_, (String, bool, bool)>(
+                "SELECT set_config('jit','off',true),
+                 EXISTS(SELECT FROM playlists WHERE owner=$1 AND generation IS NOT NULL),
+                 EXISTS(SELECT FROM catalog_retired d JOIN playlists p ON p.id=d.playlist WHERE p.owner=$1)",
+            )
+            .bind(owner)
+            .fetch_one(&mut *tx)
+            .await?;
+            shared &= generations;
+            cleanup = retired;
+        } else {
+            // For playlist joins avoid sorting common hits in every worker.
+            let settings = if f.playlist.is_some() {
+                "SELECT set_config('jit','off',true),set_config('max_parallel_workers_per_gather','0',true)"
+            } else {
+                "SELECT set_config('jit','off',true)"
+            };
+            sqlx::query(settings).execute(&mut *tx).await?;
+        }
+        Some(tx)
+    } else {
+        None
+    };
     let sql = if global_search {
         // A lateral cursor keeps rare global searches on the text index even
         // when nearly every entry shares the same title prefix. Both original
@@ -653,7 +690,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
             "WITH page AS MATERIALIZED (SELECT $2::int AS after_id, {count} AS fetch_count{page_kind})"
         );
         let full = search("current_media media");
-        if matches!(f.kind.as_deref(), None | Some("vod" | "episode")) {
+        if cleanup {
             // During cleanup the text index still includes retired titles.
             // Seek into the gaps between retired ranges. Use the sample
             // only when it covers the entire remaining physical library.
@@ -735,7 +772,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     } else {
         sql
     };
-    let sql = if !guide && matches!(f.kind.as_deref(), None | Some("vod" | "episode")) {
+    let sql = if shared {
         let mut predicate = String::new();
         if f.kind.is_some() {
             let k = if f.playlist.is_some() { 4 } else { 3 };
@@ -770,17 +807,7 @@ async fn page(app: &Shared, owner: i32, f: Filters, w: Window) -> ApiResult {
     let page = sqlx::query_scalar_with::<_, Value, _>(&sql, args.clone())
         // A generic plan loses the term frequency that decides between those indexes.
         .persistent(query.is_none());
-    let mut rows = if query.is_some() {
-        // The estimated full fallback cost can trigger JIT even when an
-        // ordered probe fills the page. Keep these settings transaction-local.
-        // For playlist joins avoid sorting common hits in every worker.
-        let mut tx = app.db.begin().await?;
-        let settings = if f.playlist.is_some() {
-            "SELECT set_config('jit','off',true),set_config('max_parallel_workers_per_gather','0',true)"
-        } else {
-            "SELECT set_config('jit','off',true)"
-        };
-        sqlx::query(settings).execute(&mut *tx).await?;
+    let mut rows = if let Some(mut tx) = search_tx {
         let rows = page.fetch_all(&mut *tx).await?;
         tx.commit().await?;
         rows
