@@ -65,6 +65,26 @@ struct App {
 }
 type Shared = Arc<App>;
 
+fn rollback_target(command: &str) -> Option<i32> {
+    Some(match command {
+        "rollback-episodes" => 64,
+        "rollback-lookup" => 63,
+        "rollback-indexes" => 62,
+        "rollback-schedule" => 61,
+        "rollback-progress" => 60,
+        "rollback-recovery" => 59,
+        "rollback-search" => 58,
+        "rollback-keys" => 57,
+        "rollback-rebuild" => 56,
+        "rollback-upgrade" => 55,
+        "rollback-storage" => 54,
+        "rollback-imports" => 53,
+        "rollback-refresh" => 52,
+        "rollback-catalog" => 51,
+        _ => return None,
+    })
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     diagnostics::init();
@@ -85,57 +105,12 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-lookup"]
-        || args == ["rollback-indexes"]
-        || args == ["rollback-schedule"]
-        || args == ["rollback-progress"]
-        || args == ["rollback-recovery"]
-        || args == ["rollback-search"]
-        || args == ["rollback-keys"]
-        || args == ["rollback-rebuild"]
-        || args == ["rollback-upgrade"]
-        || args == ["rollback-storage"]
-        || args == ["rollback-catalog"]
-        || args == ["rollback-refresh"]
-        || args == ["rollback-imports"]
+    if let [command] = args.as_slice()
+        && let Some(target) = rollback_target(command)
     {
-        if args != ["rollback-lookup"]
-            && args != ["rollback-indexes"]
-            && args != ["rollback-schedule"]
-            && args != ["rollback-progress"]
-            && args != ["rollback-recovery"]
-            && args != ["rollback-search"]
-            && args != ["rollback-keys"]
-        {
+        if target < 57 {
             managed::storage::offline(&url).await?;
         }
-        let target = if args == ["rollback-lookup"] {
-            63
-        } else if args == ["rollback-indexes"] {
-            62
-        } else if args == ["rollback-schedule"] {
-            61
-        } else if args == ["rollback-progress"] {
-            60
-        } else if args == ["rollback-recovery"] {
-            59
-        } else if args == ["rollback-search"] {
-            58
-        } else if args == ["rollback-keys"] {
-            57
-        } else if args == ["rollback-rebuild"] {
-            56
-        } else if args == ["rollback-upgrade"] {
-            55
-        } else if args == ["rollback-storage"] {
-            54
-        } else if args == ["rollback-imports"] {
-            53
-        } else if args == ["rollback-refresh"] {
-            52
-        } else {
-            51
-        };
         nuvora_database::rollback_catalog(&url, target)
             .await
             .map_err(|_| {

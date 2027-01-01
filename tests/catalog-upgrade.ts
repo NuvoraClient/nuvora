@@ -88,7 +88,7 @@ try {
   try {
     const after = await sizeBytes();
     console.log(JSON.stringify({ after, growth: after - before }));
-    assert.equal(await version(), 64);
+    assert.equal(await version(), 65);
     const headers = {
       cookie: `nuvora=${cookie}`,
       "x-nuvora": "1",
@@ -126,6 +126,16 @@ try {
   ]);
   const pending = async () =>
     (await db.query("SELECT body FROM upload_frames WHERE upload='pending'")).rows[0].body;
+  const episodeColumns = async () =>
+    (
+      await db.query(
+        "SELECT indnkeyatts FROM pg_index WHERE indexrelid='episode_sequence'::regclass",
+      )
+    ).rows[0].indnkeyatts;
+  assert.equal(await episodeColumns(), 1);
+  execFileSync(serverBinary(), ["rollback-episodes"]);
+  assert.equal(await version(), 64);
+  assert.equal(await episodeColumns(), 4);
   execFileSync(serverBinary(), ["rollback-lookup"]);
   assert.equal(await version(), 63);
   execFileSync(serverBinary(), ["rollback-indexes"]);
@@ -166,7 +176,7 @@ try {
     [{ uses_media_text: false }],
   );
   await (await start()).close();
-  assert.equal(await version(), 64);
+  assert.equal(await version(), 65);
   await db.query(
     "UPDATE playlists SET catalog_digest=ARRAY['live','movies','series'],refresh_revision=1 WHERE id=1",
   );
@@ -178,7 +188,7 @@ try {
     null,
   );
   await (await start()).close();
-  assert.equal(await version(), 64);
+  assert.equal(await version(), 65);
   execFileSync(serverBinary(), ["rollback-refresh"]);
   assert.equal(await version(), 52);
   await measure(
