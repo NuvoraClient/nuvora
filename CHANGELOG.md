@@ -2,11 +2,11 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 8. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 62. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 9. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 62. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
 - Multiview starts with the new channel’s audio. **Listen to** switches the active audio track, including during HDMI passthrough. Both videos play without a speaker badge or second-channel caption.
-- **Cron expression** adds five-field scheduling for library, playlist and guide refreshes and automatic backups. Choose a time zone and preview the next three runs on Android or in the Dashboard.
-- Android and Dashboard refresh schedules accept multiple times per weekday or an interval from 15 minutes to 30 days. Personal server schedules can be changed on Android without re-entering credentials.
+- Build calendar schedules visually for library, playlist and guide refreshes and automatic backups on Android and the Dashboard. Choose individual values, ranges or steps, combine rules and preview the next three runs. Editing the generated cron expression is optional.
+- Existing elapsed intervals keep their timing. Personal server schedules can be changed on Android without re-entering credentials.
 - Choose Automatic, AM/PM or 24-hour clocks separately for Android profiles and the Dashboard browser. In the Dashboard, open **Customization → Appearance** to set the time format. Job times appear as plain text.
 - Dashboard Overview and connection details show when a library refresh finished and when the next library, guide or retry job is due. Times use the browser’s time zone.
 - Android skips Remux in automatic playback by default. Turn on **Include Remux** to rank it in **Release type priority**. Manual selection stays available.

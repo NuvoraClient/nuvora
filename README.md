@@ -261,12 +261,19 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. In Android **Server connections**, open an indexed connection and choose **Refresh schedule**. You can edit your own connections with import permission. Ask an administrator to change a shared schedule.
 
-Choose **Repeat** for each job.
+Turn on **Automatic refresh** and open the [visual schedule builder](docs/images/cron-editor.png). New calendar rules start at 03:00 local time. Set the time zone and choose **Minutes**, **Hours**, **Day of month**, **Month** or **Weekday**. Each field offers **Any**, **One value**, **Pick several** and **Range or step**. The summary and next three runs show what you have chosen. Turn off **Automatic refresh** for manual updates only.
 
-- **Times by weekday** lets you set a time and choose its days. Choose **Add time** for another row. For example, run a library refresh at 07:00 and 18:30 on weekdays and 09:15 on weekends. Leave at least 15 minutes between runs, including across midnight. Check the next three runs before saving.
-- **Regular interval** supports whole minutes, hours or days from 15 minutes through 30 days. On Android select **Custom interval** below the current interval. An interval counts from the last successful refresh. The preview estimates from now when that time is unavailable.
-- **Hourly** runs at the chosen minute on selected days. **Manual only** turns automatic updates off.
-- [**Cron expression**](docs/images/cron-editor.png) gives you minute-by-minute control. Choose a time zone and enter five fields in order, using a 24-hour clock. Check the next three runs before saving. The editor flags invalid values and dates that cannot occur.
+To run every 20 minutes during working hours on weekdays, follow these steps.
+
+1. Open **Minutes → Range or step**. Leave **From** at 00 and **Through** at 59. Set **Step** to **Every 20**.
+2. In **Hours → Range or step**, choose 07 through 18. Keep **Every value** to include each hour.
+3. In **Weekday**, select **Weekdays**. Leave the two other fields at **Any**. Check the preview before saving. The first run each weekday is at 07:00 and the last is at 18:40.
+
+Use [**Add rule**](docs/images/refresh-editor.png) to pair different times with different days. For example, use one rule for 16:15 on weekdays and another for 09:30 on weekends. Within a rule, every selected minute runs in every selected hour. When two rules match the same minute, the job runs once.
+
+An existing interval still counts from the last successful run. **Build a calendar schedule** lets you replace it when you save. For example, a step of 35 minutes starts on the hour and runs again 35 minutes later. A saved 35-minute interval continues across the hour. Cancel to keep the old schedule.
+
+The builder generates the cron expression for you. To edit it directly, select the expression beneath the fields. The expression always uses a 24-hour clock.
 
 | Example | When it runs |
 | --- | --- |
@@ -277,7 +284,7 @@ Choose **Repeat** for each job.
 
 The fields are minute, hour, day of month, month and weekday. Use `*` for every value, commas for lists, a hyphen for a range and `/` for a step. If you specify both a day of the month and a weekday, either can trigger a run. For example, `0 9 1 * MON` runs on every Monday and every first of the month. [See the full syntax](docs/api.md#refresh-schedules).
 
-Clock schedules initially use your current time zone. Change it in the editor to follow another region. During a clock change a missing time is skipped and a repeated time can run twice. A delayed device catches up once. Android requests background checks every 15 minutes for device clock schedules. Power management can delay them further. Opening the app also checks for overdue updates. Use a server-managed connection for more frequent checks. Connected devices check with Nuvora Server to avoid repeating an import. Update Nuvora Server and connected clients for cron support (sync version 8). Existing intervals and clock schedules still work.
+Clock schedules initially use your current time zone. Change it in the editor to follow another region. During a clock change a missing time is skipped and a repeated time can run twice. A delayed device catches up once. Android requests background checks every 15 minutes for device clock schedules. Power management can delay them further. Opening the app also checks for overdue updates. Use a server-managed connection for more frequent checks. Connected devices check with Nuvora Server to avoid repeating an import. Update Nuvora Server and connected clients for multiple rules (sync version 9). Existing intervals and clock schedules still work.
 
 In **Dashboard → Connections**, select a server-managed connection and choose **Refresh now**. You can leave the Dashboard. Reopen that connection or **Overview** to see the stage, elapsed time and available item and transfer counts. A moving bar indicates a job without a known total. Repeated requests join the current refresh. After a failure, check the connection and choose **Retry refresh**. Search may continue indexing after the library is ready. Direct connections refresh on the Android device.
 

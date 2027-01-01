@@ -13,6 +13,7 @@
 - [x] Add opt-in Remux selection, release order, subtitle priorities, file playback and the movie and episode clock. Retain playback during rotation and restore Home focus and artwork.
 - [x] Switch the active Multiview audio renderer and verify PCM and AC-3 output transitions on SHIELD.
 - [x] Clear the Multiview overlays, move the Dashboard clock setting into Appearance and show job times as plain text.
+- [x] Replace schedule modes with a visual builder, preserve existing timers and combine independent calendar rules without duplicate jobs.
 - [x] Support five-field cron rules, time zone previews and compatibility checks for refreshes and automatic backups.
 - [x] Add relative job times, browser and profile clock settings, minute-to-day intervals and separate weekday times for library, playlist and guide refreshes.
 - [x] Show the last completion and next eligible refresh on the connection and in Dashboard Overview.
@@ -87,7 +88,7 @@ Keep existing destinations and layout defaults. Host checks cover artwork, grid 
 
 ## Recurring schedules and navigation follow-up
 
-Android and the Dashboard offer weekday and clock controls and five-field cron expressions for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. On SHIELD, Down moved directly from a season tab into its episodes and Up returned to that season in Offline and Connected modes. The browser profile omits file import.
+Android and the Dashboard share a visual schedule builder for recurring provider refreshes and backups. Users can combine calendar rules and edit the generated cron expressions. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. On SHIELD, Down moved directly from a season tab into its episodes and Up returned to that season in Offline and Connected modes. The browser profile omits file import.
 
 ## Home artwork and Resume
 
