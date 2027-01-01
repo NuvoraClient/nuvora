@@ -72,6 +72,12 @@ try {
     }
     await admin.query("DROP DATABASE nuvora_copy");
   }
+  // An updater can stop the process as soon as it reports readiness.
+  // Do not perform a request or add a delay before sending SIGTERM.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const ready = await rustProcess(process.cwd(), { NUVORA_DATABASE_URL: seed.href });
+    await ready.close();
+  }
   console.log(
     "Rust preserved grants, sessions, progress and encrypted playback at all " +
       migrations.length +

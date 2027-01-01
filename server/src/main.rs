@@ -243,6 +243,9 @@ async fn main() -> Result<()> {
             api::guard,
         ))
         .with_state(state);
+    // Register before binding or publishing readiness. The shutdown future
+    // itself is only polled once the listeners enter their serve loops.
+    let shutdown = shutdown_signal()?;
     let listener = TcpListener::bind((host.as_str(), port)).await?;
     let address = listener.local_addr()?;
     let mut listeners = vec![listener];
@@ -263,7 +266,7 @@ async fn main() -> Result<()> {
         json!({"service":"nuvora-server","address":format!("http://{address}")})
     );
     let stop = async move {
-        shutdown().await;
+        shutdown.await;
         signals.stop();
         party_sweep.abort();
         parties.stop();
@@ -288,16 +291,27 @@ async fn main() -> Result<()> {
     db.close().await;
     Ok(())
 }
-async fn shutdown() {
-    #[cfg(unix)]
-    {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("SIGTERM");
-        tokio::select! {_=term.recv()=>{},_=tokio::signal::ctrl_c()=>{}}
-    }
-    #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+
+#[cfg(unix)]
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = term.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+    })
 }
+
+#[cfg(not(unix))]
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
+
 async fn health(State(app): State<Shared>) -> ApiResult {
     sqlx::query("SELECT 1").execute(&app.db).await?;
     Ok(Json(json!({"status":"ok"})).into_response())
