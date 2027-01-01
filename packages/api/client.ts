@@ -71,7 +71,9 @@ export async function api<T>(
       method,
       signal,
       keepalive:
-        path.endsWith("/progress") || (method === "DELETE" && path.startsWith("playback/")),
+        path.endsWith("/refresh-job") ||
+        path.endsWith("/progress") ||
+        (method === "DELETE" && path.startsWith("playback/")),
       headers: {
         "X-Nuvora": "1",
         ...(path === "login" || path === "pairing/redeem"

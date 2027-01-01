@@ -12,6 +12,8 @@ test("managed connections use scoped sign-in, cloud file identities and independ
   let approved = false;
   let empty = false;
   let resolutions = 0;
+  let hold: Promise<void> | undefined;
+  let scans = 0;
   const providerRequest: ProviderJson = async (provider, path, options) => {
     const { kind, endpoint } = provider;
     if (kind === "plex") {
@@ -33,6 +35,10 @@ test("managed connections use scoped sign-in, cloud file identities and independ
     assert.equal(endpoint.key, key);
     if (target === "/v4/user" || target === "/api/account/info" || target === "/v1/api/user/me")
       return { success: true, status: "success", data: { id: "private-account" } };
+    if (target === "/v4.1/magnet/status" && hold) {
+      scans++;
+      await hold;
+    }
     if (target === "/v4.1/magnet/status" && options?.body === "status=ready")
       return {
         status: "success",
@@ -206,7 +212,37 @@ test("managed connections use scoped sign-in, cloud file identities and independ
         const root = base + "/" + id;
         await call(root + "/test", {});
         const start = resolutions;
-        await call(root + "/refresh", {});
+        if (kind === "alldebrid") {
+          const blocked = Promise.withResolvers<void>();
+          hold = blocked.promise;
+          try {
+            assert.equal((await call(root + "/refresh-job", {}, 202)).joined, false);
+            assert.equal((await call(root + "/refresh-job", {}, 202)).joined, true);
+            const active = (await call("admin/refresh-jobs")).find(
+              (j: { connection: number }) => j.connection === id,
+            );
+            assert.ok(["queued", "running"].includes(active.state));
+          } finally {
+            blocked.resolve();
+          }
+        } else await call(root + "/refresh-job", {}, 202);
+        // Returning to the Dashboard uses a fresh request, even after completion.
+        for (let i = 0; i < 100; i++) {
+          const jobs = await call("admin/refresh-jobs");
+          const current = jobs.find((job: { connection: number }) => job.connection === id);
+          assert.ok(current);
+          assert.notEqual(current.state, "failed");
+          if (["done", "indexing"].includes(current.state)) {
+            assert.ok(current.elapsedMs >= 0);
+            break;
+          }
+          assert.ok(i < 99);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (kind === "alldebrid") {
+          assert.equal(scans, 1);
+          hold = undefined;
+        }
         assert.equal(resolutions, start);
         const items = (await call("library?kind=vod")).items;
         const film = items.find((item: { title: string }) => item.title === kind + ".mp4");

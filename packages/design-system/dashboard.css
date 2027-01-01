@@ -1257,3 +1257,18 @@
   margin-top: 8px;
   color: var(--muted);
 }
+
+.refresh-progress {
+  margin-block: 0.5rem 1rem;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.refresh-progress small {
+  color: var(--muted);
+}
+.refresh-progress progress {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  accent-color: var(--accent);
+}

@@ -71,7 +71,7 @@ async fn assign(db: &mut PgConnection, id: i32, owner: i32, row: &Value) -> ApiR
             .bind(owner).bind(id).bind(row["enabled"]==true).bind(object(&row["layout"])).bind(json!(array(&row["addonHidden"]))).execute(&mut *db).await?;
     if row["enabled"] == true {
         sqlx::query("INSERT INTO catalog_jobs(version,connection) SELECT $1,c.id FROM connections c WHERE c.id=$2 AND c.mode<>'direct' AND c.kind IN ('m3u','xtream','stalker','jellyfin','emby','plex','webdav','smb','debrid','alldebrid','premiumize','torbox')
-            ON CONFLICT(version,connection) DO UPDATE SET state='queued',attempts=0,due=now() WHERE catalog_jobs.state IN ('done','failed')")
+            ON CONFLICT(version,connection) DO UPDATE SET state='queued',attempts=0,due=now(),requested=false,finished=NULL,started=NULL WHERE catalog_jobs.state IN ('done','failed')")
         .bind(env!("CARGO_PKG_VERSION")).bind(id).execute(&mut *db).await?;
     }
     Ok(())

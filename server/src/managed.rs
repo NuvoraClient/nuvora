@@ -1,6 +1,7 @@
 pub(crate) mod compact;
 pub(crate) mod indexing;
 pub(crate) mod manifest;
+mod progress;
 pub(crate) mod rebuild;
 mod replay;
 pub(crate) mod shared;
@@ -47,6 +48,16 @@ pub fn register(r: &mut Routes) {
         "/api/playlists/{id}/shows/{ref}/episodes",
         "post",
         post(episodes),
+    );
+    r.add(
+        "/api/admin/refresh-jobs",
+        "get",
+        axum::routing::get(progress::list),
+    );
+    r.add(
+        "/api/admin/connections/{id}/refresh-job",
+        "post",
+        post(progress::submit),
     );
     for base in ["/api/connections", "/api/admin/connections"] {
         for action in ["test", "refresh"] {
@@ -97,7 +108,10 @@ async fn run(
     if test {
         execute(app, id, true, true).await
     } else {
-        upgrade::run(app, id, true).await
+        // A closed HTTP connection must not abandon a lease.
+        tokio::spawn(upgrade::run(app, id, true))
+            .await
+            .map_err(|_| INTERNAL)?
     }
 }
 pub async fn schedule(app: Shared) {
@@ -186,6 +200,7 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
     let catalog_ok = result.is_ok();
     let result = match result {
         Ok(()) if !guides.is_empty() && service.parts & 1 != 0 => {
+            progress::phase("Updating programme guide");
             let provider = service.provider();
             match feeds::feed_url(&provider, true) {
                 Ok(Some(url)) => crate::guide::managed(&app, id, &guides, &provider, &url).await,
@@ -285,6 +300,7 @@ async fn refresh(
     let mixed = service.kind != "xtream";
 
     let compact = current.is_some() || adopt;
+    progress::phase("Downloading catalog");
     let mut replay = false;
     let mut cached = None;
     let (mut feed, mut manifests, skipped, next_validator, patch) = loop {
@@ -341,74 +357,82 @@ async fn refresh(
                 let identity = service.identity.clone();
                 let prior = validator.clone();
                 let metrics = app.clone();
-                readers.spawn(timeout(
-                    Duration::from_secs(600),
-                    feeds::TRANSFER.scope(
-                        app.imports.transfer.clone(),
-                        nuvora_providers::transport::with_pool(async move {
-                            let setup = timer(&metrics.imports.download);
-                            let mut validation =
-                                nuvora_providers::xtream::Validation::new(prior.as_deref());
-                            validation.compare_blocks = compact;
-                            validation.restored = cached.take();
-                            if compact && provider.kind == "xtream" && prior.is_some() {
-                                validation.cache =
-                                    Some(Box::new(replay::Cache::new(metrics.clone())));
-                            }
-                            let tag = {
-                                let (stream, tag) = if provider.kind == "xtream" {
-                                    let stream: feeds::Catalog<'_> =
-                                        Box::pin(nuvora_providers::xtream::validated(
-                                            &provider,
-                                            parts,
-                                            &mut validation,
-                                        ));
-                                    (Some(stream), None)
-                                } else if provider.kind == "m3u" {
-                                    feeds::conditional(&provider, prior.as_deref()).await?
-                                } else {
-                                    (Some(feeds::files(&provider, parts, &identity).await?), None)
-                                };
-                                drop(setup);
-                                let Some(stream) = stream else {
-                                    return anyhow::Ok(((true, tag), false, false, None));
-                                };
-                                let mut chunks = stream.try_chunks(512);
-                                loop {
-                                    let permit = send
-                                        .reserve()
-                                        .await
-                                        .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
-                                    let batch = {
-                                        let _read = timer(&metrics.imports.download);
-                                        chunks.try_next().await.map_err(|err| err.1)?
+                let download = progress::download();
+                readers.spawn(feeds::DOWNLOAD.scope(
+                    download,
+                    timeout(
+                        Duration::from_secs(600),
+                        feeds::TRANSFER.scope(
+                            app.imports.transfer.clone(),
+                            nuvora_providers::transport::with_pool(async move {
+                                let setup = timer(&metrics.imports.download);
+                                let mut validation =
+                                    nuvora_providers::xtream::Validation::new(prior.as_deref());
+                                validation.compare_blocks = compact;
+                                validation.restored = cached.take();
+                                if compact && provider.kind == "xtream" && prior.is_some() {
+                                    validation.cache =
+                                        Some(Box::new(replay::Cache::new(metrics.clone())));
+                                }
+                                let tag = {
+                                    let (stream, tag) = if provider.kind == "xtream" {
+                                        let stream: feeds::Catalog<'_> =
+                                            Box::pin(nuvora_providers::xtream::validated(
+                                                &provider,
+                                                parts,
+                                                &mut validation,
+                                            ));
+                                        (Some(stream), None)
+                                    } else if provider.kind == "m3u" {
+                                        feeds::conditional(&provider, prior.as_deref()).await?
+                                    } else {
+                                        (
+                                            Some(feeds::files(&provider, parts, &identity).await?),
+                                            None,
+                                        )
                                     };
-                                    let Some(rows) = batch else { break };
-                                    permit.send(rows);
-                                }
-                                tag
-                            };
-                            Ok(if provider.kind == "xtream" {
-                                metrics
-                                    .imports
-                                    .skipped_blocks
-                                    .fetch_add(validation.skipped_blocks, Relaxed);
-                                metrics
-                                    .imports
-                                    .raw_bytes
-                                    .fetch_add(validation.bytes, Relaxed);
-                                let (partial, retry) = (validation.partial, validation.replay);
-                                {
-                                    let cache = validation.cache.take();
-                                    (validation.finish(), partial, retry, cache)
-                                }
-                            } else {
-                                ((false, tag), false, false, None)
-                            })
-                        }),
+                                    drop(setup);
+                                    let Some(stream) = stream else {
+                                        return anyhow::Ok(((true, tag), false, false, None));
+                                    };
+                                    let mut chunks = stream.try_chunks(512);
+                                    loop {
+                                        let permit = send
+                                            .reserve()
+                                            .await
+                                            .map_err(|_| anyhow::anyhow!("Import cancelled"))?;
+                                        let batch = {
+                                            let _read = timer(&metrics.imports.download);
+                                            chunks.try_next().await.map_err(|err| err.1)?
+                                        };
+                                        let Some(rows) = batch else { break };
+                                        permit.send(rows);
+                                    }
+                                    tag
+                                };
+                                Ok(if provider.kind == "xtream" {
+                                    metrics
+                                        .imports
+                                        .skipped_blocks
+                                        .fetch_add(validation.skipped_blocks, Relaxed);
+                                    metrics
+                                        .imports
+                                        .raw_bytes
+                                        .fetch_add(validation.bytes, Relaxed);
+                                    let (partial, retry) = (validation.partial, validation.replay);
+                                    {
+                                        let cache = validation.cache.take();
+                                        (validation.finish(), partial, retry, cache)
+                                    }
+                                } else {
+                                    ((false, tag), false, false, None)
+                                })
+                            }),
+                        ),
                     ),
                 ));
                 while let Some(rows) = receive.recv().await {
+                    progress::batch(&rows);
                     let _spool = timer(&app.imports.spool);
                     for mut row in rows {
                         if crate::ingest::included(&row, parts)? {
@@ -457,6 +481,7 @@ async fn refresh(
         };
         break (feed, manifests, skipped, next_validator, patch);
     };
+    progress::publish(feed.received as u64);
     if !skipped {
         if feed.received == 0 && !nuvora_providers::cloud::kind(&service.kind) {
             return Err(Error(422, "No titles found for the selected content types"));

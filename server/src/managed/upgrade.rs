@@ -8,10 +8,12 @@ pub async fn register(app: &Shared) -> anyhow::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(779319)")
         .execute(&mut *db)
         .await?;
-    // A single server owns this installation. Only recover a lease claimed
-    // by an unfinished upgrade. Leave provider backoff and normal jobs alone.
-    sqlx::query("UPDATE connections c SET lease=NULL FROM catalog_jobs j WHERE c.id=j.connection AND j.state='running' AND c.last_error IS NULL").execute(&mut *db).await?;
-    sqlx::query("UPDATE catalog_jobs SET state='queued' WHERE state='running'")
+    // A single server owns the installation. No refresh can outlive the
+    // process, but an upstream failure must retain its backoff.
+    sqlx::query("UPDATE connections SET lease=NULL WHERE lease IS NOT NULL AND last_error IS NULL")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("UPDATE catalog_jobs SET state='queued',due=now(),phase=NULL,started=NULL WHERE state='running'")
         .execute(&mut *db)
         .await?;
     if sqlx::query("INSERT INTO catalog_releases VALUES($1) ON CONFLICT DO NOTHING")
@@ -41,7 +43,7 @@ pub async fn register(app: &Shared) -> anyhow::Result<()> {
 }
 
 async fn finish(app: &Shared, job: i64, success: bool) -> ApiResult<()> {
-    sqlx::query("UPDATE catalog_jobs SET state=CASE WHEN $2 THEN 'done' WHEN attempts>=3 THEN 'failed' ELSE 'retry' END,
+    sqlx::query("UPDATE catalog_jobs SET finished=now(),phase=NULL,state=CASE WHEN $2 THEN 'done' WHEN requested OR attempts>=3 THEN 'failed' ELSE 'retry' END,
         due=now()+make_interval(mins=>CASE attempts WHEN 0 THEN 5 WHEN 1 THEN 30 ELSE 120 END), attempts=attempts+1 WHERE id=$1")
         .bind(job).bind(success).execute(&app.db).await?;
     Ok(())
@@ -89,21 +91,36 @@ pub(super) async fn run(app: Shared, id: i32, manual: bool) -> ApiResult {
             }
             return result;
         }
-        if sqlx::query("UPDATE catalog_jobs SET state='running' WHERE id=$1 AND state=$2 AND ($3 OR due<=now())")
-            .bind(job).bind(&state).bind(manual).execute(&app.db).await?.rows_affected()==0{
-            if !manual{return Err(Error(409,"Refresh pending"))}
-            waited=true;
-            continue;
+        if let Some(result) = claim(app.clone(), id, job, &state, manual).await? {
+            return result;
         }
-        // Finish the claimed work even if the originating HTTP request goes away.
-        return tokio::spawn(async move {
-            let result = execute(app.clone(), id, false, true).await;
-            finish(&app, job, result.is_ok()).await?;
-            result
-        })
-        .await
-        .map_err(|_| INTERNAL)?;
+        if !manual {
+            return Err(Error(409, "Refresh pending"));
+        }
+        waited = true;
     }
+}
+
+pub(super) async fn claim(
+    app: Shared,
+    id: i32,
+    job: i64,
+    state: &str,
+    manual: bool,
+) -> ApiResult<Option<ApiResult>> {
+    let changed=sqlx::query("UPDATE catalog_jobs SET state='running',started=clock_timestamp(),finished=NULL,phase='Connecting',processed=0,downloaded=0,expected=NULL WHERE id=$1 AND state=$2 AND ($3 OR due<=now())")
+        .bind(job).bind(state).bind(manual).execute(&app.db).await?.rows_affected();
+    if changed == 0 {
+        return Ok(None);
+    }
+    let result = tokio::spawn(async move {
+        let result = progress::tracked(app.clone(), id, job).await;
+        finish(&app, job, result.is_ok()).await?;
+        result
+    })
+    .await
+    .map_err(|_| INTERNAL)?;
+    Ok(Some(result))
 }
 
 pub(super) async fn pending(app: &Shared) -> ApiResult<()> {
@@ -116,7 +133,14 @@ pub(super) async fn pending(app: &Shared) -> ApiResult<()> {
                 finish(app,job,true).await?;
                 continue;
             }
-            if let Err(e) = run(app.clone(), id, false).await {
+            let current = sqlx::query_scalar::<_, String>(
+                "SELECT state FROM catalog_jobs WHERE id=$1 AND state IN ('queued','retry')",
+            )
+            .bind(job)
+            .fetch_optional(&app.db)
+            .await?;
+            let Some(state) = current else { continue };
+            if let Some(Err(e)) = claim(app.clone(), id, job, &state, false).await? {
                 tracing::warn!(event = "catalog_upgrade_deferred", status = e.0);
             }
         } else if let Some(list) = list {

@@ -1231,11 +1231,13 @@ try {
   await services.locator("input[name=url]").fill("https://example.invalid/fixture");
   await services.getByRole("button", { name: "Save connection" }).click();
   await services.getByText("Connection saved").waitFor();
+  await services.getByRole("button", { name: "Refresh now" }).click();
   await services.getByRole("button", { name: "Close", exact: true }).click();
   await admin.getByLabel("Search connections").fill("missing");
   await admin.getByText("No matches. Try another name.").waitFor();
   await admin.getByLabel("Search connections").fill("guide");
   await admin.getByRole("button", { name: "Manage Family guide" }).click();
+  await services.getByRole("button", { name: "Retry refresh" }).waitFor();
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("input[name=url]").count(), 0);
   assert.ok(await services.getByLabel("Kids", { exact: true }).isChecked());

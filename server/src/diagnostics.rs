@@ -89,7 +89,7 @@ async fn overview(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
        'retrying',count(*) FILTER(WHERE state='retry'),'failed',count(*) FILTER(WHERE state='failed'),
        'nextRetry',min(due) FILTER(WHERE state='retry'),
        'checkpointEntries',0,'cleanupEntries',(SELECT coalesce(sum(entries),0) FROM catalog_retired))
-       FROM catalog_jobs WHERE version=$1").bind(crate::managed::upgrade::VERSION).fetch_one(&app.db).await?;
+       FROM catalog_jobs WHERE version=$1 AND NOT requested").bind(crate::managed::upgrade::VERSION).fetch_one(&app.db).await?;
     stats["cpuPercent"] =
         json!(((cpu() - begin) * 1000.0 / start.elapsed().as_secs_f64()).round() / 10.0);
     stats["sampledAt"] =

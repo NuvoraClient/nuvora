@@ -238,7 +238,7 @@ async fn list(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
             )
         });
     }
-    let progress=sqlx::query_scalar::<_,Value>("SELECT json_build_object('unmatched',(SELECT count(*) FROM recovery_pending),'queued',count(*) FILTER(WHERE state IN ('queued','running','retry')),'failed',count(*) FILTER(WHERE state='failed')) FROM catalog_jobs WHERE connection IS NOT NULL").fetch_one(&app.db).await?;
+    let progress=sqlx::query_scalar::<_,Value>("SELECT json_build_object('unmatched',(SELECT count(*) FROM recovery_pending),'queued',count(*) FILTER(WHERE state IN ('queued','running','retry')),'failed',count(*) FILTER(WHERE state='failed')) FROM catalog_jobs WHERE connection IS NOT NULL AND NOT requested").fetch_one(&app.db).await?;
     Ok(
         Json(json!({"progress":progress,"files":app.backups.files()?,"schedule":p,"archiveLimit":app.backups.limit}))
             .into_response(),

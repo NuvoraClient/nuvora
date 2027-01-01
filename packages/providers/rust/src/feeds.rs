@@ -35,6 +35,15 @@ pub struct Transfer {
 }
 tokio::task_local! {pub static TRANSFER:std::sync::Arc<Transfer>;}
 
+// Optional counters for a single import, separate from service-wide totals.
+#[derive(Default)]
+pub struct Download {
+    pub bytes: std::sync::atomic::AtomicU64,
+    pub expected: std::sync::atomic::AtomicU64,
+    pub unknown: std::sync::atomic::AtomicBool,
+}
+tokio::task_local! {pub static DOWNLOAD:std::sync::Arc<Download>;}
+
 // Only playlist requests opt into compression. Playback byte ranges and
 // upstream credentials keep the transport's normal behavior.
 pub(crate) fn body(response: reqwest::Response, file_gzip: bool) -> Result<Input> {
@@ -50,9 +59,20 @@ pub(crate) fn body(response: reqwest::Response, file_gzip: bool) -> Result<Input
         "Unsupported catalog encoding"
     );
     let compressed = gzip || file_gzip;
+    let _ = DOWNLOAD.try_with(|d| match response.content_length() {
+        Some(length) => {
+            d.expected
+                .fetch_add(length, std::sync::atomic::Ordering::Relaxed);
+        }
+        None => d.unknown.store(true, std::sync::atomic::Ordering::Relaxed),
+    });
     let wire = response
         .bytes_stream()
         .inspect_ok(move |bytes| {
+            let _ = DOWNLOAD.try_with(|d| {
+                d.bytes
+                    .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed)
+            });
             let _ = TRANSFER.try_with(|t| {
                 if !compressed {
                     t.decoded

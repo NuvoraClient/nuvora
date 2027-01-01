@@ -965,7 +965,10 @@
           {
             "in": "query",
             "name": "download",
-            "schema": { "type": "string", "enum": ["1"] },
+            "schema": {
+              "type": "string",
+              "enum": ["1"]
+            },
             "description": "Stream the encrypted archive as an attachment."
           },
           {
@@ -2724,7 +2727,10 @@
             "in": "path",
             "name": "id",
             "required": true,
-            "schema": { "type": "integer", "minimum": 1 }
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
         ],
         "requestBody": {
@@ -2736,7 +2742,10 @@
                 "additionalProperties": false,
                 "required": ["revision"],
                 "properties": {
-                  "revision": { "type": "integer", "minimum": 1 },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
                   "changes": {
                     "type": "array",
                     "maxItems": 8,
@@ -2744,8 +2753,14 @@
                       "type": "object",
                       "required": ["frame", "data"],
                       "properties": {
-                        "frame": { "type": "integer", "minimum": 0 },
-                        "data": { "type": "string", "format": "byte" }
+                        "frame": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "data": {
+                          "type": "string",
+                          "format": "byte"
+                        }
                       }
                     }
                   }
@@ -2758,7 +2773,9 @@
           "200": {
             "description": "Omit changes to request ordered line counts, sizes and SHA-256 hashes. Supply changed base64 blocks to receive handle, processed and skipped. full=true requires the original upload flow."
           },
-          "409": { "description": "Stale playlist" }
+          "409": {
+            "description": "Stale playlist"
+          }
         }
       }
     },
@@ -4987,6 +5004,34 @@
           },
           "409": {
             "description": "Guide position changed"
+          }
+        }
+      }
+    },
+    "/api/admin/refresh-jobs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/admin/connections/{id}/refresh-job": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
           }
         }
       }

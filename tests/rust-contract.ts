@@ -145,6 +145,8 @@ try {
       delete baseline.paths["/api/playlists/{id}/comparison"];
       delete baseline.paths["/api/library/matches"];
       delete baseline.paths["/api/guide/counts"];
+      delete baseline.paths["/api/admin/connections/{id}/refresh-job"];
+      delete baseline.paths["/api/admin/refresh-jobs"];
       const backup = baseline.paths["/api/backups/{name}"].get;
       backup.parameters = backup.parameters.filter(
         (param: { name: string }) => param.name !== "download",

@@ -16,9 +16,12 @@ import {
 import { type Profile, type Run, single } from "./family-fields.ts";
 import { Policy } from "./profile-settings.tsx";
 import { ProviderIcon, providers } from "./provider-fields.tsx";
+import { status, useRefreshJobs } from "./refresh-progress.tsx";
 
 const label = (v: string) => v.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 export function Family({ services }: { services: boolean }) {
+  const progress = useRefreshJobs(services);
+  const activity = (id: number) => progress.jobs.find((job) => job.connection === id);
   const modal = useRef<HTMLDialogElement>(null);
   const [query, search] = useState("");
   const [tab, setTab] = useState("Details");
@@ -95,7 +98,12 @@ export function Family({ services }: { services: boolean }) {
           <DirectoryRow
             key={c.id}
             name={c.label}
-            detail={providers[c.kind] + (c.lastError ? " · Refresh failed" : "")}
+            detail={[
+              providers[c.kind],
+              status(activity(c.id)) || (c.lastError ? "Refresh failed" : ""),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             avatar={
               <span className="dash-avatar">
                 <ProviderIcon kind={c.kind} />
@@ -157,6 +165,7 @@ export function Family({ services }: { services: boolean }) {
         disabled={loading || !!error || busy}
         add={() => start()}
       />
+      {services && progress.warning}
       {loading ? (
         <p role="status">Loading {title.toLowerCase()}…</p>
       ) : error ? (
@@ -272,6 +281,8 @@ export function Family({ services }: { services: boolean }) {
             )}
             {services ? (
               <ConnectionEditor
+                job={activity(id)}
+                refresh={progress.refresh}
                 key={service?.revision + "-" + id}
                 profiles={profiles}
                 service={service}

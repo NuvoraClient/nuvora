@@ -2,6 +2,7 @@ import { Activity, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ServerOverview } from "../../core/overview.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { RefreshProgress, useRefreshJobs } from "./refresh-progress.tsx";
 
 function size(bytes: number) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -149,6 +150,7 @@ function Snapshot({ data }: { data: ServerOverview }) {
 }
 
 function Readings() {
+  const progress = useRefreshJobs();
   const [data, setData] = useState<ServerOverview>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -200,7 +202,14 @@ function Readings() {
             "No readings"
           )}
         </small>
-        <button type="button" disabled={loading} onClick={load}>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => {
+            progress.refresh();
+            void load();
+          }}
+        >
           <RefreshCw /> {error ? "Retry" : "Refresh"}
         </button>
       </div>
@@ -209,6 +218,18 @@ function Readings() {
           {error}
           {data && " Showing previous readings."}
         </p>
+      )}
+      {progress.warning}
+      {progress.jobs.length > 0 && (
+        <section>
+          <h3>Library refreshes</h3>
+          {progress.jobs.map((job) => (
+            <div key={job.connection}>
+              <h4>{job.label}</h4>
+              <RefreshProgress job={job} />
+            </div>
+          ))}
+        </section>
       )}
       {data && <Snapshot data={data} />}
     </>

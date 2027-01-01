@@ -19,15 +19,20 @@ import {
   providers,
   StoredCredentials,
 } from "./provider-fields.tsx";
+import { busy, type RefreshJob, RefreshProgress } from "./refresh-progress.tsx";
 import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 export const routes = { direct: "Direct", api: "Server-managed", full: "Full proxy" };
 export function ConnectionEditor({
+  job,
+  refresh,
   profiles,
   service,
   run,
   report,
   saved,
 }: {
+  job?: RefreshJob;
+  refresh: () => void;
   profiles: Profile[];
   service?: Connection;
   run: Run;
@@ -582,14 +587,18 @@ export function ConnectionEditor({
             </p>
             {service.schedule && <p>Refresh · {scheduleLabel(service.schedule)}</p>}
             {service.guideSchedule && <p>Guide · {scheduleLabel(service.guideSchedule)}</p>}
-            {indexed && mode !== "direct" && (
-              <p>
-                {service.lastError ??
-                  (service.refreshed
-                    ? "Updated " + new Date(service.refreshed).toLocaleString()
-                    : "Not refreshed yet")}
-              </p>
-            )}
+            {indexed &&
+              mode !== "direct" &&
+              (job ? (
+                <RefreshProgress job={job} />
+              ) : (
+                <p>
+                  {service.lastError ??
+                    (service.refreshed
+                      ? "Updated " + new Date(service.refreshed).toLocaleString()
+                      : "Not refreshed yet")}
+                </p>
+              ))}
             <div className="template-actions">
               <button
                 className="primary"
@@ -620,15 +629,20 @@ export function ConnectionEditor({
               {indexed && mode !== "direct" && service.profiles.length > 0 && (
                 <button
                   type="button"
+                  disabled={busy(job)}
                   onClick={() =>
                     run(async () => {
-                      await api(path + "/refresh", "POST");
-                      await saved(service.id);
-                      report(playlist ? "Channel list refreshed" : "Library refreshed");
+                      await api(path + "/refresh-job", "POST");
+                      report("");
+                      refresh();
                     })
                   }
                 >
-                  Refresh now
+                  {busy(job)
+                    ? "Refreshing…"
+                    : job?.state === "failed"
+                      ? "Retry refresh"
+                      : "Refresh now"}
                 </button>
               )}
             </div>
