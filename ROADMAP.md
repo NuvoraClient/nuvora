@@ -12,6 +12,8 @@
 - [ ] Reach five seconds for a million managed titles. [Schema 60](docs/catalog-performance.md#schema-60-measurements) measured 7.07 seconds.
 - [x] Add opt-in Remux selection, release order, subtitle priorities, file playback and the movie and episode clock. Retain playback during rotation and restore Home focus and artwork.
 - [x] Switch the active Multiview audio renderer and verify PCM and AC-3 output transitions on SHIELD.
+- [x] Clear the Multiview overlays, move the Dashboard clock setting into Appearance and show job times as plain text.
+- [x] Support five-field cron rules, time zone previews and compatibility checks for refreshes and automatic backups.
 - [x] Add relative job times, browser and profile clock settings, minute-to-day intervals and separate weekday times for library, playlist and guide refreshes.
 - [x] Show the last completion and next eligible refresh on the connection and in Dashboard Overview.
 - [x] Run Dashboard refreshes in the background with progress and enforce Multiview limits per configured connection.
@@ -85,7 +87,7 @@ Keep existing destinations and layout defaults. Host checks cover artwork, grid 
 
 ## Recurring schedules and navigation follow-up
 
-Android and the Dashboard offer weekday and clock controls for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. On SHIELD, Down moved directly from a season tab into its episodes and Up returned to that season in Offline and Connected modes. The browser profile omits file import.
+Android and the Dashboard offer weekday and clock controls and five-field cron expressions for recurring provider refreshes and backups. Migration 50 keeps the previous interval schedules. Verify long-running Android background delivery under power restrictions and cross-device timing with different time zones. On SHIELD, Down moved directly from a season tab into its episodes and Up returned to that season in Offline and Connected modes. The browser profile omits file import.
 
 ## Home artwork and Resume
 

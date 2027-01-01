@@ -266,14 +266,24 @@ Choose **Repeat** for each job.
 - **Times by weekday** lets you set a time and choose its days. Choose **Add time** for another row. For example, run a library refresh at 07:00 and 18:30 on weekdays and 09:15 on weekends. Leave at least 15 minutes between runs, including across midnight. Check the next three runs before saving.
 - **Regular interval** supports whole minutes, hours or days from 15 minutes through 30 days. On Android select **Custom interval** below the current interval. An interval counts from the last successful refresh. The preview estimates from now when that time is unavailable.
 - **Hourly** runs at the chosen minute on selected days. **Manual only** turns automatic updates off.
+- [**Cron expression**](docs/images/cron-editor.png) gives you minute-by-minute control. Choose a time zone and enter five fields in order, using a 24-hour clock. Check the next three runs before saving. The editor flags invalid values and dates that cannot occur.
 
-Clock schedules initially use your current time zone. Change it in the editor to follow another region. During a clock change a missing time is skipped and a repeated time can run twice. A delayed device catches up once. Android can delay background work, and opening the app also checks for overdue updates. Connected devices check with Nuvora Server to avoid repeating an import. Update the server and clients for the new options. Existing intervals and clock schedules still work.
+| Example | When it runs |
+| --- | --- |
+| `*/10 7-21 * * MON-FRI` | Every ten minutes from 07:00 through 21:50 on weekdays |
+| `0 8,18 * * SAT,SUN` | At 08:00 and 18:00 on weekends |
+| `30 4 1,15 * *` | At 04:30 on the first and fifteenth of every month |
+| `@monthly` | At midnight on the first day of each month |
+
+The fields are minute, hour, day of month, month and weekday. Use `*` for every value, commas for lists, a hyphen for a range and `/` for a step. If you specify both a day of the month and a weekday, either can trigger a run. For example, `0 9 1 * MON` runs on every Monday and every first of the month. [See the full syntax](docs/api.md#refresh-schedules).
+
+Clock schedules initially use your current time zone. Change it in the editor to follow another region. During a clock change a missing time is skipped and a repeated time can run twice. A delayed device catches up once. Android requests background checks every 15 minutes for device clock schedules. Power management can delay them further. Opening the app also checks for overdue updates. Use a server-managed connection for more frequent checks. Connected devices check with Nuvora Server to avoid repeating an import. Update Nuvora Server and connected clients for cron support (sync version 8). Existing intervals and clock schedules still work.
 
 In **Dashboard → Connections**, select a server-managed connection and choose **Refresh now**. You can leave the Dashboard. Reopen that connection or **Overview** to see the stage, elapsed time and available item and transfer counts. A moving bar indicates a job without a known total. Repeated requests join the current refresh. After a failure, check the connection and choose **Retry refresh**. Search may continue indexing after the library is ready. Direct connections refresh on the Android device.
 
-**Finished** shows when the latest refresh ended, including a failed attempt. The next line identifies the next library refresh, programme guide update or retry. Look for **Today at 14:30**, **Tomorrow at 08:00** or **Sat 9 Jan at 08:00**. Select the time to see the full date, seconds and time zone. The server checks once a minute and another job can delay the start.
+**Finished** shows when the latest refresh ended, including a failed attempt. The next line identifies the next library refresh, programme guide update or retry. Look for **Today at 14:30**, **Tomorrow at 08:00** or **Sat 9 Jan at 08:00**. The server checks once a minute and another job can delay the start.
 
-Choose **Time format** under **Customization** in the Dashboard or **Settings → Appearance** on Android. **Automatic** follows the detected time zone’s regional clock convention and falls back to the browser or device preference. Choose **AM/PM** or **24-hour** to override it. The Dashboard saves this choice in your browser. Android saves it per profile and syncs it on connected devices with sync version 7. Display changes leave the scheduled time and time zone in place.
+Choose **Time format** under **Dashboard → Customization → Appearance** or **Settings → Appearance** on Android. **Automatic** follows the detected time zone’s regional clock convention and falls back to the browser or device preference. Choose **AM/PM** or **24-hour** to override it. The Dashboard saves this choice in your browser. Android saves it per profile and syncs it on connected devices with sync version 7. Display changes leave the scheduled time and time zone in place.
 
 In **Dashboard → Connections**, select **Import content** options for M3U and Xtream and open [**Refresh schedule**](docs/images/refresh-editor.png) to set separate times for the library and programme guide. **Stream limit** controls how many streams can play at once. Direct connections refresh on the next visit after a scheduled time. See [automatic backups](docs/backups.md) for scheduling profile copies.
 
@@ -472,7 +482,7 @@ Update Nuvora Server to migration 27. Standalone Android upgrades to SQLite 16 a
 
 While watching live TV, select **Playback options** for these actions.
 
-- **Multiview** adds a second channel alongside the first or below it on a phone. Sound starts on the newly added channel when its audio is available. A speaker marks the audible pane. Choose **Listen to** to switch back. Once the switch succeeds, the button names the channel you can switch to next. **Close multiview** or remote Back releases the second player. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
+- **Multiview** adds a second channel alongside the first or below it on a phone. Sound starts on the newly added channel when its audio is available. Choose **Listen to** to switch back. Once the switch succeeds, the button names the channel you can switch to next. **Close multiview** or remote Back releases the second player. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
 - **Picture-in-picture** puts the current channel in a floating window on supported Android 8 or newer phones and tablets. Use Android’s window controls to expand or close it. Android TV uses in-app multiview.
 - **Background audio** keeps the audio playing when you leave the app. It requires an active audio track. Radio has its own **Background audio** button. Reopen Nuvora to return to the player. Use the system playback controls to stop listening or choose **Turn off background audio** in Nuvora before leaving. The choice lasts for this play only. Closing the task ends playback.
 - **Choose backup stream** opens the current channel list. Select **Playlists and groups** to browse another playlist, search its groups, or choose **All channels** or **Favorites**. Selecting a feed saves it on this device for the current channel and account without interrupting playback. Nuvora checks that the backup is still available in the chosen list before switching. Each failure can trigger one switch, even when two channels point to each other. **Remove backup stream** clears the choice.
@@ -670,7 +680,7 @@ Use [offline addon inspection](docs/providers.md) for manifest and catalog fixtu
 
 Open **Appearance** in the browser or **Settings → Appearance** on Android. Choose Dark, Light, OLED or inheritance for the active profile.
 
-Choose the default under **Dashboard → Server theme**. To set a preference or lock for one profile, open **Dashboard → Profiles**, choose the profile and select **Settings → Theme**. To release a lock, choose **Enforce value**, check **Remove this lock** and confirm. Clearing a preference returns it to inheritance.
+Choose the default under **Dashboard → Customization → Appearance → Server default theme**. To set a preference or lock for one profile, open **Dashboard → Profiles**, choose the profile and select **Settings → Theme**. To release a lock, choose **Enforce value**, check **Remove this lock** and confirm. Clearing a preference returns it to inheritance.
 
 ## Customize Android
 
