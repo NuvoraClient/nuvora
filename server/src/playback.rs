@@ -322,8 +322,12 @@ impl Episode {
         Ok(json!({"playlist":item["playlist"],"previous":previous,"next":next}))
     }
 }
+#[derive(Deserialize)]
+struct Selection {
+    playlist: Option<i32>,
+}
 enum Purpose {
-    Play,
+    Play(Option<i32>),
     Capture,
     Recording,
     Episode(Episode),
@@ -334,11 +338,12 @@ async fn start(
     path: MatchedPath,
     h: HeaderMap,
     Path(id): Path<i32>,
+    axum::extract::Query(selection): axum::extract::Query<Selection>,
 ) -> ApiResult {
     let purpose = match path.as_str() {
         "/api/media/{id}/capture" => Purpose::Capture,
         "/api/media/{id}/recording-playback" => Purpose::Recording,
-        _ => Purpose::Play,
+        _ => Purpose::Play(selection.playlist),
     };
     play(&app, &h, id, purpose).await
 }
@@ -388,7 +393,12 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         .bind(id)
         .execute(&mut *p.tx)
         .await?;
-    let (cipher, seconds, revision, watched, allowed, handle, mut connections) =
+    let selected = match &purpose {
+        Purpose::Play(id) => *id,
+        Purpose::Replay(q) => q.playlist,
+        _ => None,
+    };
+    let (cipher, seconds, revision, watched, allowed, handle, mut connections, live_list) =
         sqlx::query_as::<
             _,
             (
@@ -399,11 +409,13 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
                 bool,
                 Option<uuid::Uuid>,
                 Option<i32>,
+                Option<i32>,
             ),
         >(include_str!("sql/player-media.sql"))
         .bind(id)
         .bind(p.owner)
         .bind(p.account)
+        .bind(selected)
         .fetch_optional(&mut *p.tx)
         .await?
         .ok_or(Error(404, "Media not found"))?;
@@ -427,8 +439,8 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
     }
     // Serialize capacity checks without waiting for the foreign-key lock
     // held by a private generation while its indexes are being built.
-    let managed=sqlx::query_as::<_,(i32,String,String,bool,String,bool,Option<i32>)>("SELECT c.id,c.kind,c.secret,c.lan,c.mode,coalesce(x.enabled,false) AND (c.mode='full' OR c.expose),c.capacity FROM playlist_items i JOIN playlists l ON l.id=i.playlist JOIN connections c ON c.id=l.connection LEFT JOIN profile_connections x ON x.profile=l.owner AND x.connection=c.id WHERE i.media=$1 AND l.owner=$2 ORDER BY l.id LIMIT 1 FOR NO KEY UPDATE OF c")
-        .bind(id).bind(p.owner).fetch_optional(&mut *p.tx).await?;
+    let managed=sqlx::query_as::<_,(i32,String,String,bool,String,bool,Option<i32>)>("SELECT c.id,c.kind,c.secret,c.lan,c.mode,coalesce(x.enabled,false) AND (c.mode='full' OR c.expose),c.capacity FROM playlist_items i JOIN playlists l ON l.id=i.playlist JOIN connections c ON c.id=l.connection LEFT JOIN profile_connections x ON x.profile=l.owner AND x.connection=c.id WHERE i.media=$1 AND l.owner=$2 AND ($3::int IS NULL OR l.id=$3) ORDER BY l.id LIMIT 1 FOR NO KEY UPDATE OF c")
+        .bind(id).bind(p.owner).bind(live_list).fetch_optional(&mut *p.tx).await?;
     if let Some((connection, _, _, _, _, enabled, capacity)) = &managed {
         if !enabled {
             return Err(BLOCKED);
@@ -471,7 +483,23 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
             .origin()
             .ascii_serialization()
     };
-    let key = digest(&json!([p.owner, origin]).to_string());
+    // Resolve the allowance from the authorized membership. Proxy URLs
+    // and different channels of the same connection share a reservation key.
+    let scope = match (live_list, managed.as_ref()) {
+        (Some(_), Some(m)) if !portal => {
+            connections = connections.into_iter().chain(m.6).min();
+            json!([p.owner, "connection", m.0])
+        }
+        (Some(list), None) if !portal => json!([p.owner, "playlist", list, origin]),
+        _ => json!([p.owner, origin]),
+    };
+    let key = digest(&scope.to_string());
+    if allowed {
+        result["capacityKey"] = json!(key);
+        if let Some(limit) = connections {
+            result["connections"] = json!(limit);
+        }
+    }
     let slot = p
         .reserve(
             zone.is_none().then_some(id),
@@ -671,7 +699,7 @@ async fn play(app: &Shared, h: &HeaderMap, id: i32, purpose: Purpose) -> ApiResu
         };
         result["url"] = json!(input);
         if let Some(handle) = handle
-            && matches!(purpose, Purpose::Play)
+            && matches!(purpose, Purpose::Play(_))
         {
             result["liveHandle"] = json!(handle.to_string())
         }

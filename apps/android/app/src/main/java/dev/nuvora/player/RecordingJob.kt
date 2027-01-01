@@ -22,8 +22,7 @@ internal object LocalStreams {
 
     @Synchronized fun acquire(stream: Stream) {
         if (stream.url.startsWith("file:")) return
-        val origin = stream.providerOrigin()
-        val same = active.filter { it.providerOrigin() == origin }
+        val same = active.filter { it.sharesAllowance(stream) }
         if (active.any { !it.canShareWith(stream) } ||
             same.size >= (same + stream).minOf { it.connections ?: 1 }) throw ServerError(409)
         active.add(stream)

@@ -105,9 +105,11 @@ class Stream(val url: String, val position: Position, val playbackId: Int? = nul
     }
     internal var formats = StreamFormats(url, null)
     internal var liveHandle: String? = null
+    internal var capacityKey: String? = null
 
     internal fun withFormats(json: JSONObject): Stream {
         json.optJSONObject("formats")?.let { formats = StreamFormats(url, StreamConfig.read(url, it)) }
+        capacityKey = json.optString("capacityKey").takeIf { it.isNotBlank() }
         liveHandle = json.optString("liveHandle").takeIf { it.isNotBlank() }
         return this
     }
@@ -163,7 +165,7 @@ private fun request(
             // The final atomic publish can take longer than the upload on large libraries.
             readTimeout = when {
                 payload?.has("upload") == true || (path.endsWith("/comparison") && payload?.has("changes") == true) -> 120_000
-                path.startsWith("media/") && path.endsWith("/playback") -> 35_000
+                path.startsWith("media/") && path.substringBefore("?").endsWith("/playback") -> 35_000
                 path.endsWith("/addon") && payload?.optString("resource")=="stream" -> 40_000
                 path.endsWith("/streams") || path.endsWith("/episodes") ||
                     path.startsWith("library/versions?") || path.contains("/shows?") -> 40_000
@@ -297,6 +299,7 @@ interface LibrarySource {
     fun episode(item: Title, playlist: Int?, from: EpisodeStep? = null): Stream
     fun canCapture(id: Int): Boolean
     fun capture(id: Int, recording: String? = null): Stream
+    fun liveStream(id: Int, playlist: Int?, resolve: (String, String) -> String): Stream = stream(id, resolve)
     fun stream(id: Int, resolve: (String, String) -> String = { _, _ -> throw PortalUnavailable() }): Stream
     fun favorite(id: Int, enabled: Boolean)
     fun save(id: Int, position: Position): Position
@@ -1039,8 +1042,11 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         }
     }
 
-    override fun stream(id: Int, resolve: (String, String) -> String): Stream {
-        val json = call("media/$id/playback", "POST")
+    override fun stream(id: Int, resolve: (String, String) -> String) = liveStream(id, null, resolve)
+
+    override fun liveStream(id: Int, playlist: Int?, resolve: (String, String) -> String): Stream {
+        val suffix = if (playlist != null && (profile?.optInt("syncVersion") ?: 0) >= 6) "?playlist=$playlist" else ""
+        val json = call("media/$id/playback$suffix", "POST")
         val playbackId = json.getInt("playbackId")
         try {
             val address = if (json.has("portal")) {

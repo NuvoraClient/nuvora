@@ -1608,6 +1608,36 @@ test("profiles separate authentication, shared libraries, permissions and admini
       );
       assert.ok(!JSON.stringify(play).includes("private"));
       await call(admin, "media/" + (await channel(admin)) + "/playback", {}, 409);
+      assert.equal(play.connections, 1);
+      const separate = await call(admin, "admin/connections", {
+        label: "Second subscription",
+        kind: "m3u",
+        profiles: [id],
+        lan: true,
+        capacity: 1,
+        parts: 1,
+        endpoint: { url: root + "/index" },
+      });
+      await call(admin, "admin/connections/" + separate.id + "/refresh", {});
+      const otherList = (await call(alice.cookie, "profile-playlists")).find(
+        (p: { connection: number }) => p.connection === separate.id,
+      );
+      const otherItem = (await call(alice.cookie, "library?kind=live&playlist=" + otherList.id))
+        .items[0];
+      const otherPath = `media/${otherItem.id}/playback?playlist=${otherList.id}`;
+      const secondSlot = await call(alice.cookie, otherPath, {}, 201);
+      assert.ok(
+        play.capacityKey && secondSlot.capacityKey && play.capacityKey !== secondSlot.capacityKey,
+      );
+      await call(alice.cookie, otherPath, {}, 409);
+      await call(alice.cookie, "playback/" + secondSlot.playbackId, undefined, 204, "DELETE");
+      await call(
+        admin,
+        "admin/connections/" + separate.id + "?revision=1",
+        undefined,
+        200,
+        "DELETE",
+      );
       const manifest = await app.inject({ url: new URL(play.url).pathname });
       assert.equal(manifest.statusCode, 200);
       assert.ok(!manifest.body.includes("secret"));

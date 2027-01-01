@@ -76,12 +76,14 @@ internal class DirectLibrary(
             }else stream.url
             return Stream(playbackUrl(url),stream.position,slot,stream.episodes,stream.connections,
                 recordable=stream.recordable).also {
+                it.capacityKey="direct-${service.first}"
                 it.authorizedUntil=before+45000L
                 if(cloud==null)it.formats=stream.formats
                 else it.renew(remote)
             }
         } catch(e:Exception){runCatching {remote.releasePlayback(slot)};throw e}
     }
+    override fun liveStream(id:Int,playlist:Int?,resolve:(String,String)->String)=authorized(local.liveStream(id,playlist,resolve))
     override fun stream(id:Int,resolve:(String,String)->String)=authorized(local.stream(id,resolve))
     override fun replay(id:Int,request:Replay)=authorized(local.replay(id,request))
     override fun episode(item:Title,playlist:Int?,from:EpisodeStep?)=authorized(local.episode(item,playlist,from))

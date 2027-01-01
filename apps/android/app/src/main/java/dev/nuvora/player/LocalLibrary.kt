@@ -109,7 +109,7 @@ internal class LocalLibrary(
         if (recording != null) return Stream(recording, Position(0.0, 0))
         val stream = stream(id)
         val hls = stream.formats.choices[Delivery.HLS]
-        return Stream(hls ?: stream.url, stream.position, connections = stream.connections, recordable = true)
+        return Stream(hls ?: stream.url, stream.position, connections = stream.connections, recordable = true).also { it.capacityKey = stream.capacityKey }
     }
 
 
@@ -1362,24 +1362,30 @@ internal class LocalLibrary(
         }
     }
 
-    override fun stream(id: Int, resolve: (String, String) -> String): Stream {
+    override fun stream(id: Int, resolve: (String, String) -> String) = liveStream(id, null, resolve)
+
+    override fun liveStream(id: Int, playlist: Int?, resolve: (String, String) -> String): Stream {
         val (address, position) = storedAddress(id)
+        val filter = if (playlist == null) "" else " AND p.id=?"
+        val params = listOfNotNull(id.toString(), playlist?.toString()).toTypedArray()
+        val membership = readableDatabase.rawQuery("""SELECT p.id,p.handle,i.connections FROM active_items i
+            JOIN playlists p ON p.id=i.playlist WHERE p.enabled=1 AND i.media=? AND i.kind='live' $filter
+            ORDER BY p.id LIMIT 1""", params).use {
+            if (it.moveToFirst()) Triple(it.getInt(0), it.getString(1), it.getInt(2).takeIf { n -> n > 0 }) else null
+        }
+        if (playlist != null && membership == null) throw ServerError(404)
         if (!portalReference.matches(address)) {
-            val cap = readableDatabase.rawQuery("""SELECT min(i.connections) FROM playlist_items i
+            val cap = if (playlist != null) membership?.third else readableDatabase.rawQuery("""SELECT min(i.connections) FROM playlist_items i
                 JOIN playlists p ON p.id=i.playlist WHERE p.enabled=1 AND i.media=?""",
                 arrayOf(id.toString())).use { it.moveToFirst(); it.getInt(0).takeIf { n -> n > 0 } }
             val config = if (address.startsWith("{")) org.json.JSONObject(address) else null
             val url = playbackUrl(config?.getString("url") ?: address)
             return Stream(url, position, connections = cap, recordable = canCapture(id)).apply {
+                if (membership != null) capacityKey = "playlist-${membership.first}-${providerOrigin()}"
                 if (config != null) formats = StreamFormats(url, StreamConfig.read(url, config))
             }
         }
-        val handle = readableDatabase.rawQuery("""SELECT p.handle FROM playlists p JOIN active_items i
-            ON i.playlist=p.id WHERE p.enabled=1 AND i.kind='live' AND i.media=? ORDER BY p.id LIMIT 1""",
-            arrayOf(id.toString())).use {
-            if (!it.moveToFirst()) throw PortalUnavailable()
-            it.getString(0)
-        }
+        val handle = membership?.second ?: throw PortalUnavailable()
         return Stream(playbackUrl(resolve(handle, address)), position, connections = 1, portal = true)
     }
 

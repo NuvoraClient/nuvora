@@ -1692,6 +1692,30 @@ class LocalLibraryTest {
         assertFalse(model.standalone)
     }
 
+    @Test fun independentOneSlotPlaylistsShareAHostWithoutBlockingEachOther() {
+        library().use { local ->
+            for (name in listOf("First","Second")) {
+                local.publish(PlaylistTarget(name), ("#EXTINF:-1 nuvora-connections=\"1\",Station\n" +
+                    "https://media.invalid/live/$name").byteInputStream(), {}, {})
+            }
+            val streams = local.playlists().filter { it.name in setOf("First","Second") }.map { playlist ->
+                val id = local.library(Filter("live",playlist=playlist.id)).items.single().id
+                local.liveStream(id, playlist.id) { _, _ -> error("Unexpected portal") }
+            }
+            assertEquals(2,streams.size)
+            val (one,two) = streams
+            assertFalse(one.canShareWith(one))
+            assertTrue(one.canShareWith(two))
+            try {
+                LocalStreams.acquire(one)
+                LocalStreams.acquire(two)
+            } finally {
+                LocalStreams.release(one)
+                LocalStreams.release(two)
+            }
+        }
+    }
+
     @Test fun connectionLimitsPersistAndRespectTheMostRestrictiveEnabledMembership() {
         val link = "https://media.invalid/live/1"
         val shared = "#EXTINF:-1 nuvora-connections=\"2\",Station\n$link"

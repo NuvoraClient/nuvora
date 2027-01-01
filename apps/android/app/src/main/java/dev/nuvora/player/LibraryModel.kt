@@ -4201,7 +4201,8 @@ class LibraryModel @JvmOverloads internal constructor(
                     acquired=stream
                     return@withContext stream to selected
                 }
-                api.stream(selected.id) { handle, reference ->
+                val channelList = scope?.playlist.takeIf { selected.kind == "live" }
+                api.liveStream(selected.id, channelList) { handle, reference ->
                     if (primary?.portal == true) throw ServerError(409)
                     val storage = links(api, api.me())
                     try {

@@ -32,9 +32,13 @@ internal enum class LiveBuffer(val label: Int) {
 internal fun Stream.providerOrigin() =
     URI(folder?.origin ?: url).let { it.host.lowercase() to if (it.port >= 0) it.port else if (it.scheme == "http") 80 else 443 }
 
+internal fun Stream.sharesAllowance(other: Stream) =
+    if (capacityKey != null && other.capacityKey != null) capacityKey == other.capacityKey
+    else providerOrigin() == other.providerOrigin()
+
 internal fun Stream.canShareWith(other: Stream): Boolean {
     if (portal && other.portal) return false
-    return providerOrigin() != other.providerOrigin() || (connections ?: 1) >= 2 && (other.connections ?: 1) >= 2
+    return !sharesAllowance(other) || (connections ?: 1) >= 2 && (other.connections ?: 1) >= 2
 }
 
 // Bound retries even when a stream alternates between playing and failing.

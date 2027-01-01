@@ -181,6 +181,7 @@ internal class AddonLive private constructor(val parent:LibrarySource,private va
         } catch(_:Exception) { currentCoroutineContext().ensureActive() }
     }
 
+    override fun liveStream(id:Int,playlist:Int?,resolve:(String,String)->String)=stream(id,resolve)
     override fun stream(id:Int,resolve:(String,String)->String):Stream {
         val key=local.storedAddress(id).first.substringAfterLast('/')
         val station=stations[key] ?: throw ServerError(404)

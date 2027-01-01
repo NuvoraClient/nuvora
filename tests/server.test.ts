@@ -570,6 +570,19 @@ https://media.invalid/manifest
       api("POST", `media/${item.id}/playback`, expected, cookie);
     const first = (await play(a, client)).json();
     assert.equal(first.connections, 1);
+    const independent = (
+      await api("POST", "playlists", 200, client, {
+        name: "Independent",
+        upload: await stage(data.split("\n").slice(0, 2).join("\n")),
+      })
+    ).json().id;
+    const chosen = (
+      await api("POST", `media/${a.id}/playback?playlist=${independent}`, 201, second)
+    ).json();
+    assert.ok(chosen.capacityKey && chosen.capacityKey !== first.capacityKey);
+    await api("DELETE", `playback/${chosen.playbackId}`, 204, second);
+    await api("POST", `media/${b.id}/playback?playlist=${independent}`, 404, second);
+    await api("DELETE", `playlists/${independent}`, 200, client, { revision: 1 });
     await api("PUT", `playlists/${id}`, 200, client, {
       revision: 1,
       upload: await stage(data.replace('"1"', '"2"')),
