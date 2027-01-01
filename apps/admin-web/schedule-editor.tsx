@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { clockTime, jobTime, localZone } from "../../core/clock.ts";
+import { cronError, simpleCron } from "../../core/cron.ts";
 import { nextRun, type Schedule, type Slot, spaced, weekdays } from "../../core/schedule.ts";
 import { usesAmPm } from "./clock.tsx";
 
@@ -11,7 +12,8 @@ export function readSchedule(data: FormData, name: string): Schedule | null {
 }
 
 function initialSlot(plan?: Schedule | null): Slot {
-  const [m, h, , , d] = plan && "cron" in plan ? plan.cron.split(" ") : [];
+  const [m, h, , , d] =
+    plan && "cron" in plan && simpleCron.test(plan.cron) ? plan.cron.split(" ") : [];
   return {
     minute: 60 * (h && h !== "*" ? Number(h) : 3) + Number(m ?? 0),
     days: d && d !== "*" ? d.split(",").map(Number) : week,
@@ -22,6 +24,7 @@ const hourly = (plan?: Schedule | null) =>
 const unitFor = (minutes: number) => (minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1);
 
 export function scheduleLabel(plan: Schedule) {
+  if ("cron" in plan && !simpleCron.test(plan.cron)) return plan.cron + " · " + plan.zone;
   if ("intervalMinutes" in plan) {
     const unit = unitFor(plan.intervalMinutes),
       n = plan.intervalMinutes / unit;
@@ -144,18 +147,18 @@ function TimeRow({
   );
 }
 
-function Preview({ plan, backup }: { plan: Schedule; backup: boolean }) {
+function Preview({ plan }: { plan: Schedule }) {
   const zone = "zone" in plan ? plan.zone : localZone();
   const now = new Date();
   let from = now.getTime();
-  const dates = Array.from({ length: backup ? 1 : 3 }, () => {
+  const dates = Array.from({ length: 3 }, () => {
     const date = nextRun(plan, from);
     from = date.getTime();
     return { instant: from, label: jobTime(date, usesAmPm(), now, zone) };
   });
   return (
     <small aria-live="polite">
-      {backup ? "Next run" : "Next runs"}
+      Next runs
       {" · "}
       {zone}
       {"intervalMinutes" in plan ? " · Estimated from now" : ""}
@@ -180,16 +183,19 @@ export function ScheduleEditor({
   const backup = name === "days";
   const local = localZone();
   const elapsed = plan && "intervalMinutes" in plan ? plan.intervalMinutes : 0;
+  const [expression, setExpression] = useState(plan && "cron" in plan ? plan.cron : "0 3 * * *");
   const [mode, setMode] = useState(
-    elapsed
-      ? "interval"
-      : plan
-        ? hourly(plan)
-          ? "hourly"
-          : "time"
-        : interval
-          ? "interval"
-          : "off",
+    plan && "cron" in plan && !simpleCron.test(plan.cron)
+      ? "cron"
+      : elapsed
+        ? "interval"
+        : plan
+          ? hourly(plan)
+            ? "hourly"
+            : "time"
+          : interval
+            ? "interval"
+            : "off",
   );
   const [slots, setSlots] = useState(() =>
     (plan && "slots" in plan ? plan.slots : [initialSlot(plan)]).map((slot, id) => ({
@@ -204,11 +210,13 @@ export function ScheduleEditor({
     String(elapsed ? elapsed / unit : interval || (backup ? 1 : 24)),
   );
   const minutes = Number(amount) * unit;
+  const cron = mode === "cron";
   const timed = mode === "time" || mode === "hourly";
   const first = slots[0]!;
   const rows = mode === "hourly" ? [first] : slots;
-  const error =
-    timed && !spaced(rows)
+  const error = cron
+    ? cronError(expression)
+    : timed && !spaced(rows)
       ? "Leave at least 15 minutes between runs, including overnight."
       : mode === "interval" &&
           !backup &&
@@ -216,28 +224,30 @@ export function ScheduleEditor({
         ? "Choose a whole number from 15 minutes to 30 days."
         : "";
   const extended = !backup && mode === "interval" && (minutes % 60 !== 0 || minutes > 1440);
-  const schedule: Schedule | null = timed
-    ? rows.length > 1
-      ? { zone, slots: rows.map(({ minute, days }) => ({ minute, days })) }
-      : {
-          zone,
-          cron: [
-            first.minute % 60,
-            mode === "hourly" ? "*" : Math.floor(first.minute / 60),
-            "*",
-            "*",
-            first.days.length === 7 ? "*" : first.days.join(","),
-          ].join(" "),
-        }
-    : extended
-      ? { intervalMinutes: minutes }
-      : null;
+  const schedule: Schedule | null = cron
+    ? { cron: expression.trim(), zone }
+    : timed
+      ? rows.length > 1
+        ? { zone, slots: rows.map(({ minute, days }) => ({ minute, days })) }
+        : {
+            zone,
+            cron: [
+              first.minute % 60,
+              mode === "hourly" ? "*" : Math.floor(first.minute / 60),
+              "*",
+              "*",
+              first.days.length === 7 ? "*" : first.days.join(","),
+            ].join(" "),
+          }
+      : extended
+        ? { intervalMinutes: minutes }
+        : null;
   const period =
     mode === "off"
       ? 0
       : mode === "time" && !backup
         ? 24
-        : timed || extended
+        : timed || cron || extended
           ? 1
           : backup
             ? Number(amount)
@@ -265,6 +275,7 @@ export function ScheduleEditor({
             <option value="interval">Regular interval</option>
             <option value="time">{backup ? "At a set time" : "Times by weekday"}</option>
             <option value="hourly">Hourly</option>
+            <option value="cron">Cron expression</option>
           </select>
         </label>
         {mode === "interval" &&
@@ -303,7 +314,7 @@ export function ScheduleEditor({
               </label>
             </>
           ))}
-        {timed && (
+        {(timed || cron) && (
           <label>
             Time zone
             <select value={zone} onChange={(e) => setZone(e.target.value)}>
@@ -316,6 +327,40 @@ export function ScheduleEditor({
           </label>
         )}
       </div>
+      {cron && (
+        <div className="cron-fields">
+          <label>
+            Cron expression
+            <input
+              type="text"
+              autoCapitalize="off"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              maxLength={512}
+              aria-invalid={!!error}
+              value={expression}
+              onChange={(e) => setExpression(e.target.value)}
+            />
+          </label>
+          <small>Minute · Hour (0–23) · Day of month · Month · Weekday (0 or 7 = Sun)</small>
+          <div className="week-controls">
+            <button type="button" onClick={() => setExpression("*/15 * * * *")}>
+              Every 15 minutes
+            </button>
+            <button type="button" onClick={() => setExpression("0 8,18 * * MON-FRI")}>
+              Weekdays at {clockTime(8, 0, usesAmPm())} and {clockTime(18, 0, usesAmPm())}
+            </button>
+            <button type="button" onClick={() => setExpression("0 3 1 * *")}>
+              First of the month
+            </button>
+          </div>
+          <small>
+            Use * for all values, commas for lists, a hyphen for ranges and / for steps. When both
+            day fields are restricted, either can match.
+          </small>
+        </div>
+      )}
       {timed &&
         rows.map((slot, i) => (
           <TimeRow
@@ -347,9 +392,7 @@ export function ScheduleEditor({
         <small role="alert">{error}</small>
       ) : (
         mode !== "off" &&
-        (timed || !backup) && (
-          <Preview plan={schedule ?? { intervalMinutes: minutes }} backup={backup} />
-        )
+        (timed || cron || !backup) && <Preview plan={schedule ?? { intervalMinutes: minutes }} />
       )}
     </fieldset>
   );

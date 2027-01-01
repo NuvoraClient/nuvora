@@ -138,7 +138,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
                 val epoch=state.optString("epoch")
                 val cursor=state.optInt("cursor")
                 val page=try {
-                    api.sync(if(epoch.isEmpty() || state.optInt("scheduleVersion")<2) "snapshot" else "changes?epoch=$epoch&after=$cursor")
+                    api.sync(if(epoch.isEmpty() || state.optInt("scheduleVersion")!=api.scheduleVersion) "snapshot" else "changes?epoch=$epoch&after=$cursor")
                 } catch(e:ServerError) {
                     if(e.status!=409)throw e
                     api.sync("snapshot")
@@ -166,7 +166,7 @@ internal class SyncJournal(private val db:SQLiteDatabase, private val scope:Stri
                         }
                     }
                     page.remove("records")
-                    page.put("scheduleVersion",2)
+                    page.put("scheduleVersion",api.scheduleVersion)
                     page.put("settingsVersion",api.profile?.optInt("syncVersion") ?: 0)
                     store("_state",page.put("time",System.currentTimeMillis()))
                 }

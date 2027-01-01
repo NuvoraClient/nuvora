@@ -17,6 +17,8 @@ data class ClockSchedule(
     val slots: List<ClockSlot> = emptyList(),
     val intervalMinutes: Int? = null
 ) {
+    val expression = cron.isNotEmpty() && !Cron.simple.matches(cron)
+    private val calendar = if(expression) Cron(cron) else null
     val hourly: Boolean
     val rows: List<ClockSlot>
     private val times: List<Int>
@@ -25,7 +27,7 @@ data class ClockSchedule(
         require(listOf(cron.isNotEmpty(), slots.isNotEmpty(), intervalMinutes != null).count { it } == 1)
         require(intervalMinutes == null || intervalMinutes in 15..43200)
         require(TimeZone.getTimeZone(zone).id != "GMT" || zone == "GMT")
-        if (cron.isNotEmpty()) {
+        if (cron.isNotEmpty() && !expression) {
             val fields = cron.split(" ")
             require(fields.size == 5 && fields[2] == "*" && fields[3] == "*")
             val minute = fields[0].toInt()
@@ -51,6 +53,7 @@ data class ClockSchedule(
 
     fun next(afterMillis: Long): Long {
         intervalMinutes?.let { return afterMillis + it * 60000L }
+        calendar?.let { return it.next(afterMillis,TimeZone.getTimeZone(zone)) }
         val clock = Calendar.getInstance(TimeZone.getTimeZone(zone))
         clock.timeInMillis = (afterMillis / 60000 + 1) * 60000
         // Step along the absolute timeline, including both occurrences of a

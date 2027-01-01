@@ -2714,6 +2714,24 @@ class ScreensTest {
             guide.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             idle()
             assertEquals(35,interval.schedule?.intervalMinutes)
+
+            val cron=ScheduleEditor(design,"Library",1,ClockSchedule("*/20 7-18 * * MON-FRI","UTC"))
+            cron.edit()
+            idle()
+            val panel=ShadowAlertDialog.getLatestAlertDialog()
+            val content=panel.window!!.decorView as ViewGroup
+            val field=content.descendants.filterIsInstance<EditText>().single()
+            val apply=panel.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            assertEquals("*/20 7-18 * * MON-FRI",field.text.toString())
+            field.setText("0 9 31 FEB *")
+            assertFalse(apply.isEnabled)
+            field.setText("5,35 7-19 * * MON-FRI")
+            idle()
+            assertTrue(apply.isEnabled)
+            capture(content,"cron-$device")
+            apply.performClick()
+            idle()
+            assertEquals("5,35 7-19 * * MON-FRI",cron.schedule?.cron)
         }
     }
 

@@ -700,6 +700,7 @@ class LibraryModel @JvmOverloads internal constructor(
         start(title,false,episodePlaylist=if(version.episode)shelf.local.playlists().single().id else null)
     }
     val standalone get() = baseSource is LocalLibrary
+    internal val cronRefresh get() = standalone || (client?.profile?.optInt("syncVersion") ?: 0) >= 8
     internal val flexibleRefresh get() = standalone || (client?.profile?.optInt("syncVersion") ?: 0) >= 7
     private var progress: ProgressWriter? = null
     private var leaseJob:Job?=null

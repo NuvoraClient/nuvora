@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
+import androidx.core.widget.doAfterTextChanged
 import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,6 +54,7 @@ private fun frequency(minutes:Int,scale:Int=unit(minutes)):String {
 
 internal fun ClockSchedule.label(twelve:Boolean):String {
     intervalMinutes?.let { return frequency(it) }
+    if(expression)return "$cron · $zone"
     return rows.joinToString(" · ") {
         val h=it.minute/60
         val m=digits(it.minute%60)
@@ -68,7 +70,8 @@ internal fun ClockSchedule.label(twelve:Boolean):String {
 // A single focus stop opens a draft. Cancelling leaves the parent form untouched.
 internal class ScheduleEditor(private val design:Design, private val title:String,
     initial:Int, plan:ClockSchedule? = null, private val backup:Boolean = false,
-    private val advanced:Boolean = !backup, private val last:Long = 0) {
+    private val advanced:Boolean = !backup, private val last:Long = 0,
+    private val cronEnabled:Boolean = true, private val onDevice:Boolean = true) {
     var interval = initial
         private set
     var schedule = plan
@@ -121,7 +124,10 @@ internal class ScheduleEditor(private val design:Design, private val title:Strin
              saved:(()->Unit)?=null):Unit = with(design) {
         val existing = schedule
         val fixed = if(advanced)"Times by weekday" else "At a set time"
+        val cronMode="Cron expression"
+        var expression=existing?.cron?.takeIf { it.isNotEmpty() } ?: "0 3 * * *"
         var mode = when {
+            existing?.expression==true -> cronMode
             existing?.hourly==true -> "Hourly"
             existing!=null && existing.intervalMinutes==null -> fixed
             interval == 0 -> "Manual only"
@@ -132,6 +138,10 @@ internal class ScheduleEditor(private val design:Design, private val title:Strin
         val local=TimeZone.getDefault().id
         var zone=existing?.takeIf { it.intervalMinutes==null }?.zone ?: local
         fun draft():ClockSchedule? {
+            if(mode==cronMode) {
+                require(expression.isNotBlank()) { "Enter a cron expression." }
+                return ClockSchedule(expression.trim(),zone)
+            }
             if(mode=="Regular interval" && advanced && (minutes%60!=0 || minutes>1440))
                 return ClockSchedule(intervalMinutes=minutes)
             if(mode!="Hourly" && mode!=fixed) return null
@@ -142,14 +152,14 @@ internal class ScheduleEditor(private val design:Design, private val title:Strin
             return ClockSchedule("${slot.minute%60} $h * * $week",zone)
         }
         val box=column().apply { setPadding(dp(20),dp(8),dp(20),dp(8)) }
-        val modes=listOfNotNull("Manual only".takeUnless { backup },"Regular interval",fixed,"Hourly")
+        val modes=listOfNotNull("Manual only".takeUnless { backup },"Regular interval",fixed,"Hourly",cronMode.takeIf { cronEnabled })
         val notice=text("",14).apply {isFocusable=tv}
         val form=column()
         lateinit var repeat:Button
         var saveButton:Button?=null
         fun refresh() {
-            val rule=try { draft() } catch(_:IllegalArgumentException) {
-                notice.setText(R.string.schedule_gap)
+            val rule=try { draft() } catch(error:IllegalArgumentException) {
+                if(mode==cronMode)notice.text=error.message else notice.setText(R.string.schedule_gap)
                 saveButton?.isEnabled=false
                 return
             }
@@ -160,12 +170,12 @@ internal class ScheduleEditor(private val design:Design, private val title:Strin
             val timed=mode!="Regular interval"
             val display=TimeZone.getTimeZone(if(timed)zone else local)
             var from=if(!timed && last>0)last*1000 else now
-            val dates=List(if(backup)1 else 3) {
+            val dates=List(if(backup && mode!=cronMode)1 else 3) {
                 from=maxOf(now,rule?.next(from) ?: (from+minutes*60000L))
                 options.stamp(context,from,display,now)
             }
             val format=when {
-                backup -> R.string.schedule_next
+                backup && mode!=cronMode -> R.string.schedule_next
                 !timed && last==0L -> R.string.schedule_estimate
                 else -> R.string.schedule_runs
             }
@@ -194,7 +204,30 @@ internal class ScheduleEditor(private val design:Design, private val title:Strin
                 button(context.getString(R.string.schedule_unit,label,values[value])) {
                     pick(label,values,value){ change(it);render() }
                 }
-            val count=if(mode=="Hourly")1 else slots.size
+            if(mode==cronMode) {
+                val hint="Minute · Hour (0–23) · Day of month · Month · Weekday (0 or 7 = Sun)"
+                val input=EditText(context).apply {
+                    setSingleLine()
+                    inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    filters=arrayOf(android.text.InputFilter.LengthFilter(512))
+                    typeface=android.graphics.Typeface.MONOSPACE
+                    contentDescription=cronMode
+                    setText(expression)
+                    doAfterTextChanged { expression=it.toString(); refresh() }
+                }
+                form.stack(text(hint,14))
+                form.stack(input)
+                form.stack(button("Examples") {
+                    val choices=listOf("*/15 * * * *","0 8,18 * * MON-FRI","0 3 1 * *")
+                    val labels=listOf("Every 15 minutes",
+                        if(twelve)"Weekdays at 8:00 AM and 6:00 PM" else "Weekdays at 08:00 and 18:00",
+                        if(twelve)"First of the month at 3:00 AM" else "First of the month at 03:00")
+                    pick(cronMode,labels,choices.indexOf(expression)) { i->input.setText(choices[i]) }
+                })
+                form.stack(text("Use * for all values, commas for lists, a hyphen for ranges and / for steps. When both day fields are restricted, either can match.",14))
+                if(onDevice)form.stack(text("Android may delay background jobs.",14))
+            }
+            val count=when(mode){cronMode->0;"Hourly"->1;else->slots.size}
             for(index in 0 until count) {
                 val slot=slots[index]
                 val hour=slot.minute/60

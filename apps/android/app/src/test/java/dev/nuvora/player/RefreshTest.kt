@@ -27,6 +27,27 @@ class RefreshTest {
     private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/channel"
     private fun library() = LocalLibrary(app) { key }
 
+    @Test fun cronExpressionsUseCalendarDaysAndTheChosenZone() {
+        fun instant(s:String)=java.time.Instant.parse(s).toEpochMilli()
+        fun check(cron:String,zone:String,start:String,end:String) {
+            val schedule=ClockSchedule(cron,zone)
+            val saved=org.json.JSONObject().put("schedule",schedule.json()).clockSchedule("schedule")
+            assertEquals(schedule,saved)
+            assertEquals(instant(end),schedule.next(instant(start)))
+        }
+        check("* * * * *","UTC","2027-01-01T23:59:42Z","2027-01-02T00:00:00Z")
+        check("*/10 8-18/2 * JAN,MAR MON-FRI","UTC","2027-01-01T08:50:00Z","2027-01-01T10:00:00Z")
+        check("0 0 29 FEB */7","UTC","2032-03-01T00:00:00Z","2060-02-29T00:00:00Z")
+        check("0 0 29 2 *","UTC","2096-03-01T00:00:00Z","2104-02-29T00:00:00Z")
+        check("0 0 15 * 7","UTC","2027-01-01T00:00:00Z","2027-01-03T00:00:00Z")
+        check("0 0 15 * 7","UTC","2027-01-14T00:00:00Z","2027-01-15T00:00:00Z")
+        check("@monthly","Asia/Kathmandu","2027-01-14T00:00:00Z","2027-01-31T18:15:00Z")
+        check("30 2 * * SUN","Europe/Oslo","2026-10-25T00:30:00Z","2026-10-25T01:30:00Z")
+        check("30 2 * * Sun","Europe/Oslo","2026-03-28T00:00:00Z","2026-04-05T00:30:00Z")
+        for(bad in listOf("*/0 * * * *","0 0 31 FEB *","@reboot","* * * * * ls","* * * * * *","0 0 * 13 *","0 0 * * 1,1"))
+            assertThrows(IllegalArgumentException::class.java){ClockSchedule(bad,"UTC")}
+    }
+
     @Test fun halfHourTransitionsPreserveSkippedAndRepeatedClockSlots() {
         fun instant(s:String)=java.time.Instant.parse(s).toEpochMilli()
         val spring=ClockSchedule("45 2 * * *","Australia/Lord_Howe")

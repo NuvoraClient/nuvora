@@ -1312,3 +1312,25 @@
   color: var(--text);
   font-weight: bold;
 }
+
+.dashboard .cron-fields label {
+  display: grid;
+  gap: 5px;
+  margin: 14px 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.dashboard .cron-fields input {
+  font-family: ui-monospace, monospace;
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  background: var(--raised);
+  color: var(--text);
+}
+.cron-fields .week-controls {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}

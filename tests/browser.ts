@@ -1229,6 +1229,21 @@ try {
     .getByLabel("XMLTV guide URL (optional)", { exact: true })
     .fill("https://tv.invalid/guide.xml");
   await services.getByText("Refresh schedule", { exact: true }).click();
+  const librarySchedule = services.locator(".schedule-editor").first();
+  await librarySchedule.getByLabel("Repeat").selectOption("cron");
+  const expression = librarySchedule.getByRole("textbox", { name: "Cron expression" });
+  await expression.fill("0 8 31 FEB *");
+  await librarySchedule.getByText(/day does not exist/).waitFor();
+  assert.equal(
+    await librarySchedule
+      .getByLabel("Repeat")
+      .evaluate((e) => (e as HTMLSelectElement).checkValidity()),
+    false,
+  );
+  await expression.fill("*/20 7-18 * * MON-FRI");
+  await librarySchedule.getByText(/Next runs/).waitFor();
+  await librarySchedule.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture(admin, "cron-editor");
   const guideSchedule = services.getByRole("group", { name: "Programme guide" });
   await guideSchedule.getByLabel("Repeat").selectOption("time");
   await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).selectOption("5");
@@ -1247,6 +1262,7 @@ try {
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("[name=mac]").count(), 0);
   await services.getByText("Refresh schedule", { exact: true }).click();
+  assert.equal(await expression.inputValue(), "*/20 7-18 * * MON-FRI");
   assert.equal(await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).count(), 2);
   assert.equal(
     await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).last().inputValue(),

@@ -559,7 +559,7 @@ internal class Screens(
             if(times.isNotEmpty())addView(jobDetails(times))
         }
         if (row.enabled) {
-            val editor = ScheduleEditor(ui,title,status.hours,status.schedule,advanced=model.flexibleRefresh,last=status.updated)
+            val editor = ScheduleEditor(ui,title,status.hours,status.schedule,advanced=model.flexibleRefresh,cronEnabled=model.cronRefresh,last=status.updated)
             editor.edit(heading,{ it.present() }) {
                 model.scheduleRefresh(row,xml,editor.interval,editor.schedule)
             }

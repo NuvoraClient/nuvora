@@ -154,7 +154,8 @@ class SessionStorageError : IOException()
 // belongs to Media3 and must never carry an account cookie.
 private fun request(
     origin: String, path: String, method: String, payload: JSONObject?, session: Session?,
-    installation: String? = null, staySignedIn: Boolean = false, caption: ((InputStream) -> Unit)? = null, upload: ((OutputStream) -> Unit)? = null
+    installation: String? = null, staySignedIn: Boolean = false, scheduleVersion: Int = 2,
+    caption: ((InputStream) -> Unit)? = null, upload: ((OutputStream) -> Unit)? = null
 ): Response {
     val connection = connectionFor("$origin/api/$path")
     try {
@@ -176,7 +177,7 @@ private fun request(
             requestMethod = method
             setRequestProperty("User-Agent", "Nuvora Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("X-Nuvora-Client", clientHeader)
-            setRequestProperty("X-Nuvora-Schedules", "2")
+            setRequestProperty("X-Nuvora-Schedules", scheduleVersion.toString())
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", if (caption == null) "application/json" else "application/octet-stream")
             if (installation != null) {
@@ -361,14 +362,16 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         session = next
     }
 
+    internal val scheduleVersion get() = if ((profile?.optInt("syncVersion") ?: 0) >= 8) 3 else 2
+
     private fun exchange(path: String, method: String = "GET", data: JSONObject? = null, caption: ((InputStream) -> Unit)? = null): Response {
         val current = session
         try {
-            return request(current.origin, path, method, data, current, caption = caption)
+            return request(current.origin, path, method, data, current, scheduleVersion = scheduleVersion, caption = caption)
         } catch (error: ServerError) {
             if (error.status != 401 || current.refresh == null) throw error
             renew(current)
-            return request(current.origin, path, method, data, session, caption = caption)
+            return request(current.origin, path, method, data, session, scheduleVersion = scheduleVersion, caption = caption)
         }
     }
 

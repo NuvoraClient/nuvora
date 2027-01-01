@@ -96,7 +96,7 @@ internal class ManagedEditor(
                 if(row.isNull(key))null else name to row.getLong(key)
             }
         if(times.isNotEmpty())header.stack(jobDetails(times))
-        fun schedule(name:String,key:String,plan:String)=ScheduleEditor(design,name,row.optInt(key),row.clockSchedule(plan))
+        fun schedule(name:String,key:String,plan:String)=ScheduleEditor(design,name,row.optInt(key),row.clockSchedule(plan),cronEnabled=model.cronRefresh,onDevice=false)
         val library=schedule("Library","hours","schedule")
         val guide=if(managedProviders.any { it.kind==row.optString("kind") && it.live })
             schedule("Programme guide","guideHours","guideSchedule") else null
@@ -154,7 +154,7 @@ internal class ManagedEditor(
         }
         val inputs = setup.fields.associateWith { field(it.label, it.secret) }
         fun schedule(label:String,key:String,clock:String) =
-            ScheduleEditor(design,label,previous?.optInt(key,24) ?: 24,previous?.clockSchedule(clock),advanced=model.flexibleRefresh)
+            ScheduleEditor(design,label,previous?.optInt(key,24) ?: 24,previous?.clockSchedule(clock),advanced=model.flexibleRefresh,cronEnabled=model.cronRefresh,onDevice=false)
         val interval = if(provider.indexed) schedule("Refresh schedule","hours","schedule") else null
         val guide = if(provider.live) schedule("Guide refresh with XMLTV","guideHours","guideSchedule") else null
         val capacity = if (!provider.metadata && provider.kind != "stalker") field("Stream limit (optional)", number = true).apply {
