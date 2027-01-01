@@ -139,7 +139,7 @@ pub async fn stage(
         entries.push(json!({"key":key,"section":section,"data":item}));
     }
     if !entries.is_empty() {
-        sqlx::query("INSERT INTO recovery_pending(owner,section,key,data)
+        sqlx::query("INSERT INTO restore_queue(owner,section,key,data)
             SELECT DISTINCT ON(section,key) $1,section,key,data FROM jsonb_to_recordset($2) AS x(section text,key text,data jsonb)
             ON CONFLICT(owner,section,key) DO UPDATE SET data=excluded.data")
             .bind(owner).bind(Value::Array(entries)).execute(db).await?;
@@ -148,27 +148,37 @@ pub async fn stage(
 }
 
 pub async fn reconnect(db: &mut PgConnection, owner: i32) -> ApiResult<()> {
-    if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM recovery_pending WHERE owner=$1)")
-        .bind(owner)
-        .fetch_one(&mut *db)
-        .await?
+    resolve(db, owner, "recovery_pending").await
+}
+
+pub(super) async fn resolve(
+    db: &mut PgConnection,
+    owner: i32,
+    queue: &'static str,
+) -> ApiResult<()> {
+    if !sqlx::query_scalar::<_, bool>(&format!(
+        "SELECT EXISTS(SELECT FROM {queue} WHERE owner=$1)"
+    ))
+    .bind(owner)
+    .fetch_one(&mut *db)
+    .await?
     {
         return Ok(());
     }
     // Pin only a single authorized virtual match. Duplicate content across
     // connections must not cause a restore to guess which copy was watched.
-    sqlx::query("WITH wanted AS MATERIALIZED (SELECT DISTINCT decode(data->>'content_ref','hex') AS ref FROM recovery_pending WHERE owner=$1 AND data->>'content_ref' IS NOT NULL),
+    sqlx::query(&format!("WITH wanted AS MATERIALIZED (SELECT DISTINCT decode(data->>'content_ref','hex') AS ref FROM {queue} WHERE owner=$1 AND data->>'content_ref' IS NOT NULL),
         candidates AS MATERIALIZED (SELECT ref,min(v.id) AS id FROM wanted w CROSS JOIN LATERAL
         (SELECT id FROM catalog_available WHERE owner=$1 AND enabled AND usable AND content_key=w.ref LIMIT 2) v
         WHERE NOT EXISTS(SELECT FROM media WHERE owner=$1 AND content_ref=encode(w.ref,'hex')) GROUP BY ref HAVING count(*)=1)
-        SELECT catalog_pin($1,id) FROM candidates").bind(owner).execute(&mut *db).await?;
-    sqlx::query("CREATE TEMP TABLE recovered ON COMMIT DROP AS SELECT r.key,r.section,r.data d,r.data->>'type' t,
-        coalesce(m.id,alt.id) media,p.id playlist FROM recovery_pending r
+        SELECT catalog_pin($1,id) FROM candidates")).bind(owner).execute(&mut *db).await?;
+    sqlx::query(&format!("CREATE TEMP TABLE recovered ON COMMIT DROP AS SELECT r.key,r.section,r.data d,r.data->>'type' t,
+        coalesce(m.id,alt.id) media,p.id playlist FROM {queue} r
         LEFT JOIN media m ON m.owner=r.owner AND m.fingerprint=r.data->>'fingerprint'
         LEFT JOIN LATERAL (SELECT min(id) id FROM (SELECT id FROM media WHERE owner=r.owner AND content_ref=r.data->>'content_ref' LIMIT 2) matches HAVING count(*)=1) alt ON m.id IS NULL
         LEFT JOIN playlists p ON p.owner=r.owner AND (CASE WHEN r.data->>'service' IS NOT NULL THEN p.connection=(SELECT id FROM connections WHERE identity=(r.data->>'service')::uuid) WHEN r.data->>'quick'='true' THEN p.quick ELSE p.handle::text=r.data->>'handle' END)
-        WHERE r.owner=$1").bind(owner).execute(&mut *db).await?;
-    restore::deferred(db, owner).await?;
+        WHERE r.owner=$1")).bind(owner).execute(&mut *db).await?;
+    restore::deferred(db, owner, queue).await?;
     for sql in [
         "UPDATE media SET channel_number=NULL WHERE owner=$1 AND id IN (SELECT media FROM recovered WHERE t='label')",
         "UPDATE media m SET channel_name=d->>'channel_name',channel_position=(d->>'channel_position')::int,channel_version=m.channel_version+1,
@@ -182,8 +192,8 @@ pub async fn reconnect(db: &mut PgConnection, owner: i32) -> ApiResult<()> {
         "UPDATE media SET live_watched=NULL WHERE owner=$1 AND live_watched IS NOT NULL AND id IN (SELECT media FROM recovered WHERE t='activity')",
         "UPDATE media m SET favorite=(d->>'favorite')::bool,seconds=(d->>'seconds')::float8,completed=(d->>'completed')::bool,progress_updated=(d->>'progress_updated')::timestamptz,
           live_watched=CASE WHEN NOT EXISTS(SELECT FROM media x WHERE x.owner=$1 AND x.live_watched=(d->>'live_watched')::int) THEN (d->>'live_watched')::int END, revision=m.revision+1 FROM recovered WHERE t='activity' AND m.id=recovered.media AND m.owner=$1",
-        "DELETE FROM recovery_pending x USING recovered r WHERE x.owner=$1 AND x.section=r.section AND x.key=r.key AND
-           (t='group' OR t='hidden' AND d->>'fingerprint' IS NULL OR t IN ('member','hidden','activity','label') AND media IS NOT NULL OR t='guide' AND playlist IS NOT NULL AND media IS NOT NULL OR t IN ('preferred_groups','lineup_selection') AND playlist IS NOT NULL OR t IN ('binding','reference') AND NOT EXISTS(SELECT FROM recovery_pending WHERE owner=$1 AND data->>'type'='preference'))"
+        &format!("DELETE FROM {queue} x USING recovered r WHERE x.owner=$1 AND x.section=r.section AND x.key=r.key AND
+           (t='group' OR t='hidden' AND d->>'fingerprint' IS NULL OR t IN ('member','hidden','activity','label') AND media IS NOT NULL OR t='guide' AND playlist IS NOT NULL AND media IS NOT NULL OR t IN ('preferred_groups','lineup_selection') AND playlist IS NOT NULL OR t IN ('binding','reference') AND NOT EXISTS(SELECT FROM {queue} WHERE owner=$1 AND data->>'type'='preference'))")
     ]{sqlx::query(sql).bind(owner).execute(&mut *db).await?;}
     sqlx::query("DROP TABLE recovered").execute(db).await?;
     Ok(())

@@ -27,11 +27,11 @@ const config = { sections, password, secrets: true };
 const source = "https://media.invalid/private/movie.mp4";
 const endpoint = { url: "https://catalog.invalid/manifest.json", key: token() };
 let cookie = "",
-  previous = "",
-  review = "",
   service = 0,
   media = 0;
-for (const phase of ["beta4", "rust", "rollback"]) {
+const archives: { name: string; review: string; version: 2 | 3 }[] = [];
+for (const phase of ["beta4", "rust", "rollback", "reupgrade"]) {
+  const oldServer = phase === "beta4" || phase === "rollback";
   if (embedded && phase === "rust") await transfer(home, disposable());
   if (phase === "rollback") execFileSync(serverBinary(), ["rollback-catalog"]);
   const server = await rustProcess(
@@ -40,7 +40,7 @@ for (const phase of ["beta4", "rust", "rollback"]) {
       NUVORA_SETUP_CODE: setup,
       ...(embedded && phase === "beta4" ? { NUVORA_DATABASE_URL: "" } : {}),
     },
-    phase !== "rust",
+    oldServer,
   );
   async function call(
     path: string,
@@ -95,13 +95,20 @@ for (const phase of ["beta4", "rust", "rollback"]) {
     const slot = await call(`media/${media}/playback`, {}, "POST", 201);
     assert.equal(slot.url, source);
     await call(`playback/${slot.playbackId}`, undefined, "DELETE", 204);
-    if (previous) {
-      const preview = await call("backups/preview", { password, name: previous });
+    for (const { name, review, version } of archives) {
+      if (oldServer && version === 3) {
+        // Beta 4 must reject future formats without overwriting the file.
+        await call("backups/preview", { password, name }, "POST", 400);
+        continue;
+      }
+      const preview = await call("backups/preview", { password, name });
+      if (!oldServer) assert.equal(preview.legacy, version === 2);
       assert.equal(
         preview.review,
         review,
         "Session, archive fingerprint and family serialization must agree",
       );
+      // One original v2 media row or one personal favorite in v3.
       assert.equal(preview.accounts[0].media, 1);
     }
     if (phase === "rust") {
@@ -112,12 +119,15 @@ for (const phase of ["beta4", "rust", "rollback"]) {
     assert.equal(schedule.failed, false);
     assert.equal(schedule.days, phase === "beta4" ? 1 : 2);
     assert.equal(files.filter((s: string) => s.startsWith("auto-")).length, 1);
-    if (phase === "rollback") {
+    if (phase === "rollback" || phase === "reupgrade") {
       assert.equal((await call("library?kind=favorites")).items[0]?.id, media);
+      const original = cookie;
       await call("login", account);
+      cookie = original;
     } else {
-      previous = (await call("backups", config)).name;
-      review = (await call("backups/preview", { password, name: previous })).review;
+      const { name } = await call("backups", config);
+      const { review } = await call("backups/preview", { password, name });
+      archives.push({ name, review, version: oldServer ? 2 : 3 });
     }
   } finally {
     await server.close();
@@ -125,5 +135,5 @@ for (const phase of ["beta4", "rust", "rollback"]) {
 }
 console.log(
   (embedded ? "PGlite transfer. " : "PostgreSQL. ") +
-    "Beta 4 to Rust to beta 4 preserved sessions, grants, private playback, providers, schedules, reviews and activity.",
+    "Upgrade, rollback and re-upgrade preserved sessions, grants, playback, providers, schedules, supported archives and activity.",
 );

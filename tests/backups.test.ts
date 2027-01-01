@@ -633,6 +633,57 @@ test("uploaded archives are private, authenticated and released on cancel or suc
   ]);
 });
 
+test("only Replace clears newer activity omitted from a profile's sparse backup", async (t) => {
+  const { api, db } = await installation(t);
+  const login = { username: "Owner", password: token() };
+  await api("", "setup", login, 201);
+  const owner = await api("", "login", login);
+  const profile = (await api(owner, "me")).profileId;
+  await db.query(
+    `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,favorite)
+     SELECT $1,'item-'||n,'private','Item '||n,'live','Live','',n=1 FROM generate_series(1,3)n`,
+    [profile],
+  );
+  const config = { password: token(), sections: ["activity"], secrets: false };
+  const { name } = await api(owner, "backups", config);
+  const source = { name, password: config.password };
+  await api(owner, "users", { username: "Viewer", password: token(), newProfile: {} }, 201);
+  await db.query(
+    `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,favorite)
+    SELECT id,'other','private','Other','live','Live','',true FROM profiles WHERE id<>$1`,
+    [profile],
+  );
+  await db.query("UPDATE media SET favorite=false WHERE fingerprint='item-1'");
+  await db.query(`UPDATE media SET favorite=true,seconds=23,completed=true,progress_updated=now(),
+    live_watched=1,channel_name='Custom' WHERE fingerprint='item-2'`);
+  for (const replace of [false, true]) {
+    const { review } = await api(owner, "backups/preview", source);
+    await api(owner, "backups/restore", { ...source, review, sections: config.sections, replace });
+    assert.deepEqual(
+      await db.query(`SELECT fingerprint FROM media WHERE favorite ORDER BY fingerprint`),
+      (replace ? ["item-1", "other"] : ["item-1", "item-2", "other"]).map((fingerprint) => ({
+        fingerprint,
+      })),
+    );
+    assert.deepEqual(
+      await db.query(`SELECT seconds,completed,progress_updated IS NOT NULL AS progress,
+          live_watched,channel_name FROM media WHERE fingerprint='item-2'`),
+      [
+        {
+          seconds: replace ? 0 : 23,
+          completed: !replace,
+          progress: !replace,
+          live_watched: replace ? null : 1,
+          channel_name: "Custom",
+        },
+      ],
+    );
+    assert.deepEqual(await db.query("SELECT revision FROM media WHERE fingerprint='item-3'"), [
+      { revision: 0 },
+    ]);
+  }
+});
+
 test("activity restore swaps existing Live TV history positions across batches", async (t) => {
   const { api, db } = await installation(t);
   const login = { username: "Owner", password: token() };

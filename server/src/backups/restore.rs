@@ -83,6 +83,20 @@ async fn activity(
     owner: i32,
     replace: bool,
 ) -> ApiResult<()> {
+    if replace {
+        // Archives only carry changed items. Reset activity created since the
+        // backup, including ranks that a restored channel may need to claim.
+        // Match the recovery_activity partial index and leave catalog data intact.
+        sqlx::query(
+            "UPDATE media SET favorite=false,seconds=0,completed=false,progress_updated=NULL,
+                live_watched=NULL,revision=revision+1
+             WHERE owner=$1 AND (favorite OR seconds>0 OR completed
+                 OR progress_updated IS NOT NULL OR live_watched IS NOT NULL)",
+        )
+        .bind(owner)
+        .execute(&mut *db)
+        .await?;
+    }
     for (field, table, columns) in [
         (
             "direct",
@@ -147,7 +161,7 @@ impl Maps {
             return Ok(false);
         }
         let item = json!({"type":"preference","name":name,"value":value,"locked":locked});
-        sqlx::query("INSERT INTO recovery_pending(owner,section,key,data) VALUES($1,$2,$3,$4) ON CONFLICT(owner,section,key) DO UPDATE SET data=excluded.data")
+        sqlx::query("INSERT INTO restore_queue(owner,section,key,data) VALUES($1,$2,$3,$4) ON CONFLICT(owner,section,key) DO UPDATE SET data=excluded.data")
            .bind(owner).bind(validate::category(name)).bind(format!("pref:{locked}:{name}")).bind(item).execute(db).await?;
         Ok(true)
     }
@@ -315,7 +329,11 @@ impl Library {
 }
 // Resolve local settings only against the target profile's own bindings. The
 // source ids are never valid foreign keys on their own, even on a name match.
-pub(super) async fn deferred(db: &mut PgConnection, owner: i32) -> ApiResult<()> {
+pub(super) async fn deferred(
+    db: &mut PgConnection,
+    owner: i32,
+    queue: &'static str,
+) -> ApiResult<()> {
     let waiting =
         sqlx::query_as::<_, (String, Value)>("SELECT key,d FROM recovered WHERE t='preference'")
             .fetch_all(&mut *db)
@@ -361,7 +379,7 @@ pub(super) async fn deferred(db: &mut PgConnection, owner: i32) -> ApiResult<()>
                 ON CONFLICT(owner,name) DO UPDATE SET revision=excluded.revision,data=excluded.data")
                 .bind(owner).bind(mapped).bind(value).execute(&mut *db).await?;
         }
-        sqlx::query("DELETE FROM recovery_pending WHERE owner=$1 AND key=$2")
+        sqlx::query(&format!("DELETE FROM {queue} WHERE owner=$1 AND key=$2"))
             .bind(owner)
             .bind(key)
             .execute(&mut *db)
@@ -392,6 +410,13 @@ pub async fn restore(
         )
         .await?;
     }
+    // Most personal records match immediately. Keep the working set local
+    // to this restore transaction and persist only unresolved references.
+    sqlx::query(
+        "CREATE TEMP TABLE restore_queue (LIKE recovery_pending INCLUDING INDEXES) ON COMMIT DROP",
+    )
+    .execute(&mut *db)
+    .await?;
     for (i, owner) in owners.into_iter().enumerate() {
         let member = &a.data["accounts"][i];
         if has(v, "providers") {
@@ -409,6 +434,9 @@ pub async fn restore(
                     .await?;
             }
         }
+        sqlx::query("WITH prior AS (DELETE FROM recovery_pending WHERE owner=$1 RETURNING owner,section,key,data)
+            INSERT INTO restore_queue(owner,section,key,data) SELECT * FROM prior")
+            .bind(owner).execute(&mut *db).await?;
         let mut lib = Library {
             owner,
             replace,
@@ -422,19 +450,22 @@ pub async fn restore(
             personal::legacy(db, owner, &mut a.store, i, member, v).await?;
         }
         let bindings=sqlx::query_as::<_,(i32,i32)>(
-            "SELECT (r.data->>'id')::int,p.id FROM recovery_pending r JOIN playlists p ON p.owner=r.owner
+            "SELECT (r.data->>'id')::int,p.id FROM restore_queue r JOIN playlists p ON p.owner=r.owner
              LEFT JOIN connections c ON c.id=p.connection WHERE r.owner=$1 AND r.data->>'type'='binding'
              AND (c.identity::text=r.data->>'service' OR p.handle::text=r.data->>'handle' OR p.quick AND r.data->>'quick'='true')")
             .bind(owner).fetch_all(&mut *db).await?;
         lib.maps.lists.extend(bindings);
         let references=sqlx::query_as::<_,(i32,i32)>(
-            "SELECT (r.data->>'id')::int,m.id FROM recovery_pending r JOIN media m
+            "SELECT (r.data->>'id')::int,m.id FROM restore_queue r JOIN media m
              ON m.owner=r.owner AND m.fingerprint=r.data->>'fingerprint'
              WHERE r.owner=$1 AND r.data->>'type' IN ('activity','reference') AND r.data->>'id' IS NOT NULL")
             .bind(owner).fetch_all(&mut *db).await?;
         lib.maps.media.extend(references);
         lib.sync(db, &mut a.store, i, member, &selection).await?;
-        personal::reconnect(db, owner).await?;
+        personal::resolve(db, owner, "restore_queue").await?;
+        sqlx::query("WITH remaining AS (DELETE FROM restore_queue WHERE owner=$1 RETURNING owner,section,key,data)
+            INSERT INTO recovery_pending(owner,section,key,data) SELECT * FROM remaining")
+            .bind(owner).execute(&mut *db).await?;
     }
     Ok(())
 }
