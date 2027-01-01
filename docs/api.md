@@ -51,6 +51,12 @@ Send `X-Nuvora-Client: android/5/4` for build 5 requiring protocol 4, including 
 
 Errors carry an `error` string. Expect 401 on expiry, 403 on policy denial, 422 on invalid playlists and 429 on repeated login attempts.
 
+### Background library refresh
+
+With schema 61, administrators can use `POST /admin/connections/{id}/refresh-job` without a body. HTTP 202 returns `connection` and `joined`. Direct and unassigned connections return 409. The existing synchronous refresh endpoints remain available. Closing the client does not cancel publication.
+
+`GET /admin/refresh-jobs` returns the latest jobs with connection ID, label, state, phase, processed entries, downloaded bytes, optional expected bytes, elapsed milliseconds and a safe error description. States are `queued`, `running`, `indexing`, `done`, `retry` and `failed`. A transfer size only describes downloads. It cannot predict the duration of publication or indexing.
+
 ## Video versions
 
 A broad library search that cannot prove a full page while its index is pending returns HTTP 503 with `X-Nuvora-Error: SEARCH_INDEXING`, JSON code `SEARCH_INDEXING` and `Retry-After: 2`. Keep the current query and cursor, indicate **Search indexing**, and retry after two seconds while the screen is active. Cancel when the query changes. Exact matches, ordinary browsing and playback remain available. Other 503 responses follow their normal error handling.
@@ -100,6 +106,8 @@ Migration 42 removes recording permissions. Any viewer can capture [supported ch
 Both starts check access to the visible live channel. They use the normal renewal and release routes. A denied start returns 403, missing media returns 404 and capacity conflicts return 409. Stop reading on a failed renewal. No recording bytes or schedules are sent to Nuvora Server.
 
 ## Connected playback
+
+On sync version 6, Android can request `POST /media/{id}/playback?playlist={id}` for a live channel. The server verifies enabled membership in that profile and returns 404 for a mismatched playlist. The optional opaque `capacityKey` lets Android compare reservations even through the same relay. Connections retain their shared limits across profiles. The client never supplies the key.
 
 Migration 27 adds an optional positive `connections` field to successful playback starts. Each player needs its own reservation. The server checks both the member limit and the [provider limit](providers.md#provider-connections) before granting a slot. Either limit can cause HTTP 409. Stop the affected start and leave existing players alone. A denied renewal must stop playback.
 
@@ -327,6 +335,8 @@ Migration 46 adds empty-by-default `addonDisabled` and `addonHidden` lists for c
 - Editable profiles use `PUT /connections/{id}/addon-hidden` with `revision` and `hidden`. This replaces only the profile list. Android applies the union for Direct. Server-mediated requests enforce the union before returning resources.
 - `POST /connections/{id}/addon` accepts `revision`, `resource` and, for declared lookups, `type`, `id` and an optional string map `extra`. Resources include `manifest`, `catalog`, `meta`, `stream`, `subtitles`, `caption` and `playlist`. A dated TV catalog returns `metasDetailed`. Pass a subtitle `ticket` to `caption` for base64 bytes. Pass a playable `selection` to `POST /connections/playback`. Both expire after 30 minutes. Unsupported results carry an `unsupported` label. Direct devices continue to fetch resources themselves.
 
+Caption rows can include `format`, `sdh` and `forced`. To download a subtitle on sync version 6, send `Accept: application/octet-stream` on the addon POST with only `revision`, `resource: "caption"` and the caption `ticket`. The response streams up to 48 MiB. The earlier JSON response retains the 1 MiB limit. Both paths check the ticket, permissions and current assignment.
+
 Authenticated `POST /addons/playback` accepts `{"origin":"https://video.example.org","addons":["https://addons.example.org"]}`. Supply canonical HTTPS origins for media and the addons used for the catalog, stream and optional subtitle. A successful 201 contains only `playbackId`. Account and provider limits return 409. Use the usual renewal and release routes.
 
 Migration 37 retires the host rules. Older clients can still read an empty list from `GET /addons`. The server ignores the legacy playback revision. Use profile assignments for server-managed addons. See [Android addon security](../SECURITY.md#nuvora-addons).
@@ -338,6 +348,8 @@ Check for syncVersion 1 or higher on GET /me. GET /sync/snapshot returns epoch, 
 Administrator routes include GET and POST /backups, GET and DELETE /backups/{name}, PUT /backups/schedule and POST /backups/preview and /backups/restore. GET /backups reports `archiveLimit` in encoded bytes and `progress` counts for queued work, failures and unmatched records. Server v3 exports support `settings`, `lists`, `activity` and `providers`. Old `library` selections map to connection configuration. Preview returns `legacy`, `users`, `logins` and profile matches in `accounts`. For missing regular users in full Settings restores, supply `users` entries with username and a fresh password. Each profile’s `family` entry may supply create, pin and a map of saved grants to existing login IDs. GET /backups/{name}?download=1 streams an authenticated octet-stream attachment. Without the query, downloads return a JSON file field up to 128 MiB. POST /backups/uploads with text/plain streams the encoded archive and returns a session-bound uploadId. DELETE /backups/uploads/{id} discards it. Supply one of name, uploadId or file (legacy inline JSON, up to 128 MiB) and the passphrase for preview. Confirm with the same file, session-bound review digest, selected sections and replace flag. See [backup operations](backups.md).
 
 ## Settings templates and customization
+
+Version 6 adds `sourceIncludeRemux` (default false) and the ordered arrays `sourceReleaseOrder` and `subtitleTypeOrder`. Each array contains each of its [allowed values](../core/sync.ts) exactly once. Preserve the position of Remux when disabled. The client ignores it during automatic selection and keeps manual choices available. Older servers keep using their existing setting names.
 
 With `syncVersion` 2 or later, both snapshot and change pages include `defaults` in addition to `locks`. Apply group defaults over server values and use the member’s choices where present. Locks always win. A null lock uses the inherited value or built-in default. A null preference clears that choice. See [the portable schemas](../core/customization.ts) for supported settings and limits. Rows and navigation are separate ordered arrays. Clients without that data can use the earlier `rows` and `tabs` order.
 

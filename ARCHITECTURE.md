@@ -226,7 +226,7 @@ Android compares the progress revision shown in title details with the one retur
 
 ## Live playback and connection limits
 
-Server migration 27 and Android SQLite schema 16 store [provider capacity](docs/providers.md#provider-connections) per playlist entry. Under the account lock, the server checks both the account limit and the smallest declared limit among enabled copies of the requested stream and active reservations on the same origin. Each reservation records the capacity and a digest of account and origin so a refresh cannot erase a running stream's limit. Portal references use one shared slot per account.
+Server migration 27 and Android SQLite schema 16 store [provider capacity](docs/providers.md#provider-connections) per playlist entry. The server checks both the account limit and the applicable connection allowance. A supplied live playlist must contain the channel and be enabled for the profile. Each reservation records the capacity and a digest of its scope so a refresh cannot erase a running stream's limit. Portal references use one shared slot per account.
 
 When tuning a channel, resolve the visible channel’s enabled playlist handle. An encrypted Xtream link must match the exact generated origin, encoded account path and numeric channel ID. Cache the provider’s declared output formats by handle for 15 minutes or one minute on probe failure. Only store the chosen format name in device preferences scoped to the library account and media ID. Replacing the media source keeps the authorized player and its reservation. An alternative that fails, ends or stalls falls back once to the original address. Recording and catch-up use the original source.
 
@@ -625,3 +625,11 @@ A playback sweep leaves cached links intact if the reservation lookup fails. Req
 Android gives each Refresh a separate dialog, socket set and job tree. The new request bypasses saved matches. The All count remains incomplete after any failed check. Later successes on the same connection cannot clear a failed edition. Managed addons deduplicate resources per provider before issuing randomized tickets.
 
 On the first shared publication, index builds on the committed private table overlap slot reservation and block map writes in the publication transaction. Both have to succeed before attach. The same worker and maintenance memory limits apply. The generated Xtream movie path uses the normalized endpoint origin for simple account and file segments. Other paths retain general URL parsing.
+
+## Viewing preferences and refresh jobs
+
+Sync version 6 carries complete release and subtitle orders and a separate opt-in for automatic Remux playback. Profile defaults, administrator locks and device overrides use the existing settings layers. Manual source selection remains independent of automatic ranking. Subtitle selection compares type within language, resolves ties in favor of supported embedded tracks and limits late automatic replacement to one change in the first five seconds. Native text playback uses Media3. The SUP reader indexes presentation timestamps and compressed image objects and decodes the visible display set off the UI thread.
+
+Android keeps the active Media3 instance, surface and reservation through orientation changes. Live reservations resolve the selected enabled playlist on the server. An opaque key represents a configured connection or a personal playlist and origin. The server checks connection and account limits on start and resume.
+
+Schema 61 stores one current refresh attempt per connection in the existing catalog queue. An administrator request claims or joins that work. The worker owns publication independently of the HTTP client. Task-local counters are sampled once per second and at completion. The Dashboard polls more frequently while a job is active. Startup requeues interrupted jobs and preserves provider failure backoff. Download totals apply only to transfers with a known length.

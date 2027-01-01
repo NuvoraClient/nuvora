@@ -10,7 +10,9 @@
 - [x] Exclude downloadable data from server and Android Offline recovery, migrate personal changes from older files, restore missing users and queue eligible connection refreshes.
 - [x] Isolate manual source refreshes, show incomplete counts and offer a retry.
 - [ ] Reach five seconds for a million managed titles. [Schema 60](docs/catalog-performance.md#schema-60-measurements) measured 7.07 seconds.
-- [ ] Keep feature work paused. Repeat on native arm64 and physical touch devices and verify extended playback. The existing one-million-row provider response limit still applies.
+- [x] Add opt-in Remux selection, release order, subtitle priorities, file playback and the movie and episode clock. Retain playback during rotation and restore Home focus and artwork.
+- [x] Run Dashboard refreshes in the background with progress and enforce Multiview limits per configured connection.
+- [ ] Repeat on native arm64 and physical touch devices and verify extended playback. The existing one-million-row provider response limit still applies.
 
 ## Nuvora Server beta 5
 

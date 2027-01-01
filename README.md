@@ -132,11 +132,13 @@ On TV, moving up or down between Home rows brings the row heading into view. Use
 
 Open **Settings → Playback → [Automatic source selection](docs/images/android-source-settings.png)** to choose how Play and Resume work. **Provider first** is the default. It prefers your highest-ranked provider and compares versions from that provider. **Best match** compares versions across providers, using provider order to break ties. **Always ask** opens the manual picker.
 
-Android ranks preferred resolution, dynamic range, audio language and video codec in that order. Auto resolution keeps the provider’s order in Provider first and prefers higher resolutions in Best match. Choose a maximum resolution or file size to exclude unknown and over-limit versions from automatic playback. Manual selection still offers all authorized versions. File size uses decimal GB. The language preference ranks sources. Playback track selection stays in **Playback defaults**.
+**Include Remux** starts off. Remux files can use considerably more bandwidth. You can still select them manually. To include them in automatic playback, turn the setting on, then open **Release type priority** to move Remux, Blu-ray, WEB-DL, WEBRip and other releases earlier or later. Turning Remux off hides it from the editor and keeps its saved position. Detection depends on release labels and filenames. Use the file size limit if bandwidth is a concern.
+
+Android compares resolution, release type, dynamic range, audio language and video codec in that order. Release type starts with no preference. With Auto resolution, Android prefers higher resolutions when you use Best match or set a custom release order. Provider first keeps the provider’s original order when no preferences are set. Choose a maximum resolution or file size to exclude unknown and over-limit versions from automatic playback. Manual selection still offers all authorized versions. File size uses decimal GB. The language preference ranks sources. Playback track selection stays in **Playback defaults**.
 
 The default wait is three seconds from your selection. Choose **First match** or 1, 3, 5, 10 or 15 seconds. An exact top-provider match in Provider first can start immediately. If checks finish sooner, Android uses the best eligible result then. If no source has arrived, it keeps checking. With a time limit and a maximum size or resolution, the first late reply opens manual selection if there is no eligible match. **First match** keeps waiting for an eligible source. Once playback starts, a late reply cannot replace it.
 
-**Profile** syncs with Server beta 4. **This device** overrides only the fields you change, including provider order. Choose **Use profile** on a field to clear its override. Switch back to **Profile** to disable all local overrides. Administrator locks take precedence. Earlier servers keep new preferences locally until compatible sync is available.
+**Profile** syncs with Server beta 4. Release and subtitle priorities and the Remux switch require sync version 6 on the updated server. **This device** overrides only the fields you change, including provider order. Choose **Use profile** on a field to clear its override. Switch back to **Profile** to disable all local overrides. Administrator locks take precedence. Earlier servers keep new preferences locally until compatible sync is available.
 
 Choosing a source or closing the picker cancels the remaining lookups. An episode import already accepted by Nuvora Server may finish. When only new, unplayed episodes arrive, Home keeps your focus and shows the additions on its next refresh.
 
@@ -259,6 +261,8 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Choose **Repeat** to turn updates off with **Manual only**, pick **Regular interval** for 1–24 hours since the last successful import, or set a clock schedule. **At a set time** lets you choose an hour, minute and days of the week. **Hourly** runs at a chosen minute on the selected days. Check the time zone and next run, then save. Connected devices share schedules for matching sources and check with the server before running. Android can delay background work. Opening the app also checks for overdue updates and respects retry times.
 
+In **Dashboard → Connections**, select a server-managed connection and choose **Refresh now**. You can leave the Dashboard. Reopen that connection or **Overview** to see the stage, elapsed time and available item and transfer counts. A moving bar indicates a job without a known total. Repeated requests join the current refresh. After a failure, check the connection and choose **Retry refresh**. Search may continue indexing after the library is ready. Direct connections refresh on the Android device.
+
 In **Dashboard → Connections**, select **Import content** options for M3U and Xtream and open [**Refresh schedule**](docs/images/refresh-editor.png) to set separate times for the library and programme guide. **Stream limit** controls how many streams can play at once. Direct connections refresh on the next visit after a scheduled time. See [automatic backups](docs/backups.md) for scheduling profile copies.
 
 - Playlist scheduling uses an M3U URL, Xtream or portal connection saved on this device. Guide scheduling uses a saved or automatically discovered XMLTV URL. Reimport files manually.
@@ -359,6 +363,8 @@ Connected devices use the latest accepted position when opening an episode. A co
 
 ### Set rewind and fast-forward intervals on Android
 
+During a movie or episode, open the controls or pause to see the current time and estimated finish time in the upper right. The estimate adjusts for pauses, seeks and speed. If the duration is unknown, only the current time appears. Turning a phone resizes the video while the same player stays connected.
+
 From **Home**, select **Settings**, then **Playback defaults**. Choose **Rewind** and **Fast forward** separately. Each accepts 5, 10, 15, 20, 30 or 60 seconds. Select **Save** to apply the intervals to the next movie or episode. **Reset → Save** restores 5 seconds back and 15 seconds forward along with the other playback defaults.
 
 Tap the video or use the TV remote to show the player controls. The arrows beside Play show how many seconds each press skips. You can also use remote rewind and fast-forward keys when Android forwards them. If you seek while paused, press Play to continue from the new position. With the updated Nuvora Server, movies, episodes and live TV keep the same player and buffer on pause. Once upstream transfers stop, the idle player frees capacity. Play checks availability again before fetching more. A continuous connection can keep using a slot. Long pauses can outlast the provider’s live window. Older servers use the previous reopen behavior.
@@ -416,25 +422,27 @@ If HDMI passthrough prevents speed changes, the player tries decoded audio. If t
 
 ### Choose audio and subtitles on Android
 
+During a movie or episode, open the controls or pause to see the current time and estimated finish time in the upper right. The estimate adjusts for pauses, seeks and speed. If the duration is unknown, only the current time appears. Turning a phone resizes the video while the same player stays connected.
+
 From **Home**, select **Settings**, then **Playback defaults**. Choose an audio language and a subtitle option. Select **Save** to use them on the next video. **Back** discards the draft. **Reset → Save** returns audio, subtitles and appearance to **Automatic** and restores the default seek intervals.
 
 - **Automatic** uses the player’s normal selection, including Android caption preferences where available.
-- To start English subtitles automatically, select **English** under **Subtitles** and save. Android prefers a supported full track in the video. If only an addon offers English, its subtitles start as soon as a matching file loads. The same rule applies to other languages. If no match is available, you may still see forced translations for the audio language. Missing preferred audio falls back to an available track.
+- To start English subtitles automatically, select **English** under **Subtitles** and save. In **Subtitle type priority**, order **Normal**, **SDH** and **Forced**. For that language, the player compares supported embedded and addon tracks together. Embedded tracks win ties. Playback uses an available match immediately and allows one automatic upgrade in the first five seconds. Choosing a track or Off stops further automatic changes. The same rule applies to other languages. If no match is available, you may still see forced translations for the audio language. Missing preferred audio falls back to an available track.
 - **Forced only** shows tracks marked as forced for the current audio language, such as translations of foreign dialogue. **Off** disables all automatic subtitles, including forced tracks.
 
 Connected accounts sync language preferences and subtitle appearance. Offline mode has its own defaults. Results depend on the stream’s language and forced-track labels.
 
-While watching video, open **Tracks**. Select an audio track or choose **Off** under **Subtitles**. A number next to a language shows how many tracks are available. Open the language to see provider names and release details. A manual selection takes priority over results that arrive later. To prevent an addon from receiving automatic subtitle lookups, disable **Subtitles** in its import settings. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
+While watching video, open **Tracks**. Select an audio track or choose **Off** under **Subtitles**. A number next to a language shows how many tracks are available. Open the language to see provider names, release details, SDH and Forced indicators, and known subtitle formats. A manual selection takes priority over results that arrive later. To prevent an addon from receiving automatic subtitle lookups, disable **Subtitles** in its import settings. A check mark shows each current choice. On TV, use the D-pad and OK. **Back** closes the menu without changing playback. Captions and Audio Track keys also open the menu when Android forwards them.
 
 Choices stay with the open video through pause and resume when the same tracks remain available. Reopening a title or changing channels uses your saved defaults.
 
 ### Play a movie or episode with a subtitle file
 
-Select a movie or episode in **Library** or a Home row. Choose **Play with subtitle file** or **Resume with subtitle file**, then select a UTF-8 SRT or WebVTT document in the Android file picker. Some TVs have no document picker. Cancelling or choosing an unreadable file leaves you in the library.
+Select a movie or episode in **Library** or a Home row. Choose **Play with subtitle file** or **Resume with subtitle file**, then select a UTF-8 SRT, WebVTT, ASS or SSA document or a Blu-ray PGS/SUP file in the Android file picker. Some TVs have no document picker. Cancelling or choosing an unreadable file leaves you in the library.
 
-The file takes precedence over your subtitle defaults for this viewing, even when the default is **Off**. Open **Tracks** to switch to embedded subtitles, turn them off or select **SRT file** or **WebVTT file** again. Your subtitle size and style still apply.
+The file takes precedence over your subtitle defaults for this viewing, even when the default is **Off**. Open **Tracks** to switch to embedded subtitles, turn them off or select your file again. PGS subtitles contain images with fixed lettering. ASS/SSA support follows Media3 and may simplify complex positioning, effects and fonts.
 
-Nuvora keeps one file in memory while this title is open. It never uploads the file or saves its location. After leaving the player or restarting the app, choose the file again. Files can contain up to 1 MiB and 5,000 timed captions.
+Nuvora keeps one file in memory while this title is open. It never uploads the file or saves its location. After leaving the player or restarting the app, choose the file again. Text files can contain up to 1 MiB and 5,000 timed captions. PGS/SUP files can contain up to 48 MiB and 20,000 display sets.
 
 ### Adjust subtitle appearance on Android
 
@@ -457,7 +465,7 @@ While watching live TV, select **Playback options** for these actions.
 - **Background audio** keeps the audio playing when you leave the app. It requires an active audio track. Radio has its own **Background audio** button. Reopen Nuvora to return to the player. Use the system playback controls to stop listening or choose **Turn off background audio** in Nuvora before leaving. The choice lasts for this play only. Closing the task ends playback.
 - **Choose backup stream** opens the current channel list. Select **Playlists and groups** to browse another playlist, search its groups, or choose **All channels** or **Favorites**. Selecting a feed saves it on this device for the current channel and account without interrupting playback. Nuvora checks that the backup is still available in the chosen list before switching. Each failure can trigger one switch, even when two channels point to each other. **Remove backup stream** clears the choice.
 
-Multiview needs two available decoders and two authorized connections. Each player takes a separate account slot, including during buffering. For two channels on the same origin, both must declare capacity for at least two streams. Only one portal channel can be open. A denied second start leaves the original playing. Picture-in-picture and background listening use one player.
+Multiview needs two available decoders and two authorized connections. Each player takes a separate account slot, including during buffering. Each configured connection has its own allowance, even on the same server. Playlists assigned through one connection share its allowance. Two single-stream connections can each supply one channel. Select the intended playlist under **Playlists and groups** if multiple lists contain the channel. Only one portal channel can be open. A denied second start leaves the original playing. Picture-in-picture and background listening use one player.
 
 From **Home → Settings**, choose **Playback defaults → Live buffer**. Save for the next channel or radio station.
 

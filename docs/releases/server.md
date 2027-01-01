@@ -4,7 +4,7 @@
 
 My goal for the Rust rewrite was to cut server memory use by 25%. In the largest import test, **peak memory fell by 85.3%**, from 347 MiB to just 51 MiB.
 
-Android beta 4 remains compatible. Connect protocol 4 and sync version 5 are unchanged. The server migrates PostgreSQL to schema 59 and adds indexed movie and episode lookups. On first start after an update it [refreshes assigned server-managed libraries](../catalog-performance.md#automatic-library-upgrades) once in the background, including those without timers. For an older managed library it downloads a fresh copy, verifies it and switches before clearing old rows. Allow room for both copies. Saved activity stays with the profile. Device-only matches for untouched titles may need to be set again. Small managed library changes update individual entries, and connected Android guides can display channels while the exact count loads. The Android build from the same checkout uses these lookups and places a 45-second limit on the whole source check.
+Android beta 4 remains compatible. Connect protocol 4 is unchanged. Sync version 6 adds release and subtitle priorities. The server migrates PostgreSQL to schema 61 and adds indexed movie and episode lookups. On first start after an update it [refreshes assigned server-managed libraries](../catalog-performance.md#automatic-library-upgrades) once in the background, including those without timers. For an older managed library it downloads a fresh copy, verifies it and switches before clearing old rows. Allow room for both copies. Saved activity stays with the profile. Device-only matches for untouched titles may need to be set again. Small managed library changes update individual entries, and connected Android guides can display channels while the exact count loads. The Android build from the same checkout uses these lookups and places a 45-second limit on the whole source check.
 
 In a separate local test of one million synthetic Xtream titles, a fresh import took a median **12.79 seconds**. The source picker took **10.67 ms p95** during repeated edits with 16 simulated viewers. Provider download time and server load affect both results.
 
@@ -37,7 +37,7 @@ In a separate eight-hour test, simulated viewers started 13,775 playback session
 
 The entire server now runs in Rust. A single executable serves the Dashboard and web bundle, manages playback and reads signed SMB shares. Both Linux images (amd64 and arm64) ship without Node.js or Java.
 
-Compatibility tests cover the 174 beta 4 operations and the catalog lookup, guide count and personal M3U comparison extensions. The schema 59 upgrade and rollback checks preserve sessions, grants and playback activity.
+Compatibility tests cover the 174 beta 4 operations and the catalog lookup, guide count, personal M3U comparison and background refresh extensions. The schema 59 upgrade and rollback checks preserve sessions, grants and playback activity.
 
 ## Upgrade from server beta 4
 
