@@ -119,7 +119,7 @@ async fn me(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     let mut user = current(&app, &h).await?;
     for fields in [
         nuvora_core::compatibility(),
-        json!({"familyVersion":2,"guideArtwork":true,"guideCountsVersion":1,"bufferedPause":true,"catalogVersion":4,"playlistDeltaVersion":1,"syncVersion":6}),
+        json!({"familyVersion":2,"guideArtwork":true,"guideCountsVersion":1,"bufferedPause":true,"catalogVersion":4,"playlistDeltaVersion":1,"syncVersion":7}),
     ] {
         user.as_object_mut()
             .unwrap()

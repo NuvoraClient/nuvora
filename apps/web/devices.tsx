@@ -140,7 +140,15 @@ function PairCode() {
   );
 }
 
-function DeviceList({ member, reload }: { member?: Account; reload: () => void }) {
+function DeviceList({
+  member,
+  reload,
+  format = (date) => date.toLocaleString(),
+}: {
+  format?: (date: Date) => string;
+  member?: Account;
+  reload: () => void;
+}) {
   const path = member ? `users/${member.id}/devices` : "devices";
   const [devices, setDevices] = useState<Device[]>();
   const [error, setError] = useState("");
@@ -255,8 +263,8 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
             {!d.client && <small>{d.device}</small>}
             <VersionDetails device={d} />
             {member && <Remind devices={[d]} refresh={reload} />}
-            <span>Signed in {new Date(d.started).toLocaleString()}</span>
-            <span>Expires {new Date(d.expires).toLocaleString()}</span>
+            <span>Signed in {format(new Date(d.started))}</span>
+            <span>Expires {format(new Date(d.expires))}</span>
           </div>
           {!member && editing !== d.id && (
             <button
@@ -335,7 +343,15 @@ function DeviceList({ member, reload }: { member?: Account; reload: () => void }
   );
 }
 
-export function Devices({ member, children }: { member?: Account; children?: ReactNode }) {
+export function Devices({
+  member,
+  children,
+  format,
+}: {
+  format?: (date: Date) => string;
+  member?: Account;
+  children?: ReactNode;
+}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState(false);
@@ -365,7 +381,12 @@ export function Devices({ member, children }: { member?: Account; children?: Rea
         {open && children}
         {open && !member && <PairCode />}
         {open && (
-          <DeviceList member={member} key={version} reload={() => setVersion((n) => n + 1)} />
+          <DeviceList
+            member={member}
+            format={format}
+            key={version}
+            reload={() => setVersion((n) => n + 1)}
+          />
         )}
       </dialog>
     </>

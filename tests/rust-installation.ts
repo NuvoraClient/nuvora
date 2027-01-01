@@ -81,12 +81,14 @@ export async function rustInstallation(t: TestContext, archiveMiB?: number) {
     body?: object | string,
     status = 200,
     method = body ? "POST" : "GET",
+    headers: Record<string, string> = {},
   ) {
     const res = await fetch(base + "/api/" + path, {
       method,
       headers: {
         cookie,
         "x-nuvora": "1",
+        ...headers,
         "content-type": typeof body === "string" ? "text/plain" : "application/json",
       },
       body: typeof body === "string" ? body : JSON.stringify(body),

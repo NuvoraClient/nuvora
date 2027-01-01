@@ -1271,17 +1271,40 @@
   background: transparent;
   padding: 0;
 }
+.dash-clock {
+  display: grid;
+  gap: 4px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.dash-clock select {
+  width: 100%;
+  min-width: 0;
+}
 .refresh-time {
-  display: block;
+  color: var(--muted);
   font-size: 0.875rem;
   margin-top: 0.5rem;
 }
-.refresh-time time {
+.refresh-time .job-timestamp {
   display: inline-block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.job-timestamp summary {
+  list-style: none;
+  cursor: pointer;
   color: var(--text);
+  font-weight: 500;
+}
+.job-timestamp time {
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 3px;
 }
 @media (max-width: 560px) {
-  .refresh-time time {
+  .refresh-time .job-timestamp {
     display: block;
   }
 }
@@ -1290,4 +1313,25 @@
   width: 100%;
   margin-top: 0.4rem;
   accent-color: var(--accent);
+}
+
+.schedule-slot {
+  margin-top: 12px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.schedule-slot .schedule-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(82px, 100%), 1fr));
+}
+.schedule-editor .schedule-action {
+  margin: 8px 8px 0 0;
+  color: var(--highlight);
+}
+.schedule-editor small span {
+  display: block;
+  margin-top: 4px;
+}
+.schedule-editor small[role="alert"] {
+  color: var(--text);
+  font-weight: bold;
 }

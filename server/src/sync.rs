@@ -130,6 +130,16 @@ async fn read(
         return Err(RELOAD);
     }
     let mut records=sqlx::query_scalar::<_,Value>("SELECT row_to_json(r) FROM (SELECT name,data AS value,revision FROM sync_records WHERE owner=$1 AND revision>$2 ORDER BY revision LIMIT 51) r").bind(s.owner).bind(q.after as i32).fetch_all(&mut *s.tx).await?;
+    if !crate::connections::flexible(&h) {
+        for row in &mut records {
+            if row["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("refresh:"))
+            {
+                crate::connections::legacy(&mut row["value"], true);
+            }
+        }
+    }
     let more = records.len() > 50;
     if more {
         records.pop();
@@ -140,7 +150,7 @@ async fn read(
         .execute(&mut *s.tx)
         .await?;
     let (defaults, locks) = effective(&mut s.tx, s.owner).await?;
-    s.finish(json!({"epoch":epoch.to_string(),"syncVersion":6,"cursor":cursor,"records":records,"more":more,"defaults":defaults,"locks":locks})).await
+    s.finish(json!({"epoch":epoch.to_string(),"syncVersion":7,"cursor":cursor,"records":records,"more":more,"defaults":defaults,"locks":locks})).await
 }
 
 #[derive(Deserialize)]
@@ -272,7 +282,9 @@ async fn push(State(app): State<Shared>, h: HeaderMap, Body(body): Body<Value>) 
             results.push(seen);
             continue;
         }
-        let result = s.apply(&e, &locks, &mut cursor).await?;
+        let result = s
+            .apply(&e, &locks, &mut cursor, crate::connections::flexible(&h))
+            .await?;
         if writer.is_none() {
             sqlx::query("INSERT INTO sync_receipts(owner,operation,result) VALUES($1,$2,$3)")
                 .bind(s.owner)
@@ -303,7 +315,13 @@ async fn push(State(app): State<Shared>, h: HeaderMap, Body(body): Body<Value>) 
 }
 
 impl Session {
-    async fn apply(&mut self, e: &Edit, locks: &Value, cursor: &mut i32) -> ApiResult<Value> {
+    async fn apply(
+        &mut self,
+        e: &Edit,
+        locks: &Value,
+        cursor: &mut i32,
+        flexible: bool,
+    ) -> ApiResult<Value> {
         let owner = self.owner;
         let name = e.name.as_str();
         let value = &e.value;
@@ -339,7 +357,11 @@ impl Session {
                 .bind(owner)
                 .fetch_optional(&mut *self.tx)
                 .await?
-                .is_none()
+                .is_none();
+            if !flexible && !locked && old.is_some() {
+                locked=sqlx::query("SELECT 1 FROM sync_records WHERE owner=$1 AND name=$2 AND ((data->'schedule') ?| array['slots','intervalMinutes'] OR (data->'guideSchedule') ?| array['slots','intervalMinutes'])")
+                    .bind(owner).bind(name).fetch_optional(&mut *self.tx).await?.is_some();
+            }
         }
         let compare = deleted
             || matches!(kind, "vault" | "watch" | "episode" | "dismissed")
@@ -430,6 +452,8 @@ struct Lease {
     hours: i32,
     #[serde(default, deserialize_with = "optional")]
     scheduled: Option<i64>,
+    #[serde(default, rename = "intervalMinutes", deserialize_with = "optional")]
+    interval_minutes: Option<i32>,
 }
 async fn lease(State(app): State<Shared>, h: HeaderMap, Body(v): Body<Value>) -> ApiResult {
     let bad = || Error(400, "Invalid refresh request");
@@ -438,6 +462,8 @@ async fn lease(State(app): State<Shared>, h: HeaderMap, Body(v): Body<Value>) ->
         || !matches!(q.kind.as_str(), "guide" | "playlist")
         || !matches!(q.action.as_str(), "claim" | "done" | "release")
         || !(0..=24).contains(&q.hours)
+        || q.interval_minutes
+            .is_some_and(|m| !(15..=43200).contains(&m) || q.scheduled.is_some())
         || q.scheduled
             .is_some_and(|n| !(0..=253402300799).contains(&n))
     {
@@ -459,11 +485,38 @@ async fn lease(State(app): State<Shared>, h: HeaderMap, Body(v): Body<Value>) ->
             .bind(q.playlist).bind(q.kind).bind(s.device).bind(q.action=="done").execute(&mut *s.tx).await?;
         return s.finish(json!({"granted":false})).await;
     }
+    let key = if q.kind == "guide" {
+        "guideSchedule"
+    } else {
+        "schedule"
+    };
+    let saved = sqlx::query_scalar::<_, Value>(
+        "SELECT data->$3::text FROM sync_records WHERE owner=$1 AND name=$2 AND data ? $3::text",
+    )
+    .bind(s.owner)
+    .bind(format!("refresh:{}", q.playlist))
+    .bind(key)
+    .fetch_optional(&mut *s.tx)
+    .await?;
+    if let Some(plan) = saved.filter(crate::connections::extended)
+        && (!crate::connections::flexible(&h)
+            || plan.get("slots").is_some() != q.scheduled.is_some()
+            || plan["intervalMinutes"].as_i64() != q.interval_minutes.map(i64::from))
+    {
+        return s.finish(json!({"granted":false})).await;
+    }
+    // Wall-clock claims are deduplicated by occurrence. A late completion
+    // covers missed slots but must not suppress the next distinct slot.
+    let minutes = if q.scheduled.is_some() && crate::connections::flexible(&h) {
+        0
+    } else {
+        q.interval_minutes.unwrap_or(q.hours * 60)
+    };
     let granted = sqlx::query(include_str!("sql/sync-lease.sql"))
         .bind(q.playlist)
         .bind(&q.kind)
         .bind(s.device)
-        .bind(q.hours)
+        .bind(minutes)
         .bind(q.scheduled)
         .fetch_optional(&mut *s.tx)
         .await?

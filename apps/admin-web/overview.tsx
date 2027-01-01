@@ -2,6 +2,7 @@ import { Activity, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ServerOverview } from "../../core/overview.ts";
 import { api, message } from "../../packages/api/client.ts";
+import { dashboardTime } from "./clock.tsx";
 import { RefreshProgress, useRefreshJobs } from "./refresh-progress.tsx";
 
 function size(bytes: number) {
@@ -81,7 +82,7 @@ function Snapshot({ data }: { data: ServerOverview }) {
                 : { "Entries awaiting cleanup": upgrade.cleanupEntries }),
             }}
           />
-          {upgrade.nextRetry && <p>Next retry · {new Date(upgrade.nextRetry).toLocaleString()}</p>}
+          {upgrade.nextRetry && <p>Next retry · {dashboardTime(new Date(upgrade.nextRetry))}</p>}
           {upgrade.failed > 0 && (
             <p role="alert">
               Some libraries could not update. Check the connection and storage, then refresh the
@@ -196,7 +197,9 @@ function Readings() {
           ) : data ? (
             <>
               Updated{" "}
-              <time dateTime={data.sampledAt}>{new Date(data.sampledAt).toLocaleTimeString()}</time>
+              <time dateTime={data.sampledAt}>
+                {dashboardTime(new Date(data.sampledAt), false)}
+              </time>
             </>
           ) : (
             "No readings"

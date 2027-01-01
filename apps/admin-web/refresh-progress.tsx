@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, message } from "../../packages/api/client.ts";
+import { Timestamp } from "./clock.tsx";
 
 const nextLabel = {
   library: "Next library refresh",
@@ -8,15 +9,6 @@ const nextLabel = {
   assignment: "Next profile sync",
   retry: "Next retry",
 };
-const localTime = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "long",
-});
-
-function Timestamp({ value }: { value: string }) {
-  return <time dateTime={value}>{localTime.format(new Date(value))}</time>;
-}
-
 export type RefreshJob = {
   connection: number;
   label: string;
@@ -117,18 +109,18 @@ export function RefreshProgress({ job }: { job: RefreshJob }) {
         />
       )}
       {job.finishedAt && (
-        <small className="refresh-time">
+        <div className="refresh-time">
           Finished <Timestamp value={job.finishedAt} />
-        </small>
+        </div>
       )}
       {!busy(job) && job.nextRunKind && (
-        <small className="refresh-time">
+        <div className="refresh-time">
           {nextLabel[job.nextRunKind]} {job.nextRunAt && <Timestamp value={job.nextRunAt} />}
           {job.dueNow && (job.nextRunAt ? " · Due now" : "due now")}
-        </small>
+        </div>
       )}
       {job.nextRunKind === null && !busy(job) && (
-        <small className="refresh-time">No automatic refresh scheduled</small>
+        <div className="refresh-time">No automatic refresh scheduled</div>
       )}
       {(job.state === "failed" || job.state === "retry") && (
         <p>

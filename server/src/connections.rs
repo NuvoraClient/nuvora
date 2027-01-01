@@ -45,20 +45,48 @@ const ADDRESS: Error = Error(
     "Check the provider and guide addresses. SMB requires administrator LAN approval.",
 );
 
+pub(crate) fn flexible(headers: &HeaderMap) -> bool {
+    headers.get("X-Nuvora-Schedules").is_some_and(|v| v == "2")
+}
+pub(crate) fn extended(plan: &Value) -> bool {
+    plan.get("slots").is_some() || plan.get("intervalMinutes").is_some()
+}
+// Old devices interpret the numeric marker as a repeating hourly refresh.
+pub(crate) fn legacy(row: &mut Value, sync: bool) {
+    for (key, hours) in [
+        ("schedule", if sync { "playlist" } else { "hours" }),
+        ("guideSchedule", if sync { "guide" } else { "guideHours" }),
+    ] {
+        if extended(&row[key]) {
+            if sync {
+                row.as_object_mut().unwrap().remove(key);
+            } else {
+                row[key] = Value::Null;
+            }
+            row[hours] = json!(0);
+        }
+    }
+}
+
 async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> ApiResult {
     if path.as_str().starts_with("/api/admin/") {
         admin(&app, &h).await?;
-        let rows = sqlx::query_scalar::<_, Value>(concat!(
+        let mut rows = sqlx::query_scalar::<_, Value>(concat!(
             "SELECT row_to_json(t) FROM (",
             include_str!("sql/connection-admin.sql"),
             ") t"
         ))
         .fetch_all(&app.db)
         .await?;
+        if !flexible(&h) {
+            for row in &mut rows {
+                legacy(row, false);
+            }
+        }
         return Ok(Json(rows).into_response());
     }
     let owner = scoped(&app, &h).await?.0;
-    let rows = sqlx::query_scalar::<_, Value>(concat!(
+    let mut rows = sqlx::query_scalar::<_, Value>(concat!(
         "SELECT row_to_json(t) FROM (",
         include_str!("sql/connection-list.sql"),
         ") t"
@@ -66,6 +94,14 @@ async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> Api
     .bind(owner)
     .fetch_all(&app.db)
     .await?;
+    if !flexible(&h) {
+        for row in &mut rows {
+            for key in ["libraryDue", "guideDue", "finishedAt"] {
+                row.as_object_mut().unwrap().remove(key);
+            }
+            legacy(row, false);
+        }
+    }
     Ok(Json(json!({"items":rows})).into_response())
 }
 #[derive(Deserialize)]
@@ -141,6 +177,9 @@ async fn update(
     if id <= 0 {
         return Err(CHECK);
     }
+    if data["scheduleOnly"] == true && flexible(&h) && path.as_str() == "/api/connections/{id}" {
+        return update_schedule(&app, &h, id, data).await;
+    }
     save(
         &app,
         &h,
@@ -150,15 +189,91 @@ async fn update(
     )
     .await
 }
+// A personal schedule edit must not replace credentials, detach players,
+// or make the current catalog look like it has never been refreshed.
+async fn update_schedule(app: &Shared, h: &HeaderMap, id: i32, data: Value) -> ApiResult {
+    let (actor, profile) = actor(app, h, false).await?;
+    let mut tx = app.db.begin().await?;
+    let (revision,kind,cipher,refreshed,guided)=sqlx::query_as::<_,(i32,String,String,Option<DateTime<Utc>>,Option<DateTime<Utc>>)>(
+        "SELECT revision,kind,secret,refreshed,guided FROM connections
+         WHERE id=$1 AND owner=$2 AND mode='full' AND (lease IS NULL OR lease<now() OR last_error IS NOT NULL) FOR UPDATE")
+        .bind(id).bind(profile).fetch_optional(&mut *tx).await?.ok_or(UNAVAILABLE)?;
+    if data["revision"] != revision {
+        return Err(Error(409, "Reload connection before editing"));
+    }
+    if metadata(&kind)
+        || kind == "addon"
+        || !data.as_object().ok_or(CHECK)?.keys().all(|k| {
+            matches!(
+                k.as_str(),
+                "scheduleOnly" | "revision" | "hours" | "guideHours" | "schedule" | "guideSchedule"
+            )
+        })
+    {
+        return Err(CHECK);
+    }
+    let pair = |hours: &str, key: &str, last: Option<DateTime<Utc>>| {
+        let n = data[hours]
+            .as_i64()
+            .filter(|v| (0..=24).contains(v))
+            .ok_or(CHECK)? as i32;
+        let plan = data.get(key).filter(|v| !v.is_null());
+        if plan.is_some_and(|p| n == 0 || !nuvora_core::sync::schedule(p)) {
+            return Err(CHECK);
+        }
+        let now = Utc::now();
+        let base = if plan.is_some_and(|p| p.get("intervalMinutes").is_some()) {
+            last.unwrap_or(now)
+        } else {
+            now
+        };
+        Ok((n, plan, after(plan, base)?))
+    };
+    let (hours, plan, next) = pair("hours", "schedule", refreshed)?;
+    let (guide_hours, guide, guide_next) = pair("guideHours", "guideSchedule", guided)?;
+    if guide_hours > 0 && kind != "xtream" && decrypt(app, &cipher)?.get("guide").is_none() {
+        return Err(CHECK);
+    }
+    sqlx::query("UPDATE connections SET hours=$2,refresh_schedule=$3,guide_hours=$4,guide_schedule=$5,
+      refresh_due=CASE WHEN hours=$2 AND refresh_schedule IS NOT DISTINCT FROM $3 THEN refresh_due ELSE $6 END,
+      guide_due=CASE WHEN guide_hours=$4 AND guide_schedule IS NOT DISTINCT FROM $5 THEN guide_due ELSE $7 END,
+      catalog_revision=coalesce(catalog_revision,revision),revision=revision+1 WHERE id=$1")
+        .bind(id).bind(hours).bind(plan).bind(guide_hours).bind(guide).bind(next).bind(guide_next)
+        .execute(&mut *tx).await?;
+    audit(&mut tx, actor, "connection_changed", actor, Some(id)).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":id,"revision":revision+1})).into_response())
+}
+
 pub fn due(plan: Option<&Value>) -> ApiResult<Option<DateTime<Utc>>> {
     after(plan, Utc::now())
 }
 pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateTime<Utc>>> {
     let Some(plan) = plan else { return Ok(None) };
+    if let Some(minutes) = plan["intervalMinutes"].as_i64() {
+        return Ok(Some(now + chrono::Duration::minutes(minutes)));
+    }
     let zone = plan["zone"]
         .as_str()
         .and_then(|v| v.parse::<chrono_tz::Tz>().ok())
         .ok_or(CHECK)?;
+    if let Some(times) = nuvora_core::sync::week_minutes(plan) {
+        let first = *times.first().ok_or(CHECK)?;
+        let mut time = DateTime::from_timestamp(now.timestamp() / 60 * 60 + 60, 0).ok_or(CHECK)?;
+        for _ in 0..48 * 16 {
+            let at = time.with_timezone(&zone);
+            let current = at.weekday().num_days_from_sunday() * 1440 + at.hour() * 60 + at.minute();
+            let next = times
+                .get(times.partition_point(|m| *m < current))
+                .copied()
+                .unwrap_or(first + 10080);
+            if next == current {
+                return Ok(Some(time));
+            }
+            time += chrono::Duration::minutes((next - current).min(30 - current % 30).into());
+        }
+        return Err(CHECK);
+    }
     let fields: Vec<_> = plan["cron"]
         .as_str()
         .ok_or(CHECK)?
@@ -268,6 +383,10 @@ async fn save(
         }
         if v["revision"] != revision || kind != service {
             return Err(Error(409, "Reload connection before editing"));
+        }
+        if !flexible(h) && sqlx::query("SELECT 1 FROM connections WHERE id=$1 AND ((refresh_schedule IS NOT NULL AND NOT (refresh_schedule ? 'cron')) OR (guide_schedule IS NOT NULL AND NOT (guide_schedule ? 'cron')))")
+            .bind(id).fetch_optional(&mut *tx).await?.is_some() {
+            return Err(Error(409,"Update the client to edit this refresh schedule"));
         }
         owner = previous;
         old_parts = Some(parts);
@@ -574,4 +693,28 @@ fn fractional_dst_preserves_the_next_matching_minute() {
             Some(expected.parse().unwrap())
         );
     }
+}
+
+#[test]
+fn weekly_times_cover_fractional_dst_and_interval_limits() {
+    for (minute, from, expected) in [
+        (165, "2026-10-03T15:15:00Z", "2026-10-03T15:45:00Z"),
+        (105, "2026-04-04T14:45:00Z", "2026-04-04T15:15:00Z"),
+    ] {
+        let plan = json!({"zone":"Australia/Lord_Howe","slots":[{"days":[0,1],"minute":minute}]});
+        assert!(nuvora_core::sync::schedule(&plan));
+        assert_eq!(
+            after(Some(&plan), from.parse().unwrap()).unwrap(),
+            Some(expected.parse().unwrap())
+        );
+    }
+    for n in [14, 15, 43200, 43201] {
+        assert_eq!(
+            nuvora_core::sync::schedule(&json!({"intervalMinutes":n})),
+            (15..=43200).contains(&n)
+        );
+    }
+    assert!(!nuvora_core::sync::schedule(
+        &json!({"zone":"UTC","slots":[{"days":[6],"minute":1439},{"days":[0],"minute":2}]})
+    ));
 }

@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Schedule } from "../../core/schedule.ts";
 import { ApiError, api, message } from "../../packages/api/client.ts";
+import { dashboardTime } from "./clock.tsx";
 import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 
 type Status = {
@@ -69,7 +70,7 @@ function fileDetails(name: string) {
   const [kind, time] = name.split("-");
   return {
     type: kind === "auto" ? "Automatic" : kind === "manual" ? "Manual" : "Recovery",
-    date: new Date(Number(time)).toLocaleString(),
+    date: dashboardTime(new Date(Number(time))),
   };
 }
 function download(name: string) {
@@ -208,7 +209,7 @@ export function Backups() {
                 ) : (
                   <small>
                     {plan.last
-                      ? "Last successful backup " + new Date(plan.last).toLocaleString()
+                      ? "Last successful backup " + dashboardTime(new Date(plan.last))
                       : "Waiting for first backup"}
                   </small>
                 ))}
@@ -519,7 +520,7 @@ function BackupEditor({
           {preview && (
             <>
               <p>
-                {new Date(preview.created).toLocaleString()} ·{" "}
+                {dashboardTime(new Date(preview.created))} ·{" "}
                 {preview.secrets
                   ? "Includes private connection details"
                   : "Sources need relinking on a clean server"}

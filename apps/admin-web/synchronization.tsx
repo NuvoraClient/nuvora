@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { DeviceVersion } from "../../core/releases.ts";
 import { api, message } from "../../packages/api/client.ts";
 import { Remind, VersionDetails } from "../web/device-version.tsx";
+import { dashboardTime } from "./clock.tsx";
 
 type Device = DeviceVersion & {
   id: number;
@@ -72,7 +73,7 @@ export function Synchronization() {
             <Remind devices={[d]} refresh={() => void run(refresh)} />
             <p>
               {d.synced
-                ? "Last contact " + new Date(d.synced).toLocaleString()
+                ? "Last contact " + dashboardTime(new Date(d.synced))
                 : "Waiting for first sync"}
             </p>
           </section>

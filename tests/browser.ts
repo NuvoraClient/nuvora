@@ -285,14 +285,19 @@ try {
   await passphrase.fill(archivePass);
   await admin.getByLabel("Keep copies").fill("3");
   await admin.getByRole("combobox", { name: "Repeat" }).selectOption("time");
-  await admin.getByLabel("Run at").fill("04:45");
+  await admin.getByRole("combobox", { name: "Hour", exact: true }).selectOption("4");
+  await admin.getByRole("combobox", { name: "Minute", exact: true }).selectOption("45");
   await admin.getByRole("button", { name: "Weekdays" }).click();
   await admin.getByRole("button", { name: "Save schedule" }).click();
   await backups.getByText(/Mon, Tue, Wed, Thu, Fri at 04:45 .*Keep 3/).waitFor();
   await capture(admin, "backups");
   await backups.getByRole("button", { name: "Edit schedule" }).click();
   assert.equal(await admin.getByLabel("Keep copies").inputValue(), "3");
-  assert.equal(await admin.getByLabel("Run at").inputValue(), "04:45");
+  assert.equal(await admin.getByRole("combobox", { name: "Hour", exact: true }).inputValue(), "4");
+  assert.equal(
+    await admin.getByRole("combobox", { name: "Minute", exact: true }).inputValue(),
+    "45",
+  );
   assert.equal(
     await admin.getByRole("button", { name: "Sun", exact: true }).getAttribute("aria-pressed"),
     "false",
@@ -1071,19 +1076,46 @@ try {
   await family.getByText("Setting updated").waitFor();
   await family.getByRole("button", { name: "Close", exact: true }).click();
   await admin.getByRole("button", { name: "Connections", exact: true }).click();
+  const dashboardClock = admin.getByRole("combobox", { name: "Time format", exact: true });
+  assert.equal(await dashboardClock.inputValue(), "Automatic");
+  await dashboardClock.selectOption("AM/PM");
+  assert.equal(await admin.evaluate(() => localStorage.getItem("nuvora.dashboard.clock")), "AM/PM");
   const services = admin.getByRole("dialog", { name: "Connections" });
   await admin.getByRole("button", { name: "Add connection" }).click();
   const provider = services.getByLabel("Provider");
   await services.getByText("Import content").waitFor();
   await services.getByText("Refresh schedule", { exact: true }).click();
+  await services.getByLabel("Repeat").selectOption("interval");
+  await services.getByRole("combobox", { name: "Unit", exact: true }).selectOption("1");
+  await services.getByLabel("Every", { exact: true }).fill("35");
+  assert.deepEqual(JSON.parse(await services.locator("[name=schedule]").inputValue()), {
+    intervalMinutes: 35,
+  });
   await services.getByLabel("Repeat").selectOption("time");
-  await services.getByLabel("Run at").fill("04:15");
+  await services.getByRole("combobox", { name: "AM/PM", exact: true }).selectOption("PM");
+  await services.getByRole("combobox", { name: "Hour", exact: true }).selectOption("4");
+  await services.getByRole("combobox", { name: "Minute", exact: true }).selectOption("15");
   await services.getByRole("button", { name: "Weekdays" }).click();
-  await services.getByText(/Next run/).waitFor();
+  await services
+    .getByText(/Next run/)
+    .first()
+    .waitFor();
+  await services.getByRole("button", { name: "Add time" }).click();
+  const additional = services.locator(".schedule-slot").last();
+  await additional.getByRole("combobox", { name: "Hour", exact: true }).selectOption("4");
+  await services.getByText(/Leave at least 15 minutes/).waitFor();
+  await additional.getByRole("button", { name: "Weekends" }).click();
+  await services.getByText(/Leave at least 15 minutes/).waitFor({ state: "detached" });
+  await additional.getByRole("combobox", { name: "Hour", exact: true }).selectOption("9");
+  await additional.getByRole("combobox", { name: "AM/PM", exact: true }).selectOption("AM");
+  assert.equal(await services.locator(".schedule-editor").first().locator("small span").count(), 3);
+  const editorViewport = admin.viewportSize()!;
+  await admin.setViewportSize({ width: editorViewport.width, height: 1180 });
   await services
     .locator(".refresh-settings")
     .evaluate((el) => el.scrollIntoView({ block: "center" }));
   await capture(admin, "refresh-editor");
+  await admin.setViewportSize(editorViewport);
   await provider.selectOption("webdav");
   assert.equal(await services.getByLabel("Routing").count(), 0);
   assert.equal(await services.locator("[name=key]").count(), 0);
@@ -1193,7 +1225,10 @@ try {
   await services.getByText("Refresh schedule", { exact: true }).click();
   const guideSchedule = services.getByRole("group", { name: "Programme guide" });
   await guideSchedule.getByLabel("Repeat").selectOption("time");
-  await guideSchedule.getByLabel("Run at").fill("05:05");
+  await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).selectOption("5");
+  await guideSchedule.getByRole("combobox", { name: "Minute", exact: true }).selectOption("5");
+  await guideSchedule.getByRole("button", { name: "Add time" }).click();
+  await guideSchedule.getByRole("button", { name: "Weekends" }).last().click();
   await services.getByRole("button", { name: "Save connection" }).click();
   await services.getByText("Connection saved").waitFor();
   assert.equal(await firstSource.count(), 0);
@@ -1206,7 +1241,19 @@ try {
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("[name=mac]").count(), 0);
   await services.getByText("Refresh schedule", { exact: true }).click();
-  assert.equal(await guideSchedule.getByLabel("Run at").inputValue(), "05:05");
+  assert.equal(await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).count(), 2);
+  assert.equal(
+    await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).last().inputValue(),
+    "6",
+  );
+  assert.equal(
+    await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).first().inputValue(),
+    "5",
+  );
+  assert.equal(
+    await guideSchedule.getByRole("combobox", { name: "Minute", exact: true }).first().inputValue(),
+    "5",
+  );
   await services.getByLabel("Replace address and credentials", { exact: true }).check();
   assert.equal(
     await services.getByLabel("Registered MAC address", { exact: true }).inputValue(),
@@ -1250,8 +1297,19 @@ try {
   await admin.getByLabel("Search connections").fill("guide");
   await admin.getByRole("button", { name: "Manage Family guide" }).click();
   await services.getByRole("button", { name: "Retry refresh" }).waitFor();
-  const completedTime = services.getByText(/^Finished /).locator("time");
-  const scheduledTime = services.getByText(/^Next library refresh/).locator("time");
+  const completedTime = services
+    .locator(".refresh-time")
+    .filter({ hasText: /^Finished / })
+    .locator("time");
+  const scheduledTime = services
+    .locator(".refresh-time")
+    .filter({ hasText: /^Next library refresh/ })
+    .locator("time");
+  assert.match(await completedTime.innerText(), /^Today at /);
+  assert.match(await completedTime.innerText(), / (AM|PM)$/);
+  await completedTime.click();
+  await services.locator(".job-timestamp[open] span").waitFor();
+  await completedTime.click();
   const finishedAt = await completedTime.getAttribute("datetime");
   const nextRunAt = await scheduledTime.getAttribute("datetime");
   assert.ok(finishedAt && nextRunAt && Date.parse(nextRunAt) > Date.parse(finishedAt));
@@ -1260,6 +1318,7 @@ try {
   await services.getByRole("button", { name: "Close", exact: true }).click();
   const openOverview = admin.getByRole("button", { name: "Overview", exact: true });
   if (!(await openOverview.isVisible())) await tools.click();
+  await dashboardClock.selectOption("24-hour");
   await openOverview.click();
   const activity = overview
     .locator("div")
@@ -1269,19 +1328,22 @@ try {
     .last();
   assert.equal(
     await activity
-      .getByText(/^Finished /)
+      .locator(".refresh-time")
+      .filter({ hasText: /^Finished / })
       .locator("time")
       .getAttribute("datetime"),
     finishedAt,
   );
   assert.equal(
     await activity
-      .getByText(/^Next library refresh/)
+      .locator(".refresh-time")
+      .filter({ hasText: /^Next library refresh/ })
       .locator("time")
       .getAttribute("datetime"),
     nextRunAt,
   );
   assert.ok(await overview.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth));
+  assert.match(await activity.locator(".refresh-time time").first().innerText(), /at \d{2}:\d{2}$/);
   await capture(admin, "refresh-overview-mobile");
   await admin.keyboard.press("Escape");
   await admin.getByRole("button", { name: "Manage Family guide" }).click();

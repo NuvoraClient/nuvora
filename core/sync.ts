@@ -3,7 +3,7 @@ import { configurable, customization } from "./customization.ts";
 import { scheduleRule } from "./schedule.ts";
 import { themes } from "./settings.ts";
 
-export const syncVersion = 6;
+export const syncVersion = 7;
 export const releaseTypes = [
   "Remux",
   "Blu-ray",
@@ -32,6 +32,7 @@ const sourceKey = z
     /^(?:PLAYLIST:(?:playlist|connection|direct)-[1-9]\d{0,9}|ADDON:(?:server-[1-9]\d{0,9}|[A-Za-z0-9+/]{43}=)|(?:SERVER|CLOUD|FOLDER):(?:(?:connection|direct)-[1-9]\d{0,9})?)$/,
   );
 export const portable = {
+  clockFormat: z.enum(["Automatic", "AM/PM", "24-hour"]),
   metadataProvider: z
     .string()
     .regex(

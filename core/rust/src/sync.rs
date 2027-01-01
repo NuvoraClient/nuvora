@@ -40,14 +40,40 @@ fn unique<'a>(items: impl Iterator<Item = &'a str>) -> bool {
 pub fn schedule(value: &Value) -> bool {
     static RULE: LazyLock<Validator> =
         LazyLock::new(|| jsonschema::validator_for(&SCHEMA["schedule"]).unwrap());
-    RULE.is_valid(value)
-        && value["zone"]
+    if !RULE.is_valid(value) {
+        return false;
+    }
+    if value.get("intervalMinutes").is_some() {
+        return true;
+    }
+    if let Some(times) = week_minutes(value) {
+        return value["zone"]
             .as_str()
             .is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok())
+            && times.windows(2).all(|pair| pair[1] - pair[0] >= 15)
+            && times
+                .first()
+                .zip(times.last())
+                .is_some_and(|(a, b)| a + 10080 - b >= 15);
+    }
+    value["zone"]
+        .as_str()
+        .is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok())
         && value["cron"]
             .as_str()
             .and_then(|s| s.split(' ').nth(4))
             .is_some_and(|s| unique(s.split(',')))
+}
+pub fn week_minutes(plan: &Value) -> Option<Vec<u32>> {
+    let mut times = Vec::new();
+    for slot in plan.get("slots")?.as_array()? {
+        let minute = slot["minute"].as_u64()?;
+        for day in slot["days"].as_array()? {
+            times.push((day.as_u64()? * 1440 + minute) as u32);
+        }
+    }
+    times.sort_unstable();
+    Some(times)
 }
 fn safe(s: &str) -> bool {
     !s.contains("://") && !s.contains('\0')

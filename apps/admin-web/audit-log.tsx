@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, message } from "../../packages/api/client.ts";
+import { dashboardTime } from "./clock.tsx";
 import { DirectorySearch } from "./directory.tsx";
 
 interface AuditEntry {
@@ -165,7 +166,7 @@ export function AuditLog() {
                     </small>
                   </div>
                   <time dateTime={entry.created}>
-                    {new Date(entry.created).toLocaleTimeString()}
+                    {dashboardTime(new Date(entry.created), false)}
                   </time>
                 </li>
               );

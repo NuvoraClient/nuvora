@@ -177,10 +177,6 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
     }
     let playlist = force || row.try_get("playlist_due")?;
     let guide = force || row.try_get("guide_needed")?;
-    let next = due(row
-        .try_get::<Option<Value>, _>("refresh_schedule")?
-        .as_ref())?;
-    let guided = due(row.try_get::<Option<Value>, _>("guide_schedule")?.as_ref())?;
     let mut targets = vec![];
     let mut guides = vec![];
     let started = std::time::Instant::now();
@@ -221,6 +217,11 @@ async fn execute(app: Shared, id: i32, test: bool, force: bool) -> ApiResult {
             "Refresh failed"
         }
     });
+    // Skip occurrences missed during a long import. Anchor intervals at completion.
+    let next = due(row
+        .try_get::<Option<Value>, _>("refresh_schedule")?
+        .as_ref())?;
+    let guided = due(row.try_get::<Option<Value>, _>("guide_schedule")?.as_ref())?;
     sqlx::query("UPDATE connections SET refresh_finished=now(),lease=CASE WHEN $3::text IS NULL THEN NULL ELSE now()+interval '5 minutes' END,last_error=$3,
         refreshed=CASE WHEN $4 THEN now() ELSE refreshed END,refresh_due=CASE WHEN $4 THEN $5 ELSE refresh_due END,
         guided=CASE WHEN $6 THEN now() ELSE guided END,guide_due=CASE WHEN $6 THEN $7 ELSE guide_due END WHERE id=$1 AND revision=$2")

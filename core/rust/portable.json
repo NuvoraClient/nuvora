@@ -1,5 +1,9 @@
 {
   "rules": {
+    "clockFormat": {
+      "type": "string",
+      "enum": ["Automatic", "AM/PM", "24-hour"]
+    },
     "metadataProvider": {
       "type": "string",
       "pattern": "^(?:auto|cinemeta|managed:[1-9]\\d{0,9}|addon:(?:server-[1-9]\\d{0,9}|[A-Za-z0-9+/]{43}=))$"
@@ -811,7 +815,7 @@
       "reverse",
       "wrap"
     ],
-    "General": ["language", "small", "rows", "tabs"],
+    "General": ["clockFormat", "language", "small", "rows", "tabs"],
     "Theme": ["theme"],
     "Sources": [
       "metadataProvider",
@@ -855,19 +859,74 @@
   },
   "schedule": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "cron": {
-        "type": "string",
-        "pattern": "^([0-9]|[1-5][0-9]) (\\*|[0-9]|1[0-9]|2[0-3]) \\* \\* (\\*|[0-6](?:,[0-6]){0,6})$"
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "pattern": "^([0-9]|[1-5][0-9]) (\\*|[0-9]|1[0-9]|2[0-3]) \\* \\* (\\*|[0-6](?:,[0-6]){0,6})$"
+          },
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": ["cron", "zone"],
+        "additionalProperties": false
       },
-      "zone": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 80
+      {
+        "type": "object",
+        "properties": {
+          "intervalMinutes": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 43200
+          }
+        },
+        "required": ["intervalMinutes"],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "slots": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "minute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                },
+                "days": {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  }
+                }
+              },
+              "required": ["minute", "days"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["zone", "slots"],
+        "additionalProperties": false
       }
-    },
-    "required": ["cron", "zone"],
-    "additionalProperties": false
+    ]
   }
 }

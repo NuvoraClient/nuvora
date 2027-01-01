@@ -155,7 +155,7 @@ export const customization = {
 };
 export const sections: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(categories).map(([k, v]) => [k, Object.keys(v)])),
-  General: ["language", "small", "rows", "tabs"],
+  General: ["clockFormat", "language", "small", "rows", "tabs"],
   Theme: ["theme"],
   Sources: [
     "metadataProvider",

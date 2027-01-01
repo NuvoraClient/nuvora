@@ -1,6 +1,7 @@
 import { Archive, Cable, ContactRound, History, Menu, Palette, Users, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "../../core/accounts.ts";
+import { type ClockFormat, clockFormats } from "../../core/clock.ts";
 import type { Account } from "../../core/media.ts";
 import { themeNames, themes } from "../../core/settings.ts";
 import { api, message } from "../../packages/api/client.ts";
@@ -9,6 +10,7 @@ import { Devices } from "../web/devices.tsx";
 import { AccountDirectory } from "./account-directory.tsx";
 import { AuditLog } from "./audit-log.tsx";
 import { Backups } from "./backups.tsx";
+import { dashboardTime, useDashboardClock } from "./clock.tsx";
 import { DeviceLimit } from "./device-limit.tsx";
 import { Avatar, DirectoryRow, names, PageHeader } from "./directory.tsx";
 import { Family } from "./family.tsx";
@@ -28,6 +30,7 @@ export function Dashboard({
   initialPage: "Users" | "Connections";
 }) {
   const [version, setVersion] = useState(0);
+  const clock = useDashboardClock();
   const [created, setCreated] = useState(0);
   const refreshAccounts = useCallback(() => setVersion((v) => v + 1), []);
   const [error, setError] = useState("");
@@ -132,6 +135,17 @@ export function Dashboard({
         </div>
         <div className="dash-nav dash-tools" id="server-tools" data-open={tools}>
           <div className="dash-label">Customization</div>
+          <label className="dash-clock">
+            Time format
+            <select
+              value={clock.format}
+              onChange={(e) => clock.change(e.target.value as ClockFormat)}
+            >
+              {clockFormats.map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+          </label>
           <SettingsTemplates />
           <button type="button" onClick={() => theme.current?.showModal()}>
             <Palette />
@@ -216,7 +230,7 @@ export function Dashboard({
                       <p>Use the Devices button in the header to manage your own sessions.</p>
                     ) : (
                       <div className="account-actions">
-                        <Devices member={user}>
+                        <Devices member={user} format={dashboardTime}>
                           <DeviceLimit member={user} saved={refreshAccounts} />
                           <DeviceLimit playback member={user} saved={refreshAccounts} />
                         </Devices>

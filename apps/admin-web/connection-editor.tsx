@@ -12,6 +12,7 @@ import {
   routing,
 } from "../../core/connections.ts";
 import { api } from "../../packages/api/client.ts";
+import { dashboardTime } from "./clock.tsx";
 import { type Profile, type Run, single } from "./family-fields.ts";
 import {
   ProviderFields,
@@ -595,7 +596,7 @@ export function ConnectionEditor({
                 <p>
                   {service.lastError ??
                     (service.refreshed
-                      ? "Updated " + new Date(service.refreshed).toLocaleString()
+                      ? "Updated " + dashboardTime(new Date(service.refreshed))
                       : "Not refreshed yet")}
                 </p>
               ))}

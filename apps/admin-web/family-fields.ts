@@ -11,6 +11,7 @@ export const single = (form: FormData, key: string) => String(form.get(key) ?? "
 export type Run = (job: () => Promise<void>) => void;
 
 const settingNames: Record<string, string> = {
+  clockFormat: "Time format",
   performance: "Performance profile",
   recordingQuality: "Recording and timeshift quality",
   recordingBuffer: "Timeshift buffer (MiB)",
