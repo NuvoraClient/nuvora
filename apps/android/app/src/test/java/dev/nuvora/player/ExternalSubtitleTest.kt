@@ -65,6 +65,58 @@ third
         assertThrows(Exception::class.java) { read(srt.toByteArray() + 0xff.toByte()) }
     }
 
+    @Test fun assAndSsaDialogueFollowTheirOwnFieldOrderAndTimestamps() {
+        for (field in listOf("Layer", "Marked")) {
+            val script = """[Script Info]
+PlayResX: 640
+PlayResY: 480
+[Events]
+Format: $field, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello
+"""
+            val file = read(script.toByteArray())
+            assertEquals(MimeTypes.TEXT_SSA, file.format.sampleMimeType)
+            val cursor = file.Cursor()
+            assertTrue(cursor.at(999999).isEmpty())
+            assertEquals("Hello",cursor.at(1000000).single().text.toString())
+            assertTrue(cursor.at(3000000).isEmpty())
+        }
+    }
+
+    @Test fun supReassemblesImageSegmentsSeeksAndClearsAtPresentationTime() {
+        val bytes = java.io.ByteArrayOutputStream()
+        val output = java.io.DataOutputStream(bytes)
+        fun segment(pts: Int, type: Int, vararg body: Int) {
+            output.writeShort(0x5047)
+            output.writeInt(pts * 90000)
+            output.writeInt(0)
+            output.writeByte(type)
+            output.writeShort(body.size)
+            body.forEach { output.writeByte(it) }
+        }
+        segment(1, 0x16, 0,16,0,8,0,0,0,128,0,0,1, 0,1,0,0,0,2,0,4)
+        segment(1, 0x14, 0,0,1,255,128,128,255)
+        segment(1, 0x15, 0,1,0,128,0,0,8,0,2,0,1,1,1)
+        segment(1, 0x15, 0,1,0,64,0,0)
+        segment(1, 0x80)
+        segment(3, 0x16, 0,16,0,8,0,0,1,0,0,0,0)
+        segment(3, 0x80)
+        val data = bytes.toByteArray()
+        val file = read(data)
+        assertTrue(file.bitmap)
+        val cursor = file.Cursor()
+        assertTrue(cursor.at(999999).isEmpty())
+        val image = cursor.at(1000000).single()
+        assertEquals(2, requireNotNull(image.bitmap).width)
+        assertEquals(android.graphics.Color.WHITE, requireNotNull(image.bitmap).getPixel(0,0))
+        assertEquals(0.5f, image.line, 0f)
+        assertSame(image, cursor.at(2000000).single())
+        assertTrue(cursor.at(3000000).isEmpty())
+        assertNotNull(cursor.at(1500000).single().bitmap)
+        assertThrows(Exception::class.java) { read(data.copyOf(data.size - 1)) }
+        assertThrows(Exception::class.java) { read(data.clone().also { it[13] = 127 }) }
+    }
+
     @Test fun limitsDocumentBytesBlockLengthAndCueCount() {
         val oversized = ByteArray(2 * 1024 * 1024).inputStream()
         assertThrows(IllegalArgumentException::class.java) { runBlocking { ExternalSubtitle.read(oversized) } }

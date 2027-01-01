@@ -506,7 +506,7 @@ test("profiles separate authentication, shared libraries, permissions and admini
         if (req.url === "/subtitles/series/custom%3A1/filename=part%201.mp4.json")
           return res.end(
             JSON.stringify({
-              subtitles: [{ id: "eng", lang: "eng", url: "https://cdn.invalid/private.vtt" }],
+              subtitles: [{ id: "eng", lang: "eng", url: "https://cdn.invalid/private.sdh.vtt" }],
             }),
           );
         if (req.url === "/stream/movie/tt1234568.json")
@@ -977,6 +977,8 @@ test("profiles separate authentication, shared libraries, permissions and admini
         extra: { filename: "part 1.mp4" },
       });
       assert.ok(captions.subtitles[0].ticket);
+      assert.equal(captions.subtitles[0].format, "vtt");
+      assert.equal(captions.subtitles[0].sdh, true);
       assert.ok(!JSON.stringify([streams, captions, playlist]).includes("private"));
       await call(
         alice.cookie,

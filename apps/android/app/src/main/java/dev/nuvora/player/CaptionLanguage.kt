@@ -41,13 +41,5 @@ internal fun preferredCaptions(mode: String, parameters: TrackSelectionParameter
     val preferred = if (mode.isBlank()) parameters.preferredTextLanguages.firstOrNull() ?: return null else mode
     val code = captionLanguage(preferred)
     if (code == "und") return null
-    for (group in tracks.groups) {
-        if (group.type != C.TRACK_TYPE_TEXT) continue
-        for (index in 0 until group.length) {
-            val format = group.getTrackFormat(index)
-            if (group.isTrackSupported(index) && format.selectionFlags and C.SELECTION_FLAG_FORCED == 0 &&
-                captionLanguage(format.language) == code) return null
-        }
-    }
     return code
 }

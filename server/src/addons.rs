@@ -255,6 +255,18 @@ impl View<'_> {
                 .filter_map(|row| {
                     let url = row["url"].as_str().filter(|s| s.starts_with("https://"))?;
                     let mut v = self.fields(row, &["id", "lang", "label"]);
+                    // Tickets hide the upstream URL. Return only recognized metadata.
+                    static FORMAT:LazyLock<Regex>=LazyLock::new(|| Regex::new(r"(?i)(?:^|[^a-z0-9])(srt|subrip|webvtt|vtt|ass|ssa|pgs|sup|hdmv_pgs_subtitle)(?:$|[^a-z0-9])").unwrap());
+                    static FORCED:LazyLock<Regex>=LazyLock::new(||Regex::new(r"(?i)(?:^|[^a-z0-9])forced(?:$|[^a-z0-9])").unwrap());
+                    static SDH:LazyLock<Regex>=LazyLock::new(||Regex::new(r"(?i)(?:^|[^a-z0-9])(?:sdh|cc|hearing[ ._-]*impaired|closed[ ._-]*captions?)(?:$|[^a-z0-9])").unwrap());
+                    let parsed=url::Url::parse(url).ok()?;
+                    let file=parsed.path().rsplit('/').next().unwrap_or_default();
+                    let tags=format!("{} {} {} {}",row["label"],row["filename"],row["type"],file);
+                    v["forced"]=json!(row["forced"]==true || FORCED.is_match(&tags));
+                    v["sdh"]=json!(row["sdh"]==true || row["hearingImpaired"]==true || SDH.is_match(&tags));
+                    if let Some(codec)=[row["format"].as_str(),row["codec"].as_str(),Some(file),Some(tags.as_str())].into_iter().flatten().find_map(|s|FORMAT.captures(s)) {
+                        v["format"]=json!(codec[1].to_ascii_lowercase());
+                    }
                     v["ticket"] = json!(self.grant(url, "caption", None)?);
                     Some(v)
                 })
@@ -397,13 +409,68 @@ async fn resource(
     app.budgets
         .reserve(&format!("addon/{owner}/{id}"), 60)
         .map_err(|_| Error(429, "Wait before retrying this addon"))?;
-    let data = fetch(&app, &s, v).await?;
+    let response = if v["resource"] == "caption"
+        && h.get("accept")
+            .is_some_and(|header| header == "application/octet-stream")
+    {
+        if v["revision"] != s.revision || v.as_object().is_none_or(|obj| obj.len() != 3) {
+            return Err(DENIED);
+        }
+        let data = caption_ticket(&app, &s, &v)?;
+        let res = tokio::time::timeout(
+            Duration::from_secs(10),
+            s.provider
+                .caption_stream(data["url"].as_str().ok_or(DENIED)?),
+        )
+        .await
+        .map_err(|_| BAD)?
+        .map_err(|_| BAD)?;
+        let mut chunks = res.bytes_stream();
+        let stream = async_stream::stream! {
+            let mut remaining=48*1024*1024;
+            let deadline=tokio::time::Instant::now()+Duration::from_secs(25);
+            loop {
+                match tokio::time::timeout_at(deadline,chunks.next()).await{
+                    Ok(Some(Ok(bytes))) if bytes.len()<=remaining => {
+                        remaining-=bytes.len();
+                        yield Ok(bytes);
+                    }
+                    Ok(None)=>break,
+                    _=>{yield Err(std::io::Error::other("Invalid subtitle response"));break;}
+                }
+            }
+        };
+        (
+            [
+                ("cache-control", "private, no-store"),
+                ("content-type", "application/octet-stream"),
+            ],
+            axum::body::Body::from_stream(stream),
+        )
+            .into_response()
+    } else {
+        let data = fetch(&app, &s, v).await?;
+        ([("cache-control", "private, no-store")], Json(data)).into_response()
+    };
     let fresh = assigned(&app, &mut *app.db.acquire().await?, owner, id, false).await?;
     if fresh.revision != s.revision || fresh.disabled != s.disabled {
         return Err(MISSING);
     }
-    Ok(([("cache-control", "private, no-store")], Json(data)).into_response())
+    Ok(response)
 }
+
+fn caption_ticket(app: &Shared, s: &Service, v: &Value) -> ApiResult<Value> {
+    let ticket = v["ticket"]
+        .as_str()
+        .filter(|t| t.len() <= 65536)
+        .ok_or(DENIED)?;
+    let data = decrypt(app, ticket).map_err(|_| DENIED)?;
+    if !s.permits("subtitles") || data["capability"] != "caption" || !s.ticket_valid(&data) {
+        return Err(DENIED);
+    }
+    Ok(data)
+}
+
 async fn fetch(app: &Shared, s: &Service, v: Value) -> ApiResult<Value> {
     if v.as_object().is_none_or(|o| {
         o.keys().any(|k| {
@@ -440,10 +507,7 @@ async fn fetch(app: &Shared, s: &Service, v: Value) -> ApiResult<Value> {
     };
     let view = View { app, s, policy };
     if resource == "caption" {
-        let data = decrypt(app, v["ticket"].as_str().ok_or(DENIED)?).map_err(|_| DENIED)?;
-        if !s.permits("subtitles") || data["capability"] != "caption" || !s.ticket_valid(&data) {
-            return Err(DENIED);
-        }
+        let data = caption_ticket(app, s, &v)?;
         let bytes = p
             .caption(data["url"].as_str().ok_or(DENIED)?)
             .await

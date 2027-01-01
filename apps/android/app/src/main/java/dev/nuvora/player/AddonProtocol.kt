@@ -115,7 +115,12 @@ internal class AddonItem(val id: String, val type: String, val name: String,
 internal class AddonVideo(val id: String, val name: String, val inline: List<AddonLink> = emptyList())
 internal class AddonLink(val source: Addon, val url: String, val name: String, val captions: List<AddonLink>,
                          val detail: String? = null,val hints:JSONObject=JSONObject(),val selection:String?=null,
-                         val unsupported:String?=null,val lang:String?=null) {
+                         val unsupported:String?=null,val lang:String?=null,
+                         info: SubtitleInfo? = null) {
+    private var metadata = info
+    var subtitle: SubtitleInfo
+        get() = metadata ?: subtitleInfo(name,url).also { metadata = it }
+        set(value) { metadata = value }
     var videoId:String?=null
     var videoType:String?=null
     val headers get()=hints.optJSONObject("proxyHeaders")?.let(::addonHeaders) ?: emptyMap()
@@ -135,7 +140,7 @@ internal fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink>
         val hints=link.optJSONObject("behaviorHints") ?: JSONObject()
         val unsupported=if(captions)null else when {
             link.has("unsupported")->link.optional("unsupported")
-            link.has("infoHash")->"Torrent"
+            link.has("infoHash") && !link.optString("url").let { it.startsWith("https://") || it.startsWith("http://") }->"Torrent"
             link.has("externalUrl")->"External link"
             link.has("ytId")->"YouTube"
             !link.has("url") && token==null ->"Unsupported format"
@@ -157,7 +162,8 @@ internal fun JSONObject.links(source: Addon, captions: Boolean): List<AddonLink>
             .filter { it != name && !it.contains("://") && !it.contains("?") }
             .distinct().joinToString("\n").take(4096).ifBlank { null }
         AddonLink(source, url, name, if (captions || "subtitles" in source.hidden) emptyList() else
-            runCatching { link.links(source, true) }.getOrDefault(emptyList()), description,hints,token,unsupported,link.optional("lang"))
+            runCatching { link.links(source, true) }.getOrDefault(emptyList()), description,hints,token,unsupported,link.optional("lang"),
+            if (captions) subtitleInfo(name, url, link) else null)
     }.distinctBy { it.url }.take(if (captions) 500 else 100)
 }
 

@@ -171,12 +171,13 @@ internal class Playback(
 
     private val captionId = state.stream.addonLink?.videoId ?: play?.videoId
         ?: state.title?.movieId?.takeIf { state.title.kind == "vod" && it.imdb }
-    private val captions = if (view is PlayerView && state.title?.canResume == true &&
-        captionId != null && model.recordingScope() != null) {
+    private val captions = if (view is PlayerView && state.title?.canResume == true) {
         AddonCaptions(view, engine, defaults, timing, pauseScope, state) {
             val type = state.stream.addonLink?.videoType
                 ?: if (play?.episode != null || state.title.kind == "episode") "series" else "movie"
-            model.addonDirectory().captions(type, captionId, state.stream.addonLink)
+            if (captionId != null && model.recordingScope() != null)
+                model.addonDirectory().captions(type, captionId, state.stream.addonLink)
+            else kotlinx.coroutines.flow.emptyFlow()
         }
     } else null
     private val tracks = lazy { TrackDialog(design, engine, captions) }
@@ -315,7 +316,7 @@ internal class Playback(
     private var triedManifest = activeFormat == Delivery.HLS || activeFormat == Delivery.DASH
 
     private fun prepare(item: MediaItem, start: Long) {
-        val subtitle = state.subtitle
+        val subtitle = state.subtitle?.takeUnless { it.bitmap }
         val remote = state.stream.external
         val transport = remote?.server?.transport ?: addonOrigin?.let { ServerTransport(it, emptyMap()) }
             ?: state.stream.cloud?.let { ServerTransport(providerOrigin(state.stream.url), emptyMap()) }
@@ -345,7 +346,7 @@ internal class Playback(
         if (view is VideoView) {
             view.applyPicture(defaults.video)
             val initial = defaults.applyTo(engine.trackSelectionParameters)
-            engine.trackSelectionParameters = state.tracks ?: state.subtitle?.preferFile(initial) ?: initial
+            engine.trackSelectionParameters = state.tracks ?: state.subtitle?.takeUnless { it.bitmap }?.preferFile(initial) ?: initial
             styleSubtitles(view, defaults.appearance)
         }
         engine.addListener(this)

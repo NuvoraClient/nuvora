@@ -38,7 +38,7 @@ private object AddonQuota {
 }
 
 internal class AddonTransport(private val timeout: Int = 5000) {
-    suspend fun bytes(address: String, limit: Int = 1024 * 1024): ByteArray {
+    private suspend fun <T> download(address: String, read: suspend (java.io.InputStream, Long) -> T): T {
         val origin = addonOrigin(address)
         AddonQuota.check(origin)
         val http = ServerTransport(origin, emptyMap()).connection(address)
@@ -53,26 +53,39 @@ internal class AddonTransport(private val timeout: Int = 5000) {
                 in 300..399 -> throw AddonFailure(R.string.addon_redirect)
                 else -> throw AddonFailure(R.string.addon_network)
             }
-            return http.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val block = ByteArray(8192)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    if (System.nanoTime() - started > TimeUnit.MILLISECONDS.toNanos(timeout.toLong()))
-                        throw SocketTimeoutException()
-                    val n = input.read(block)
-                    if (n < 0) break
-                    require(out.size() + n <= limit)
-                    out.write(block, 0, n)
-                }
-                out.toByteArray()
-            }
+            return http.inputStream.use { read(it, started) }
         } catch (_: SocketTimeoutException) {
             throw AddonFailure(R.string.addon_timeout)
         } catch (e: IOException) {
             throw e as? AddonFailure ?: AddonFailure(R.string.addon_network)
         } finally { PickerCalls.close(http) }
     }
+
+    suspend fun subtitle(address: String) = download(address) { input, started ->
+        ExternalSubtitle.read(object : java.io.FilterInputStream(input) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (System.nanoTime() - started > TimeUnit.MILLISECONDS.toNanos(timeout.toLong()))
+                    throw SocketTimeoutException()
+                return super.read(buffer, offset, length)
+            }
+        })
+    }
+
+    suspend fun bytes(address: String, limit: Int = 1024 * 1024): ByteArray =
+        download(address) { input, started ->
+            val out = ByteArrayOutputStream()
+            val block = ByteArray(8192)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (System.nanoTime() - started > TimeUnit.MILLISECONDS.toNanos(timeout.toLong()))
+                    throw SocketTimeoutException()
+                val n = input.read(block)
+                if (n < 0) break
+                require(out.size() + n <= limit)
+                out.write(block, 0, n)
+            }
+            out.toByteArray()
+        }
 
     suspend fun json(address: String, limit: Int = 1024 * 1024) =
         addonJson(bytes(address, limit).decodeToString(throwOnInvalidSequence = true))

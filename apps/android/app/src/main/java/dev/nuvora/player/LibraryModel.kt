@@ -144,6 +144,7 @@ sealed interface Screen {
         internal var timeshift = false
         internal var recording: Recording? = null
         internal var subtitle: ExternalSubtitle? = null
+        internal var bitmapDisabled = false
         internal var addonSubtitle: LoadedCaption? = null
         internal var speed = 1f
         internal var finished = false

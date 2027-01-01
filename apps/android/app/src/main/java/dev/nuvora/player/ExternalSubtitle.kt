@@ -17,6 +17,7 @@ import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.extractor.text.SubtitleParser
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.PushbackInputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -31,7 +32,8 @@ private val vttTime = Regex("""$CLOCK\.[0-9]{3}\s+-->\s+$CLOCK\.[0-9]{3}(?:\s+.*
 // so seeking and replacing a server reservation never reopen the provider.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class ExternalSubtitle private constructor(private val bytes: ByteArray, val format: Format,
-    val cues: List<androidx.media3.extractor.text.CuesWithTiming>) {
+    val cues: List<androidx.media3.extractor.text.CuesWithTiming>, private val images: PgsSubtitle? = null) {
+    val bitmap get() = images != null
     private val byStart = cues.indices.sortedBy { cues[it].startTimeUs }
     // A long cue can overlap several later cues. Keep parser order for rendering.
     private val latestEnd = LongArray(cues.size).also { ends ->
@@ -42,11 +44,13 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
     }
 
     inner class Cursor {
+        private val bitmaps = images?.Cursor()
         private var lower = Long.MAX_VALUE
         private var upper = Long.MIN_VALUE
         private var visible = emptyList<androidx.media3.common.text.Cue>()
 
         fun at(now: Long): List<androidx.media3.common.text.Cue> {
+            if (bitmaps != null) return bitmaps.at(now)
             if (now >= lower && now < upper) return visible
             // Binary search also covers seeks and changes in subtitle delay.
             var lo = 0
@@ -96,8 +100,20 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
     }
 
     companion object {
-        suspend fun read(input: InputStream): ExternalSubtitle {
-            val job = currentCoroutineContext()
+        suspend fun read(input: InputStream) = parse(input, currentCoroutineContext())
+
+        fun parse(stream: InputStream, job: kotlin.coroutines.CoroutineContext): ExternalSubtitle {
+            val input = PushbackInputStream(stream, 2)
+            val first = input.read()
+            val second = input.read()
+            require(second >= 0)
+            input.unread(second)
+            input.unread(first)
+            if (first == 0x50 && second == 0x47) {
+                val format = Format.Builder().setId("nuvora-subtitle-file").setLabel("PGS file")
+                    .setSampleMimeType(MimeTypes.APPLICATION_PGS).build()
+                return ExternalSubtitle(ByteArray(0), format, emptyList(), PgsSubtitle(input.buffered(), job))
+            }
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
@@ -112,6 +128,7 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
             require('\u0000' !in text)
             val header = text.lineSequence().first()
             val vtt = header == "WEBVTT" || header.startsWith("WEBVTT ") || header.startsWith("WEBVTT\t")
+            val ass = !vtt && text.lineSequence().any { it.trim().equals("[Events]", true) }
             val timing = if (vtt) vttTime else srtTime
             // Bound individual cue and metadata blocks before Media3 expands markup.
             var block = 0
@@ -120,6 +137,11 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
                 job.ensureActive()
                 if (line.isEmpty()) {
                     block = 0
+                    continue
+                }
+                if (ass) {
+                    require(line.length <= MAX_BLOCK)
+                    if (line.startsWith("Dialogue:")) require(++times <= MAX_CUES)
                     continue
                 }
                 if (!vtt && block == 0) require(line.trim().toIntOrNull() != null)
@@ -132,8 +154,8 @@ internal class ExternalSubtitle private constructor(private val bytes: ByteArray
             }
             require(times > 0)
             val format = Format.Builder().setId("nuvora-subtitle-file")
-                .setLabel(if (vtt) "WebVTT file" else "SRT file")
-                .setSampleMimeType(if (vtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
+                .setLabel(if (ass) "ASS/SSA file" else if (vtt) "WebVTT file" else "SRT file")
+                .setSampleMimeType(if (ass) MimeTypes.TEXT_SSA else if (vtt) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
                 .build()
             // Reject empty or unusable tracks before requesting a playback slot.
             val cues = mutableListOf<androidx.media3.extractor.text.CuesWithTiming>()

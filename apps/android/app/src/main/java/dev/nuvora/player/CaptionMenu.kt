@@ -26,7 +26,7 @@ internal fun Design.captionGroups(
     }
     for (link in addons) {
         val name = link.name.takeUnless { it.equals(link.lang, true) && it.length <= 3 }
-        val label = listOfNotNull(link.source.name, name, link.origin.takeIf { origins })
+        val label = listOfNotNull(link.source.name, name, link.subtitle.details(name.orEmpty()).ifEmpty { null }, link.origin.takeIf { origins })
             .distinct().joinToString("\n")
         group(link.lang).add(CaptionRow(label, link.url == selected?.url, link) { chooseAddon(link) })
     }

@@ -50,7 +50,7 @@ class AddonCaptionsTest {
         val video = Tracks(listOf(group()))
         val english = group("en-GB")
         assertNull(preferredCaptions("en", base, Tracks.EMPTY))
-        assertNull(preferredCaptions("en", base, Tracks(listOf(english))))
+        assertEquals("en", preferredCaptions("en", base, Tracks(listOf(english))))
         assertEquals("en", preferredCaptions("en", base, Tracks(listOf(group("de")))))
         assertEquals("en", preferredCaptions("en", base, Tracks(listOf(group("en", forced = true)))))
         assertEquals("en", preferredCaptions("en", base, Tracks(listOf(group("en", supported = false)))))
@@ -147,6 +147,57 @@ class AddonCaptionsTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertSame(english, captions.selected)
         assertEquals(1, downloads)
+        captions.release()
+    }
+
+    @Test fun captionLabelsUseFlagsAndFileExtensionsWithoutInspectingUrlTokens() {
+        val rows = JSONObject("""{"subtitles":[
+            {"lang":"en","url":"https://cdn.invalid/a.SDH.sup?token=forced"},
+            {"lang":"en","url":"https://cdn.invalid/file","forced":true,"codec":"ass"}
+        ]}""").links(source,true)
+        assertEquals(SubtitleInfo(false,true,"PGS"),rows.first().subtitle)
+        assertEquals(SubtitleInfo(true,false,"ASS"),rows.last().subtitle)
+        val native = Format.Builder().setRoleFlags(C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND)
+            .setSampleMimeType(MimeTypes.TEXT_VTT).build()
+        assertTrue(native.subtitleInfo().sdh)
+        assertTrue(native.buildUpon().setLabel("Forced").build().subtitleInfo().forced)
+    }
+
+    @Test fun anEmbeddedTieWinsAndOnlyOneBetterAddonMayReplaceIt() = withPlayer { view, player, state, scope ->
+        val order = listOf("Forced","SDH","Normal")
+        val defaults = TrackDefaults(subtitles="en",subtitleOrder=order)
+        val tracks = Tracks(listOf(group("en")))
+        val rows = MutableStateFlow(listOf(link("eng","ordinary.srt")))
+        val calls = mutableListOf<String>()
+        val captions = AddonCaptions(view, player, defaults, VideoTiming(defaults.video), scope, state,
+            read = { calls.add(it.subtitle.type); file }) { rows }
+        captions.tracksChanged(tracks)
+        captions.start()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(calls.isEmpty())
+        assertTrue(player.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_TEXT })
+        rows.value = listOf(link("eng","english.sdh.srt"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("SDH", captions.selected?.subtitle?.type)
+        rows.value = listOf(link("eng","english.forced.srt"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("SDH"),calls)
+        captions.release()
+    }
+
+    @Test fun aLateDownloadCannotUpgradeButCanStillBeSelectedManually() = withPlayer { view, player, state, scope ->
+        val defaults = TrackDefaults(subtitles="en",subtitleOrder=listOf("SDH","Normal","Forced"))
+        val better = link("eng","english.sdh.srt")
+        var time = 0L
+        val captions = AddonCaptions(view, player, defaults, VideoTiming(defaults.video), scope, state,
+            read = { time = 5001L; file }, nowMs = { time }) { flowOf(listOf(better)) }
+        captions.tracksChanged(Tracks(listOf(group("en"))))
+        captions.start()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(captions.selected)
+        captions.choose(better)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(better,captions.selected)
         captions.release()
     }
 

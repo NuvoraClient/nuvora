@@ -154,7 +154,7 @@ class SessionStorageError : IOException()
 // belongs to Media3 and must never carry an account cookie.
 private fun request(
     origin: String, path: String, method: String, payload: JSONObject?, session: Session?,
-    installation: String? = null, staySignedIn: Boolean = false, upload: ((OutputStream) -> Unit)? = null
+    installation: String? = null, staySignedIn: Boolean = false, caption: ((InputStream) -> Unit)? = null, upload: ((OutputStream) -> Unit)? = null
 ): Response {
     val connection = connectionFor("$origin/api/$path")
     try {
@@ -177,7 +177,7 @@ private fun request(
             setRequestProperty("User-Agent", "Nuvora Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("X-Nuvora-Client", clientHeader)
             setRequestProperty("X-Nuvora", "1")
-            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept", if (caption == null) "application/json" else "application/octet-stream")
             if (installation != null) {
                 require(installation.matches(Regex("[a-f0-9]{32}")))
                 setRequestProperty("X-Nuvora-Installation", installation)
@@ -218,6 +218,10 @@ private fun request(
         val cookies = connection.headerFields.entries
             .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value.orEmpty()
         if (status == 204) return Response("{}", cookies)
+        if (caption != null) {
+            connection.inputStream.use(caption)
+            return Response("{}", cookies)
+        }
         val limit = when {
             path.startsWith("sync/") || path == "playlists" || path.endsWith("/streams") || path.startsWith("guide?") -> 4_194_304
             path == "channel-logos" -> 2_097_152
@@ -356,14 +360,14 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         session = next
     }
 
-    private fun exchange(path: String, method: String = "GET", data: JSONObject? = null): Response {
+    private fun exchange(path: String, method: String = "GET", data: JSONObject? = null, caption: ((InputStream) -> Unit)? = null): Response {
         val current = session
         try {
-            return request(current.origin, path, method, data, current)
+            return request(current.origin, path, method, data, current, caption = caption)
         } catch (error: ServerError) {
             if (error.status != 401 || current.refresh == null) throw error
             renew(current)
-            return request(current.origin, path, method, data, session)
+            return request(current.origin, path, method, data, session, caption = caption)
         }
     }
 
@@ -433,6 +437,18 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
     internal fun directActivity(service:Pair<Int,Int>,body:JSONObject,write:Boolean)=
         call("connections/"+service.first+"/direct-activity",if(write)"PUT" else "POST",body.put("revision",service.second))
     internal fun directLayout(service:Pair<Int,Int>,layout:JSONObject)=call("connections/"+service.first+"/direct-layout","PUT",JSONObject().put("revision",service.second).put("layout",layout))
+    internal suspend fun addonCaption(service: Pair<Int,Int>, ticket: String): ExternalSubtitle {
+        if ((profile?.optInt("syncVersion") ?: 0) < 6) {
+            val data = addonResource(service, "caption", ticket = ticket)
+            return ExternalSubtitle.read(android.util.Base64.decode(data.getString("bytes"), android.util.Base64.DEFAULT).inputStream())
+        }
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        lateinit var file: ExternalSubtitle
+        exchange("connections/${service.first}/addon", "POST", JSONObject().put("revision", service.second)
+            .put("resource", "caption").put("ticket", ticket)) { file = ExternalSubtitle.parse(it, job) }
+        return file
+    }
+
     internal fun addonResource(service:Pair<Int,Int>,resource:String,type:String?=null,id:String?=null,
         extra:Map<String,String> = emptyMap(),ticket:String?=null)=call("connections/"+service.first+"/addon","POST",
         JSONObject().put("revision",service.second).put("resource",resource).put("type",type).put("id",id)

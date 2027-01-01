@@ -82,6 +82,14 @@ class AddonTest {
         assertEquals("https://addon.invalid/manifest.json",addonAddress("stremio://addon.invalid/manifest.json"))
     }
 
+    @Test fun directPeerLinksNeverPlayButResolvedHttpStreamsCan() {
+        val links=JSONObject("""{"streams":[{"infoHash":"unavailable"},
+            {"url":"magnet:?xt=urn:btih:unavailable"},
+            {"infoHash":"metadata","url":"https://cdn.invalid/resolved"}]}""").links(sampleAddon(), false)
+        assertEquals(listOf("https://cdn.invalid/resolved"), links.filter { it.unsupported==null }.map { it.url })
+        assertEquals("Torrent", links.first().unsupported)
+    }
+
     @Test fun streamHintsAreValidatedPerResultAndKeepTheirOrder() {
         val links=JSONObject("""{"streams":[{"infoHash":"unavailable"},{"url":"https://cdn.invalid/video",
             "behaviorHints":{"proxyHeaders":{"request":{"referer":"https://example.org/"}}}},

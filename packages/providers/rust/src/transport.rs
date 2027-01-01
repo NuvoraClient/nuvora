@@ -135,12 +135,13 @@ impl Provider {
         self.send(link, Method::from_bytes(b"PROPFIND")?, None, None, None)
             .await
     }
+    pub async fn caption_stream(&self, link: &str) -> Result<Response> {
+        self.send(link, Method::GET, None, Some(HeaderMap::new()), None)
+            .await
+    }
     pub async fn caption(&self, link: &str) -> Result<Vec<u8>> {
         tokio::time::timeout(Duration::from_secs(10), async {
-            let response = self
-                .send(link, Method::GET, None, Some(HeaderMap::new()), None)
-                .await?;
-            bounded(response, 1 << 20).await
+            bounded(self.caption_stream(link).await?, 1 << 20).await
         })
         .await?
     }

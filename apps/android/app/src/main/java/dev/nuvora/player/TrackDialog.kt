@@ -37,13 +37,14 @@ internal fun trackOptions(design: Design, tracks: Tracks, type: Int): List<Track
                 val name=names.getTrackName(format)
                 val details=buildList {
                     add(format.trackDetails())
+                    if (type == C.TRACK_TYPE_TEXT && format.subtitleInfo().sdh) add("SDH")
                     if(format.sampleRate>0) add("${format.sampleRate/1000.0} kHz")
                     if(format.frameRate>0) add("%.2f fps".format(java.util.Locale.ROOT,format.frameRate))
                     if(format.bitrate>0 && !name.contains("bps",true))add("${format.bitrate/1000} kbps")
                     if(format.selectionFlags and C.SELECTION_FLAG_DEFAULT!=0)add("Default")
                 }.filter { it.isNotBlank() && !name.contains(it,true) }.distinct()
                 val label = listOf(name,details.joinToString(" · ")).filter(String::isNotBlank).joinToString("\n")
-                val forced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
+                val forced = if (type == C.TRACK_TYPE_TEXT) format.subtitleInfo().forced && !name.contains("forced",true) else format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
                 add(TrackOption(if (forced) context.getString(R.string.track_forced, label) else label,
                     group.isTrackSelected(index), TrackSelectionOverride(group.mediaTrackGroup, index), format.language))
             }
@@ -112,10 +113,14 @@ internal fun trackMenu(design: Design, tracks: Tracks, loading: Boolean, failed:
                 val retry = context.getString(R.string.caption_failed) + " · " + context.getString(R.string.retry)
                 addChoice("reload", retry, false, captions::reload)
             }
-            if (groups.isNotEmpty() || captions.loading || captions.failed) {
+            if (groups.isNotEmpty() || captions.loading || captions.failed || captions.bitmapFile != null) {
                 val off = TrackOption(context.getString(R.string.auto_off),
-                    captions.selected == null && !tracks.isTypeSelected(type), null)
+                    captions.selected == null && !captions.bitmapSelected && !tracks.isTypeSelected(type), null)
                 addChoice("off", off.label, off.selected) { choose(off) }
+                if (captions.bitmapFile != null) addChoice("pgs", "PGS file", captions.bitmapSelected) {
+                    captions.chooseFile()
+                    close()
+                }
                 for (group in groups) {
                     addChoice("lang-" + group.language, group.label, group.selected) { picker.open(group) }
                 }
