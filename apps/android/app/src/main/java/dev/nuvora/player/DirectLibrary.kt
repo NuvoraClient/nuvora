@@ -232,7 +232,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
                 kind=="m3u"->downloadPlaylist(url,::load)
                 else -> load(cloudList(cloud,request).byteInputStream())
             }
-            times.edit { putLong(scope+"hours",now) }
+            times.edit { putLong(scope+"hours",System.currentTimeMillis()) }
         }
         val list=db.playlists().single()
         if(kind=="xtream" || kind=="m3u")library.layout.apply(list)
@@ -240,7 +240,7 @@ internal class DirectCatalog(private val context:Context,private val key:()->Sec
         if(show==null && guide!=null && parts and 1!=0 && (old==null || due("guideHours"))){
             try{
                 downloadPlaylist(guide){db.importGuide(list,it,{},check)}
-                times.edit { putLong(scope+"guideHours",now) }
+                times.edit { putLong(scope+"guideHours",System.currentTimeMillis()) }
             }catch(e:Exception){check()}
         }
         if(xc!=null && show?.series==true){

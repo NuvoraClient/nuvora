@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import java.util.Date
@@ -150,7 +149,8 @@ internal object Reminders {
             .extend(NotificationCompat.TvExtender().setChannelId(CHANNEL).setContentIntent(open))
 
         // The schedule or account may have changed since saving. Resolve only after a tap.
-        val start = DateFormat.getTimeFormat(context).format(Date(entry.show.start * 1000))
+        val scope=if(entry.scope.offlineScope())entry.scope else entry.scope.substringBeforeLast('-')
+        val start = Customization(context).effective(scope).clock(context).format(Date(entry.show.start * 1000))
         val notification = builder.setSmallIcon(R.drawable.ic_reminder)
             .setContentTitle(context.getString(R.string.reminder_title, start))
             .setContentText(context.getString(R.string.reminder_check))

@@ -215,7 +215,7 @@ class LibraryModel @JvmOverloads internal constructor(
         val scope=uiScope
         if(scope=="guest" || client?.profile?.optBoolean("canEdit",true)==false)return
         custom.save(scope,values,keys) { key,value ->
-            if((client?.profile?.optInt("syncVersion") ?: 0)>=2)queuePreference(key,value)
+            if((client?.profile?.optInt("syncVersion") ?: 0) >= (if(key=="clockFormat")7 else 2))queuePreference(key,value)
         }
         redrawHome()
     }
@@ -491,6 +491,8 @@ class LibraryModel @JvmOverloads internal constructor(
                             val snapshot=journal.state()
                             if (syncVersion >= 5 && snapshot.optInt("settingsVersion") < 5 && remote.canEdit)
                                 sources.seedRules(journal, sourceRuleKeys - priorityKeys.toSet())
+                            if(syncVersion >= 7 && snapshot.optInt("settingsVersion") < 7 && remote.canEdit)
+                                custom.account(scope).opt("clockFormat")?.let { journal.edit("clockFormat",it,true) }
                             if(syncVersion >= 6 && snapshot.optInt("settingsVersion") < 6 && remote.canEdit) {
                                 sources.seedRules(journal, priorityKeys)
                                 val order=trackPreferences.raw(scope).subtitleOrder
@@ -517,7 +519,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             }
                             if((api.profile?.optInt("syncVersion") ?: 0)>=2 && !journal.state().has("defaults")) {
                                 val saved=custom.account(scope)
-                                for(name in saved.keys())journal.edit(name,saved.get(name),true)
+                                for(name in saved.keys())if(name!="clockFormat")journal.edit(name,saved.get(name),true)
                             }
                             worker.withLock {
                                 runCatching { providerChanges(api,remote,index,false) }
@@ -566,8 +568,15 @@ class LibraryModel @JvmOverloads internal constructor(
                             val rows=links(api,remote).list(api.playlists(),emptySet())
                             for(row in refresh.decorate(scope,rows).filter { it.enabled }) {
                                 val hours=journal.get("refresh:"+row.id) as? org.json.JSONObject ?: continue
-                                if(row.linked)refresh.configure(scope,row,false,hours.getInt("playlist"),clock=hours.clockSchedule("schedule"))
-                                if(row.guideRefresh!=null)refresh.configure(scope,row,true,hours.getInt("guide"),clock=hours.clockSchedule("guideSchedule"))
+                                // An unrelated edit must not move an overdue job to the next week.
+                                fun applyTimer(xml:Boolean,status:RefreshStatus) {
+                                    val period=hours.getInt(if(xml)"guide" else "playlist")
+                                    val clock=hours.clockSchedule(if(xml)"guideSchedule" else "schedule")
+                                    if(period!=status.hours || clock!=status.schedule)
+                                        refresh.configure(scope,row,xml,period,clock=clock)
+                                }
+                                if(row.linked)applyTimer(false,row.refresh)
+                                row.guideRefresh?.let {applyTimer(true,it)}
                             }
                         }
                         if (changes.any { it.startsWith("watch:") || it.startsWith("episode:") ||
@@ -591,7 +600,7 @@ class LibraryModel @JvmOverloads internal constructor(
                         }
                         disconnected=false
                         retry=1000L
-                        syncStatus.value="Connected · $pending pending\nLast sync "+java.text.DateFormat.getTimeInstance().format(java.util.Date())+
+                        syncStatus.value="Connected · $pending pending\nLast sync "+style.clock(getApplication()).format(java.util.Date())+
                             if("rejected" in changes)"\nAn incompatible change was skipped." else ""
                         wait=if(pending>0)100L else if(events.live)30000L else 5000L
                     } catch(e:Exception) {
@@ -691,6 +700,7 @@ class LibraryModel @JvmOverloads internal constructor(
         start(title,false,episodePlaylist=if(version.episode)shelf.local.playlists().single().id else null)
     }
     val standalone get() = baseSource is LocalLibrary
+    internal val flexibleRefresh get() = standalone || (client?.profile?.optInt("syncVersion") ?: 0) >= 7
     private var progress: ProgressWriter? = null
     private var leaseJob:Job?=null
     private var activeStream: Stream? = null

@@ -9,7 +9,7 @@ internal val appearanceKeys="accent canvas panel ink focusColor font fontScale u
 internal val homeKeys=listOf("hero","heroRow","continueRow","shelves")
 internal val navigationKeys=listOf("navigation","startup","side","expand")
 internal val guideKeys="guideLayout rowHeight timeline channelLogos logoSize channelNumbers channelNames programmeColor selectedColor nowColor guideOpacity guideInfo previewArt liveStart startGroup startChannel lastAction reverse wrap".split(" ")
-internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("performance","remote","channelFormats","backupChannels","recordingBuffer","recordingQuota","recordingQuality")
+internal val styleKeys=appearanceKeys+homeKeys+navigationKeys+guideKeys+listOf("clockFormat","performance","remote","channelFormats","backupChannels","recordingBuffer","recordingQuota","recordingQuality")
 internal fun JSONObject.copyKeys(names:List<String>)=JSONObject(this,names.toTypedArray())
 internal fun JSONObject.merge(other:JSONObject):JSONObject {
     for(key in other.keys())put(key,other.get(key))
@@ -23,6 +23,7 @@ internal fun JSONObject.factor(key:String)=when(optString(key)) {
 }
 // Reject malformed structures before an offline restore changes any of the databases.
 internal fun validateCustomization(data:JSONObject) {
+    if(data.has("clockFormat"))require(data.getString("clockFormat") in clockFormats)
     fun items(key:String,limit:Int):List<JSONObject> {
         if(!data.has(key))return emptyList()
         val list=data.getJSONArray(key)
@@ -106,7 +107,7 @@ internal class Customization(context:Context) {
         val snapshot=journal.state()
         val data=if("reset" in changes)JSONObject() else account(scope)
         for(key in styleKeys)if(key in changes || "locks" in changes || "rejected" in changes || "reset" in changes) {
-            data.put(key,journal.get(key))
+            if (key != "clockFormat" || snapshot.optInt("syncVersion") >= 7) data.put(key,journal.get(key))
         }
         prefs.edit {
             putString("$scope.account",data.toString())

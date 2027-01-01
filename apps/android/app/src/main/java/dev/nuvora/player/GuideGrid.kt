@@ -8,9 +8,7 @@ import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -66,7 +64,7 @@ internal class GuideGrid(
     private val logoBounds = android.graphics.RectF()
     private val logoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val brush = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val clock = design.options.clock(context)
     private val times = mutableMapOf<Long, String>()
     private val active = design.color("selectedColor",design.color("accent",context.getColor(R.color.violet)))
     private val marker = design.color("nowColor",context.getColor(R.color.sky_rose))
@@ -130,7 +128,7 @@ internal class GuideGrid(
         val now = System.currentTimeMillis() / 1000
         replayable = show?.canReplay(now) == true
         contentDescription = listOf(item.title, show?.guideLabel(context, now) ?: missing,
-            show?.let { programmeRange(context, it) } ?: clock.format(Date(pos.time * 1000))).joinToString(", ")
+            show?.let { design.programmeRange(it) } ?: clock.format(Date(pos.time * 1000))).joinToString(", ")
         selected(item, show)
         invalidate()
     }

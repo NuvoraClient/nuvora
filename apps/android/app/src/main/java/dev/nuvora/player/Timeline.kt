@@ -6,7 +6,6 @@ import androidx.core.view.doOnAttach
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import android.text.TextUtils
-import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
@@ -41,9 +40,9 @@ internal fun Title.programmeAt(time: Long) = guide.lastOrNull { it.start <= time
 
 internal fun Title.truncatedAt(time: Long) = guide.size == GUIDE_SHOWS && time >= guide.last().stop
 
-internal fun programmeRange(context: Context, show: Programme): String =
+internal fun Design.programmeRange(show: Programme): String =
     DateUtils.formatDateRange(context, show.start * 1000, show.stop * 1000,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME)
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME or hourFlag)
 
 // Keep only the selected window and channel cursor, even after a jump across the library.
 data class GuidePosition(
@@ -248,8 +247,8 @@ internal fun timelineView(
                 }
                 day.text = date.format(Date(pos.time * 1000))
                 heading.text = show?.guideLabel(context) ?: item.title
-                val range = show?.let { programmeRange(context, it) }
-                    ?: DateFormat.getTimeFormat(context).format(Date(pos.time * 1000)) + "   ·   " +
+                val range = show?.let { design.programmeRange(it) }
+                    ?: options.clock(context).format(Date(pos.time * 1000)) + "   ·   " +
                         context.getString(R.string.guide_missing)
                 updateTime = { current ->
                     val fraction=show?.elapsed(current)

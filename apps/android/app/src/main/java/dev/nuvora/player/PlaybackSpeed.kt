@@ -113,8 +113,8 @@ internal class PlaybackSpeed private constructor(
     }
 }
 
-internal fun playbackClock(context:android.content.Context, now:Long, duration:Long, position:Long, speed:Float):String {
-    val clock=android.text.format.DateFormat.getTimeFormat(context)
+internal fun playbackClock(context:android.content.Context, now:Long, duration:Long, position:Long, speed:Float, options:org.json.JSONObject=org.json.JSONObject()):String {
+    val clock=options.clock(context)
     val current=clock.format(java.util.Date(now))
     if(duration<=0 || position<0 || !speed.isFinite() || speed<=0f)return current
     val end=now+((duration-position).coerceAtLeast(0)/speed.toDouble()).toLong()

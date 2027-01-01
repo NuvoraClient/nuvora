@@ -10,7 +10,7 @@ import android.widget.ScrollView
 internal fun Design.guideTime(show: Programme, now: Long, includeEnd: Boolean = false): String {
     val live = show.start <= now
     val label = context.getString(if (live) R.string.guide_now else R.string.guide_next)
-    val flags = DateUtils.FORMAT_SHOW_TIME or
+    val flags = DateUtils.FORMAT_SHOW_TIME or hourFlag or
         if (DateUtils.isToday(show.start * 1000)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
     val time = DateUtils.formatDateRange(context, show.start * 1000,
         (if (includeEnd) show.stop else show.start) * 1000, flags)
@@ -56,7 +56,7 @@ internal fun titleDetails(
                     item.guide.firstOrNull { it.start > now })
             if (guide.isEmpty()) stack(text(context.getString(R.string.guide_missing), 14))
             for (show in guide) {
-                val range = if (selectedTime == null) guideTime(show, now, true) else programmeRange(context, show)
+                val range = if (selectedTime == null) guideTime(show, now, true) else design.programmeRange(show)
                 val heading = column().apply {
                     stack(text(range, 13, true).apply { setTextColor(accent) }, 0)
                     stack(text(show.title, 17, true), 0)

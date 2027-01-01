@@ -2658,6 +2658,65 @@ class ScreensTest {
         }
     }
 
+    @Test @Config(qualifiers="w360dp-h720dp-port")
+    fun phoneWeeklySchedule()=weeklySchedule("phone")
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun tvWeeklySchedule()=weeklySchedule("tv")
+
+    private fun weeklySchedule(device:String) {
+        fun idle() = shadowOf(Looper.getMainLooper()).idle()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val design=Design(controller.get(),options=org.json.JSONObject().put("clockFormat","AM/PM"))
+            val rule=ClockSchedule("15 16 * * 1,2,3,4,5","Europe/Oslo")
+            val editor=ScheduleEditor(design,"Library",24,rule)
+            editor.edit()
+            idle()
+            val dialog=ShadowAlertDialog.getLatestAlertDialog()
+            val body=dialog.window!!.decorView as ViewGroup
+            assertNotNull(body.button("PM"))
+            body.button("Add time").performClick()
+            idle()
+            assertEquals(2,body.descendants.filterIsInstance<Button>().count { it.text=="PM" })
+            capture(body,"schedule-times-$device")
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            idle()
+            val saved=requireNotNull(editor.schedule)
+            assertEquals(listOf(975,1035),saved.slots.map { it.minute })
+            assertEquals("Europe/Oslo",saved.zone)
+            editor.edit()
+            idle()
+            val second=ShadowAlertDialog.getLatestAlertDialog()
+            (second.window!!.decorView as ViewGroup).button("Remove time 1").performClick()
+            second.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+            idle()
+            assertEquals(saved,editor.schedule)
+            val interval=ScheduleEditor(design,"Guide",1)
+            interval.edit()
+            idle()
+            val guide=ShadowAlertDialog.getLatestAlertDialog()
+            (guide.window!!.decorView as ViewGroup).button("Custom interval").performClick()
+            idle()
+            val custom=ShadowAlertDialog.getLatestAlertDialog()
+            val fields=custom.window!!.decorView as ViewGroup
+            fields.button("Hours").performClick()
+            idle()
+            val units=ShadowAlertDialog.getLatestAlertDialog().listView
+            units.performItemClick(units.getChildAt(0),0,0L)
+            idle()
+            val input=fields.descendants.filterIsInstance<EditText>().single()
+            input.setText("14")
+            custom.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            assertNotNull(input.error)
+            input.setText("35")
+            custom.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            idle()
+            guide.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            idle()
+            assertEquals(35,interval.schedule?.intervalMinutes)
+        }
+    }
+
     private fun checkPlaylists(tv: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

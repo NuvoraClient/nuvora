@@ -35,6 +35,44 @@ class RefreshTest {
         assertEquals(instant("2026-04-04T15:15:00Z"),fall.next(instant("2026-04-04T14:45:00Z")))
     }
 
+    @Test fun weeklyRefreshAndIntervalsPersistIndependently() {
+        val row=create()
+        val rule=ClockSchedule(zone="Europe/Oslo",slots=listOf(
+            ClockSlot(480,listOf(1,2,3,4,5)),ClockSlot(505,listOf(1)),ClockSlot(600,listOf(0,6))))
+        val start=java.time.Instant.parse("2027-01-04T06:59:00Z").epochSecond
+        val interval=ClockSchedule(intervalMinutes=25)
+        store.configure("local",row,false,24,start,rule)
+        store.configure("local",row,true,1,start,interval)
+        val plan=RefreshStore(app) { key }.plans().single()
+        assertEquals(rule,plan.playlist.schedule)
+        assertEquals(start+60,plan.playlist.next)
+        assertEquals(start+26*60,plan.playlist.finished(start+70,RefreshResult.UPDATED).next)
+        assertEquals(start+86460,plan.playlist.finished(start+30*60,RefreshResult.UPDATED).next)
+        assertEquals(interval,plan.guide.schedule)
+        assertEquals(1500L,plan.guide.finished(0,RefreshResult.UPDATED).next)
+        assertEquals(900000L,job?.intervalMillis)
+        assertThrows(IllegalArgumentException::class.java) {
+            ClockSchedule(slots=listOf(ClockSlot(1435,listOf(6)),ClockSlot(5,listOf(0))))
+        }
+        assertThrows(IllegalArgumentException::class.java) { ClockSchedule(intervalMinutes=14) }
+        assertThrows(IllegalArgumentException::class.java) { ClockSchedule(intervalMinutes=43201) }
+    }
+
+    @Test fun localClocksUseRegionalDefaultsAndRelativeCalendarDates() {
+        fun instant(s:String)=java.time.Instant.parse(s).toEpochMilli()
+        val options=org.json.JSONObject()
+        assertTrue(options.use24Hour(app,"Europe/Oslo"))
+        assertFalse(options.use24Hour(app,"America/New_York"))
+        val oslo=java.util.TimeZone.getTimeZone("Europe/Oslo")
+        val now=instant("2027-01-01T22:59:00Z")
+        options.put("clockFormat","24-hour")
+        assertEquals("Today at 23:59",options.stamp(app,now,oslo,now))
+        assertEquals("Tomorrow at 00:00",options.stamp(app,now+60000,oslo,now))
+        options.put("clockFormat","AM/PM")
+        assertEquals("Tomorrow at 12:00 AM",options.stamp(app,now+60000,oslo,now))
+        assertEquals("Yesterday at 11:59 PM",options.stamp(app,now,oslo,now+60000))
+    }
+
     @Test fun clockRefreshPersistsSeparatelyAndSkipsMissingLocalTime() {
         val row=create()
         val rule=ClockSchedule("30 2 * * 0","Europe/Berlin")

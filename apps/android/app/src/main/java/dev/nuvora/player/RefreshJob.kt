@@ -105,6 +105,8 @@ internal class RefreshWorker(
     private fun execute(id:String, api:LibrarySource, now:Long, checkActive:()->Unit, onlyGuide:Boolean) {
         // A successful playlist publication rotates its handle and advances the
         // revision. Read that committed state before independently refreshing XMLTV.
+        val started=android.os.SystemClock.elapsedRealtime()
+        fun finished()=now+(android.os.SystemClock.elapsedRealtime()-started)/1000
         for (xml in listOf(false, true)) {
             if(onlyGuide && !xml) continue
             checkActive()
@@ -114,7 +116,12 @@ internal class RefreshWorker(
                 if(api is Connect && api.supportsSync) {
                     fun lease(action:String)=api.sync("lease",org.json.JSONObject().put("action",action)
                         .put("playlist",plan.id).put("kind",if(xml)"guide" else "playlist").put("hours",if(plan.status(xml).schedule!=null)1 else plan.status(xml).hours)
-                        .apply { if(plan.status(xml).schedule!=null)put("scheduled",plan.status(xml).next) })
+                        .apply {
+                            val status = plan.status(xml)
+                            val schedule = status.schedule
+                            if(schedule?.intervalMinutes != null) put("intervalMinutes",schedule.intervalMinutes)
+                            else if(schedule != null) put("scheduled",status.next)
+                        })
                     val claim=lease("claim")
                     if(!claim.getBoolean("granted")) {
                         val last=claim.optLong("updated")
@@ -122,9 +129,9 @@ internal class RefreshWorker(
                         continue
                     }
                     var done=false
-                    try { update(api,plan,xml,now,checkActive);done=true }
+                    try { update(api,plan,xml,::finished,checkActive);done=true }
                     finally { runCatching { lease(if(done)"done" else "release") } }
-                } else update(api, plan, xml, now, checkActive)
+                } else update(api, plan, xml, ::finished, checkActive)
             } catch (_: Superseded) {
                 continue
             } catch (e: CancellationException) {
@@ -139,12 +146,12 @@ internal class RefreshWorker(
                     e is IOException -> RefreshResult.RETRY
                     else -> RefreshResult.FAILED
                 }
-                store.finish(plan, xml, status, now)
+                store.finish(plan, xml, status, finished())
             }
         }
     }
 
-    private fun update(api: LibrarySource, plan: RefreshPlan, xml: Boolean, now: Long, checkActive: () -> Unit) {
+    private fun update(api: LibrarySource, plan: RefreshPlan, xml: Boolean, finished: ()->Long, checkActive: () -> Unit) {
         var version = -1L
         fun check() {
             checkActive()
@@ -172,7 +179,7 @@ internal class RefreshWorker(
             val target=PlaylistTarget(row.name,linked,portal=linked.portal,automatic=true)
             val result=account.playlist(choice,::check) { api.publish(target,it,{},::check) }
             links.save(result.handle,account.serialized(choice),linked.xtream,linked.portal)
-            store.finish(plan,false,RefreshResult.UPDATED,now,result.handle)
+            store.finish(plan,false,RefreshResult.UPDATED,finished(),result.handle)
             links.forget(row.handle)
             return
         }
@@ -182,12 +189,12 @@ internal class RefreshWorker(
             check()
             if (xml) {
                 api.importGuide(row, input, {}, ::check, plan.keep, plan.discovered)
-                store.finish(plan, true, RefreshResult.UPDATED, now)
+                store.finish(plan, true, RefreshResult.UPDATED, finished())
             } else {
                 val target = PlaylistTarget(row.name, row, automatic = true, replayCache = context.cacheDir)
                 val result = api.publish(target, input, {}, ::check)
                 links.save(result.handle, url)
-                store.finish(plan, false, RefreshResult.UPDATED, now, result.handle)
+                store.finish(plan, false, RefreshResult.UPDATED, finished(), result.handle)
                 links.forget(row.handle)
             }
         }

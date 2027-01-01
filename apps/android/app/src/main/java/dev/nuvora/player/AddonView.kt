@@ -6,8 +6,6 @@ import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import java.text.DateFormat
-import java.util.Date
 
 internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel,
                        present: AlertDialog.Builder.() -> AlertDialog): View = with(design) {
@@ -239,7 +237,7 @@ internal fun addonView(design: Design, state: Screen.Addons, model: LibraryModel
             about(source)
             action("Choose what to import") { context.addonOptions(source) { filters,playlist -> actions.configure(source,filters,playlist) } }
             note(context.getString(R.string.addon_order, index + 1) + " · " +
-                context.getString(R.string.addon_last, DateFormat.getDateTimeInstance().format(Date(row.success))))
+                context.getString(R.string.addon_last, design.options.stamp(context,row.success)))
             if (row.failed) note(label(R.string.addon_network))
             if (row.enabled) {
                 if (source.catalogs.isEmpty()) note(label(R.string.addon_no_catalog))

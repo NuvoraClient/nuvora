@@ -7,8 +7,6 @@ import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import java.text.DateFormat
-import java.util.Date
 
 internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryModel,
                         present: AlertDialog.Builder.() -> Unit): View = with(design) {
@@ -121,7 +119,7 @@ internal fun debridView(design: Design, state: Screen.Debrid, model: LibraryMode
             note(account.plan + " · " + context.getString(R.string.addon_order, index + 1), true)
             note(account.until?.let {
                 context.getString(if (it > epochSeconds()) R.string.cloud_until else R.string.cloud_ended,
-                    DateFormat.getDateTimeInstance().format(Date(it * 1000)))
+                    design.options.stamp(context,it * 1000))
             } ?: label(R.string.cloud_unknown))
             if (account.enabled) {
                 action(label(R.string.cloud_browse), true) { actions.browse(account) }

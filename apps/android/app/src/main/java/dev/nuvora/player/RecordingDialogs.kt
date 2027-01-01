@@ -3,7 +3,6 @@ package dev.nuvora.player
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.text.format.DateFormat
 import android.text.format.Formatter
 import android.widget.Toast
 import android.text.SpannableString
@@ -29,7 +28,7 @@ internal class RecordingDialogs(
     private fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     private fun message(id: Int) = Toast.makeText(context, id, Toast.LENGTH_LONG).show()
     private fun dialog() = AlertDialog.Builder(context).setNegativeButton(R.string.back, null)
-    private fun Recording.range() = programmeRange(context, Programme(start, stop, title, ""))
+    private fun Recording.range() = design.programmeRange(Programme(start, stop, title, ""))
 
     private fun work(block: suspend () -> Unit) {
         model.viewModelScope.launch {
@@ -96,7 +95,7 @@ internal class RecordingDialogs(
                 date.set(year, month, day, hour, minute, 0)
                 val seconds = date.timeInMillis / 1000
                 if (seconds > epochSeconds()) selected(seconds) else message(R.string.rec_time_invalid)
-            }, date.get(Calendar.HOUR_OF_DAY), date.get(Calendar.MINUTE), DateFormat.is24HourFormat(context)).show()
+            }, date.get(Calendar.HOUR_OF_DAY), date.get(Calendar.MINUTE), design.options.use24Hour(context)).show()
         }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH)).show()
     }
 
@@ -215,7 +214,7 @@ internal fun recordingPanel(
     if (items.isEmpty()) body.stack(text(context.getString(R.string.rec_empty)))
     var first = storage
     for (row in items.sortedBy { !it.pending }) {
-        val range = programmeRange(context, Programme(row.start, row.stop, row.title, ""))
+        val range = design.programmeRange(Programme(row.start, row.stop, row.title, ""))
         val status = context.getString(row.status.label)
         val heading = row.title.take(100)
         val summary = "$heading\n$status\n$range"

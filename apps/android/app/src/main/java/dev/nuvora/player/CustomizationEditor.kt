@@ -123,7 +123,8 @@ internal class CustomizationEditor(
         }
     }
     fun appearance() {
-        with(Panel("Appearance",appearanceKeys,::appearance)){
+        with(Panel("Appearance",appearanceKeys+"clockFormat",::appearance)){
+            pick("clockFormat","Time format",clockFormats,"Automatic")
             entry("Preview changes"){preview(again)}
             entry("Saved themes", "customThemes"){ themes() }
             color("accent","Accent")

@@ -273,6 +273,8 @@ internal class Screens(
                     val row=rows[index]
                     val actions=buildList {
                         add("Test connection")
+                        if(model.flexibleRefresh && row.optString("mode")!="direct" &&
+                            managedProviders.any { it.kind==row.optString("kind") && it.indexed })add("Refresh schedule")
                         if(row.optBoolean("enabled") && row.optString("kind")=="addon") {
                             add("Browse catalogs")
                             if(member.canEdit)add("Choose what to import")
@@ -329,6 +331,7 @@ internal class Screens(
                                 }
                             }
                         }
+                        else if(actions[i]=="Refresh schedule")editor.timing(row,member.canImport && row.optBoolean("personal"))
                         else if(actions[i]=="Refresh on this device")model.browseDirect(row,true)
                         else if(actions[i]=="Remove connection") {
                             AlertDialog.Builder(context).setMessage("Remove this connection and its indexed titles?")
@@ -546,10 +549,17 @@ internal class Screens(
             addView(text(row.name + "  ·  " + (state.origin ?: string(R.string.local_device)), 14))
             val help = string(R.string.auto_info) + if (xml) "" else " " + string(R.string.auto_warning)
             addView(text(help, 14))
-            if (status.hours > 0) addView(text(refreshDetail(status, row.enabled), 14).apply { setTextColor(accent) })
+            if (status.hours > 0 && (!row.enabled || status.result !in listOf(RefreshResult.WAITING,RefreshResult.UPDATED)))
+                addView(text(refreshDetail(status,row.enabled).substringBefore("  ·  "),14))
+            val times=buildList {
+                if(status.attempted>0)add("Finished" to status.attempted)
+                if(status.updated>0 && status.updated!=status.attempted)add("Last updated" to status.updated)
+                if(row.enabled && status.hours>0)add("Next run" to status.next)
+            }
+            if(times.isNotEmpty())addView(jobDetails(times))
         }
         if (row.enabled) {
-            val editor = ScheduleEditor(ui,title,status.hours,status.schedule)
+            val editor = ScheduleEditor(ui,title,status.hours,status.schedule,advanced=model.flexibleRefresh,last=status.updated)
             editor.edit(heading,{ it.present() }) {
                 model.scheduleRefresh(row,xml,editor.interval,editor.schedule)
             }
@@ -823,11 +833,11 @@ internal class Screens(
             .setNegativeButton(R.string.back, null)
         if (rows.isEmpty()) dialog.setMessage(R.string.reminder_empty)
         else {
-            val labels = rows.map { "${it.show.title}  ·  ${it.station}\n${programmeRange(context, it.show)}" }
+            val labels = rows.map { "${it.show.title}  ·  ${it.station}\n${Design(context,options=model.style).programmeRange(it.show)}" }
             dialog.setItems(labels.toTypedArray()) { _, index ->
                 val row = rows[index]
                 AlertDialog.Builder(context).setTitle(row.show.title)
-                    .setMessage("${row.station}\n${programmeRange(context, row.show)}")
+                    .setMessage("${row.station}\n${Design(context,options=model.style).programmeRange(row.show)}")
                     .setPositiveButton(R.string.reminder_open) { _, _ -> model.openReminder(row.id) }
                     .setNeutralButton(R.string.reminder_cancel) { _, _ -> cancel(row) }
                     .setNegativeButton(R.string.back, null).present()

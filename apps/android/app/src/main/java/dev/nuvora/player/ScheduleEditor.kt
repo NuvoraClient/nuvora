@@ -1,149 +1,242 @@
 package dev.nuvora.player
 
 import android.app.AlertDialog
+import android.text.InputType
 import android.widget.Button
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import android.widget.EditText
 import java.util.TimeZone
+import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun ClockSchedule.json() = JSONObject().put("cron",cron).put("zone",zone)
-internal fun JSONObject.clockSchedule(key:String):ClockSchedule? = optJSONObject(key)?.let {
-    ClockSchedule(it.getString("cron"),it.getString("zone"))
+internal fun ClockSchedule.json(): JSONObject = when {
+    intervalMinutes != null -> JSONObject().put("intervalMinutes",intervalMinutes)
+    slots.isNotEmpty() -> JSONObject().put("zone",zone).put("slots",JSONArray(slots.map {
+        JSONObject().put("minute",it.minute).put("days",JSONArray(it.days))
+    }))
+    else -> JSONObject().put("cron",cron).put("zone",zone)
 }
-private val weekdays = listOf("Sun","Mon","Tue","Wed","Thu","Fri","Sat")
-private fun digits(value:Int) = value.toString().padStart(2,'0')
 
-internal fun ClockSchedule.label():String {
-    val repeat = if (days.size == 7) "Every day" else days.joinToString(", ") { weekdays[it] }
-    val time = hour?.let { digits(it)+":"+digits(minute) } ?: "Hourly at :"+digits(minute)
-    return "$repeat · $time · $zone"
+internal fun JSONObject.clockSchedule(key:String):ClockSchedule? = optJSONObject(key)?.let { plan ->
+    when {
+        plan.has("intervalMinutes") -> {
+            require(plan.length()==1)
+            ClockSchedule(intervalMinutes=plan.getInt("intervalMinutes"))
+        }
+        plan.has("slots") -> {
+            val slots=plan.getJSONArray("slots")
+            require(plan.length()==2 && slots.length() in 1..64)
+            ClockSchedule(zone=plan.getString("zone"),slots=List(slots.length()) { i ->
+                val row=slots.getJSONObject(i)
+                val days=row.getJSONArray("days")
+                require(days.length() in 1..7)
+                ClockSlot(row.getInt("minute"),List(days.length(),days::getInt))
+            })
+        }
+        else -> ClockSchedule(plan.getString("cron"),plan.getString("zone"))
+    }
+}
+
+private val weekdays = listOf("Sun","Mon","Tue","Wed","Thu","Fri","Sat")
+private val order = listOf(1,2,3,4,5,6,0)
+private fun digits(value:Int) = value.toString().padStart(2,'0')
+private fun List<Int>.weekLabel() = if(size==7) "Every day" else order.filter { it in this }.joinToString(", ") { weekdays[it] }
+private fun unit(minutes:Int) = when {
+    minutes%1440==0 -> 1440
+    minutes%60==0 -> 60
+    else -> 1
+}
+private fun frequency(minutes:Int,scale:Int=unit(minutes)):String {
+    val n=minutes/scale
+    val name=when(scale){1440->"day";60->"hour";else->"minute"}
+    return "Every $n $name"+if(n==1)"" else "s"
+}
+
+internal fun ClockSchedule.label(twelve:Boolean):String {
+    intervalMinutes?.let { return frequency(it) }
+    return rows.joinToString(" · ") {
+        val h=it.minute/60
+        val m=digits(it.minute%60)
+        val time=when {
+            hourly -> "Hourly at :$m"
+            twelve -> "${(h+11)%12+1}:$m "+if(h<12)"AM" else "PM"
+            else -> digits(h)+":"+m
+        }
+        it.days.weekLabel()+" · "+time
+    }+" · "+zone
 }
 
 // A single focus stop opens a draft. Cancelling leaves the parent form untouched.
 internal class ScheduleEditor(private val design:Design, private val title:String,
-    initial:Int, plan:ClockSchedule? = null, private val backup:Boolean = false) {
+    initial:Int, plan:ClockSchedule? = null, private val backup:Boolean = false,
+    private val advanced:Boolean = !backup, private val last:Long = 0) {
     var interval = initial
         private set
     var schedule = plan
         private set
-    private fun summary() = schedule?.label() ?: when(interval) {
-        0 -> "Manual only"
-        else -> "Every $interval " + (if(backup)"day" else "hour") + (if(interval==1)"" else "s")
-    }
+    private val twelve get() = !design.options.use24Hour(design.context)
+    private val scale get() = if(backup)1440 else 60
+    private fun summary() = schedule?.label(twelve) ?: if(interval==0)"Manual only" else frequency(interval*scale,scale)
     val button = design.button("") { edit() }.apply { maxLines=4 }
     init { update() }
     private fun update() { button.text = design.context.getString(R.string.schedule_summary,title,summary()) }
 
+    private fun pick(label:String,values:List<String>,selected:Int,apply:(Int)->Unit) {
+        AlertDialog.Builder(design.context).setTitle(label)
+            .setSingleChoiceItems(values.toTypedArray(),selected) { dialog,index ->
+                dialog.dismiss()
+                apply(index)
+            }.setNegativeButton("Cancel",null).show()
+    }
+
+    private fun custom(minutes:Int,apply:(Int)->Unit) = with(design) {
+        val units=listOf(1,60,1440)
+        val labels=listOf("Minutes","Hours","Days")
+        var index=units.indexOf(unit(minutes))
+        val input=EditText(context).apply {
+            inputType=InputType.TYPE_CLASS_NUMBER
+            setText(context.getString(R.string.managed_number,minutes/units[index]))
+            setSelectAllOnFocus(true)
+        }
+        val unitButton=button(labels[index]) {}
+        unitButton.setOnClickListener {
+            pick("Unit",labels,index) { index=it;unitButton.text=labels[it] }
+        }
+        val panel=column().apply {
+            setPadding(dp(20),dp(8),dp(20),dp(8))
+            stack(input)
+            stack(unitButton)
+        }
+        val dialog=AlertDialog.Builder(context).setTitle("Every 15 minutes to 30 days")
+            .setView(panel).setPositiveButton("Apply",null).setNegativeButton("Cancel",null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val amount=input.text.toString().toIntOrNull()
+            val factor=units[index]
+            if(amount==null || amount !in (if(factor==1)15 else 1)..43200/factor)
+                input.error="Enter a whole number between ${if(factor==1)15 else 1} and ${43200/factor}"
+            else { dialog.dismiss(); apply(amount*factor) }
+        }
+    }
+
     fun edit(intro:android.view.View?=null, present:(AlertDialog.Builder)->AlertDialog={it.show()},
              saved:(()->Unit)?=null):Unit = with(design) {
         val existing = schedule
+        val fixed = if(advanced)"Times by weekday" else "At a set time"
         var mode = when {
-            existing != null -> if(existing.hour == null) "Hourly" else "At a set time"
+            existing?.hourly==true -> "Hourly"
+            existing!=null && existing.intervalMinutes==null -> fixed
             interval == 0 -> "Manual only"
             else -> "Regular interval"
         }
-        var period = interval.coerceAtLeast(1)
-        var hour = existing?.hour ?: 3
-        var minute = existing?.minute ?: 0
-        val order = listOf(1,2,3,4,5,6,0)
-        val days = (existing?.days ?: order).toMutableSet()
-        val local = TimeZone.getDefault().id
-        var zone = existing?.zone ?: local
+        var minutes=existing?.intervalMinutes ?: (interval.coerceAtLeast(1)*scale)
+        val slots=existing?.rows?.takeIf { it.isNotEmpty() }?.toMutableList() ?: mutableListOf(ClockSlot(180,order))
+        val local=TimeZone.getDefault().id
+        var zone=existing?.takeIf { it.intervalMinutes==null }?.zone ?: local
         fun draft():ClockSchedule? {
-            if (mode!="Hourly" && mode!="At a set time") return null
-            val h = if(mode=="Hourly") "*" else hour.toString()
-            val week = if(days.size==7) "*" else order.filter { it in days }.joinToString(",")
-            return ClockSchedule("$minute $h * * $week",zone)
+            if(mode=="Regular interval" && advanced && (minutes%60!=0 || minutes>1440))
+                return ClockSchedule(intervalMinutes=minutes)
+            if(mode!="Hourly" && mode!=fixed) return null
+            if(mode==fixed && slots.size>1) return ClockSchedule(zone=zone,slots=slots.toList())
+            val slot=slots.first()
+            val h=if(mode=="Hourly") "*" else (slot.minute/60).toString()
+            val week=if(slot.days.size==7) "*" else slot.days.joinToString(",")
+            return ClockSchedule("${slot.minute%60} $h * * $week",zone)
         }
         val box=column().apply { setPadding(dp(20),dp(8),dp(20),dp(8)) }
-        val modes=listOfNotNull("Manual only".takeUnless { backup },"Regular interval","At a set time","Hourly")
-        fun pick(label:String,values:List<String>,selected:Int,apply:(Int)->Unit) {
-            AlertDialog.Builder(context).setTitle(label)
-                .setSingleChoiceItems(values.toTypedArray(),selected) { dialog,index ->
-                    dialog.dismiss()
-                    apply(index)
-                }.setNegativeButton("Cancel",null).show()
-        }
-        val notice=text("",14)
+        val modes=listOfNotNull("Manual only".takeUnless { backup },"Regular interval",fixed,"Hourly")
+        val notice=text("",14).apply {isFocusable=tv}
         val form=column()
         lateinit var repeat:Button
+        var saveButton:Button?=null
+        fun refresh() {
+            val rule=try { draft() } catch(_:IllegalArgumentException) {
+                notice.setText(R.string.schedule_gap)
+                saveButton?.isEnabled=false
+                return
+            }
+            saveButton?.isEnabled=true
+            if(mode=="Manual only") { notice.setText(R.string.schedule_off);return }
+            if(backup && rule==null) { notice.setText(R.string.schedule_from_last);return }
+            val now=System.currentTimeMillis()
+            val timed=mode!="Regular interval"
+            val display=TimeZone.getTimeZone(if(timed)zone else local)
+            var from=if(!timed && last>0)last*1000 else now
+            val dates=List(if(backup)1 else 3) {
+                from=maxOf(now,rule?.next(from) ?: (from+minutes*60000L))
+                options.stamp(context,from,display,now)
+            }
+            val format=when {
+                backup -> R.string.schedule_next
+                !timed && last==0L -> R.string.schedule_estimate
+                else -> R.string.schedule_runs
+            }
+            notice.text=context.getString(format,display.id,dates.joinToString("\n"))
+        }
         fun render() {
             form.removeAllViews()
             repeat.text=context.getString(R.string.schedule_repeat,mode)
-            val rule=draft()
-            if(rule==null) {
-                if(mode=="Regular interval") {
-                    val values=(1..(if(backup)30 else 24)).map {
-                        "Every $it " + (if(backup)"day" else "hour") + (if(it==1)"" else "s")
+            refresh()
+            if(mode=="Regular interval") {
+                val values=(1..(if(backup)30 else 24)).map { frequency(it*scale,scale) }
+                val label=if(minutes%scale==0 && minutes/scale in 1..values.size) values[minutes/scale-1] else frequency(minutes)
+                form.stack(button(label) {
+                    pick("Interval",values,values.indexOf(label)) {
+                        minutes=(it+1)*scale
+                        render()
                     }
-                    val intervalButton=button(values[period-1]) {}
-                    intervalButton.setOnClickListener {
-                        pick("Interval",values,period-1) { period=it+1;intervalButton.text=values[it] }
-                    }
-                    form.stack(intervalButton)
-                }
-                notice.text=if(mode=="Manual only")"Automatic updates are off." else "Count from the last successful run."
+                })
+                if(advanced)form.stack(button("Custom interval") {
+                    custom(minutes){ value -> minutes=value;render() }
+                })
                 return
             }
-            fun refresh() {
-                val current=requireNotNull(draft())
-                val date=SimpleDateFormat("EEE, d MMM · HH:mm",Locale.getDefault())
-                date.timeZone=TimeZone.getTimeZone(zone)
-                notice.text=context.getString(R.string.schedule_next,date.format(Date(current.next(System.currentTimeMillis()))),zone)
-            }
-            fun number(label:String,value:Int,limit:Int,change:(Int)->Unit):Button {
-                val field=button(context.getString(R.string.schedule_unit,label,digits(value))) {}
-                var index=value
-                field.setOnClickListener {
-                    pick(label,(0 until limit).map(::digits),index) {
-                        change(it)
-                        index=it
-                        field.text=context.getString(R.string.schedule_unit,label,digits(it))
-                        refresh()
-                    }
+            if(mode=="Manual only")return
+            fun number(label:String,value:Int,values:List<String>,change:(Int)->Unit):Button =
+                button(context.getString(R.string.schedule_unit,label,values[value])) {
+                    pick(label,values,value){ change(it);render() }
                 }
-                return field
+            val count=if(mode=="Hourly")1 else slots.size
+            for(index in 0 until count) {
+                val slot=slots[index]
+                val hour=slot.minute/60
+                val minute=slot.minute%60
+                fun time(h:Int,m:Int){slots[index]=slot.copy(minute=h*60+m)}
+                if(count>1) form.stack(text("Time ${index+1}",14))
+                form.stack(row().apply {
+                    if(mode!="Hourly") {
+                        if(twelve)flex(number("Hour",hour%12,listOf("12")+(1..11).map(Int::toString)) { time(hour/12*12+it,minute) })
+                        else flex(number("Hour",hour,(0..23).map(::digits)) { time(it,minute) })
+                    }
+                    flex(number("Minute",minute,(0..59).map(::digits)) { time(hour,it) },gap=4)
+                    if(mode!="Hourly" && twelve) {
+                        val periods=listOf("AM","PM")
+                        flex(button(periods[hour/12]) {
+                            pick("AM/PM",periods,hour/12){time(hour%12+12*it,minute);render()}
+                        },gap=4)
+                    }
+                })
+                form.stack(button(slot.days.weekLabel()) {
+                    val checked=BooleanArray(7) { order[it] in slot.days }
+                    val dialog=AlertDialog.Builder(context).setTitle("Run on")
+                        .setMultiChoiceItems(order.map { weekdays[it] }.toTypedArray(),checked,null)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener applyDays@{
+                        val selected=order.filterIndexed { i,_ -> dialog.listView.isItemChecked(i) }
+                        if(selected.isEmpty()) { dialog.setTitle("Choose at least one day"); return@applyDays }
+                        slots[index]=slot.copy(days=selected)
+                        dialog.dismiss()
+                        render()
+                    }
+                })
+                if(count>1)form.stack(button("Remove time ${index+1}") { slots.removeAt(index);render() })
             }
-            form.stack(row().apply {
-                if(mode!="Hourly")flex(number("Hour",hour,24) { hour=it })
-                flex(number("Minute",minute,60) { minute=it },gap=4)
+            if(advanced && mode==fixed && count<64)form.stack(button("Add time"){
+                slots.add(slots.last().copy(minute=(slots.last().minute+60)%1440))
+                render()
             })
-            val week=button("") {}
-            fun labelDays() {
-                week.text=if(days.size==7)"Every day" else order.filter { it in days }.joinToString(", ") { weekdays[it] }
-            }
-            labelDays()
-            week.setOnClickListener {
-                val checked=BooleanArray(7) { order[it] in days }
-                val dialog=AlertDialog.Builder(context).setTitle("Run on")
-                    .setMultiChoiceItems(order.map { weekdays[it] }.toTypedArray(),checked,null)
-                    .setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show()
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener applyDays@{
-                    val selected=order.filterIndexed { i,_ -> dialog.listView.isItemChecked(i) }
-                    if(selected.isEmpty()) { dialog.setTitle("Choose at least one day"); return@applyDays }
-                    days.clear()
-                    days.addAll(selected)
-                    labelDays()
-                    refresh()
-                    dialog.dismiss()
-                }
-            }
-            form.stack(week)
-            val zones=listOf(zone,local,"UTC").distinct()
-            if(zones.size>1) {
-                val location=button(context.getString(R.string.schedule_zone,zone)) {}
-                location.setOnClickListener {
-                    pick("Time zone",zones,zones.indexOf(zone)) {
-                        zone=zones[it]
-                        location.text=context.getString(R.string.schedule_zone,zone)
-                        refresh()
-                    }
-                }
-                form.stack(location)
-            }
-            refresh()
+            form.stack(button(context.getString(R.string.schedule_zone,zone)) {
+                val zones=(listOf(local,"UTC",zone)+TimeZone.getAvailableIDs().filter { '/' in it }.sorted()).distinct()
+                pick("Time zone",zones,zones.indexOf(zone)) {zone=zones[it];render()}
+            })
         }
         repeat=button("") { pick("Repeat",modes,modes.indexOf(mode)) { mode=modes[it];render() } }
         if(intro!=null)box.stack(intro,0)
@@ -151,12 +244,18 @@ internal class ScheduleEditor(private val design:Design, private val title:Strin
         box.stack(form)
         box.stack(notice)
         render()
-        present(AlertDialog.Builder(context).setTitle(title).setView(scroll(box))
+        val dialog=present(AlertDialog.Builder(context).setTitle(title).setView(scroll(box))
             .setPositiveButton(if(saved==null)"Apply" else "Save") { _,_ ->
                 schedule=draft()
-                interval=when(mode) { "Manual only" -> 0; "Regular interval" -> period; "At a set time" -> if(backup)1 else 24; else -> 1 }
+                interval=when(mode) {
+                    "Manual only" -> 0
+                    "Regular interval" -> if(schedule!=null)1 else minutes/scale
+                    fixed -> if(backup)1 else 24
+                    else -> 1
+                }
                 update()
                 saved?.invoke()
             }.setNegativeButton("Cancel",null))
+        saveButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
     }
 }

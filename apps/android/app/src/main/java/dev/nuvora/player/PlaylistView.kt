@@ -12,9 +12,7 @@ import androidx.core.graphics.drawable.toDrawable
 
 internal fun Design.refreshDetail(status: RefreshStatus, enabled: Boolean): String {
     if (!enabled) return context.getString(R.string.auto_paused)
-    fun date(seconds: Long) = android.text.format.DateUtils.formatDateTime(context, seconds * 1000,
-        android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH or
-            android.text.format.DateUtils.FORMAT_SHOW_TIME)
+    fun date(seconds: Long) = options.stamp(context, seconds * 1000)
     val result = when (status.result) {
         RefreshResult.WAITING -> null
         RefreshResult.UPDATED -> context.getString(R.string.auto_updated, date(status.attempted))
@@ -64,7 +62,7 @@ internal fun playlistView(
                         value.result == RefreshResult.CHANGED -> context.getString(R.string.auto_changed)
                         !item.enabled -> context.getString(R.string.auto_paused)
                         value.result in listOf(RefreshResult.WAITING, RefreshResult.UPDATED) ->
-                            value.schedule?.label() ?: context.resources.getQuantityString(R.plurals.auto_hours, value.hours, value.hours)
+                            value.schedule?.label(!options.use24Hour(context)) ?: context.resources.getQuantityString(R.plurals.auto_hours, value.hours, value.hours)
                         else -> refreshDetail(value, true).substringBefore("  ·  ")
                     }
                     if (item.refresh.hours > 0 || item.refresh.result == RefreshResult.CHANGED)

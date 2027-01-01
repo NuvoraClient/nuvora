@@ -152,7 +152,7 @@ internal class RefreshStore(private val context: Context, private val secret: ()
             require(if (xml) current.encrypted != null else row.linked)
             val last = current.status(xml).updated
             val base = last.takeIf { it in 1..now } ?: now
-            val next = clock?.next(now*1000)?.div(1000) ?: (base + hours * 3600)
+            val next = clock?.next((if(clock.intervalMinutes!=null)base else now)*1000)?.div(1000) ?: (base + hours * 3600)
             val status = RefreshStatus(hours, next, updated = last,schedule=clock)
             put(current.key, current.status(xml, status))
         }

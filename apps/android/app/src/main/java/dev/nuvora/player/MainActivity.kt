@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
                 }
                 launch {
                     Reminders.alerts.collect { entry ->
-                        val time = android.text.format.DateFormat.getTimeFormat(this@MainActivity)
+                        val time = model.style.clock(this@MainActivity)
                             .format(java.util.Date(entry.show.start * 1000))
                         Toast.makeText(this@MainActivity, getString(R.string.reminder_title, time),
                             Toast.LENGTH_LONG).show()
@@ -980,7 +980,7 @@ class MainActivity : ComponentActivity() {
                             video.engine.currentLiveOffset>30000L -> "Delayed"
                             else -> "●  LIVE"
                         }
-                        val clock=android.text.format.DateFormat.getTimeFormat(context)
+                        val clock=options.clock(context)
                         fun time(t:Long)=clock.format(java.util.Date(t*1000))
                         label.text=listOfNotNull(badge,current?.let { "${time(it.start)}–${time(it.stop)}  ${it.title}" },
                             next?.let { "Next  ${time(it.start)}  ${it.title}" },
@@ -1049,7 +1049,7 @@ class MainActivity : ComponentActivity() {
                 fun tick() {
                     if (!isShown) return
                     val next=playbackClock(context, System.currentTimeMillis(), video.engine.duration,
-                        video.engine.currentPosition, video.engine.playbackParameters.speed)
+                        video.engine.currentPosition, video.engine.playbackParameters.speed, options)
                     if(text.toString()!=next)text=next
                 }
                 updateTime = ::tick

@@ -11,8 +11,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
-import java.text.DateFormat
-import java.util.Date
 
 internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDialog.Builder)->AlertDialog) {
     val activity=context as? MainActivity ?: return
@@ -60,7 +58,7 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
         fun option(title:String,selected:Boolean)=CheckBox(activity).apply { text=title;isChecked=selected;body.addView(this) }
         info(if(name==null)"Playlists and libraries are excluded. Save your passphrase separately." else name)
         val secret=input("Passphrase · at least 12 characters")
-        val timing=if(automatic)ScheduleEditor(Design(activity),"Backup schedule",backups.days,backups.clock,true)
+        val timing=if(automatic)ScheduleEditor(Design(activity,options=model.style),"Backup schedule",backups.days,backups.clock,true)
             .also { body.addView(it.button) } else null
         val keep=if(automatic){info("Keep 1–90 automatic copies");input("Copies",backups.keep.toString())}else null
         val sections=if(name==null)backupParts.associateWith { option(it,true) } else emptyMap()
@@ -113,8 +111,8 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
             }
         }
     }
-    val scheduled=(if(backups.pending().isEmpty())"" else "Connection refresh pending. ")+if(backups.automatic)(backups.clock?.label() ?: "Every ${backups.days} days")+" · keep ${backups.keep}" else "Automatic backups off"
-    val last=if(backups.last>0)"\nLast automatic copy · "+DateFormat.getDateTimeInstance().format(Date(backups.last)) else ""
+    val scheduled=(if(backups.pending().isEmpty())"" else "Connection refresh pending. ")+if(backups.automatic)(backups.clock?.label(!model.style.use24Hour(activity)) ?: "Every ${backups.days} days")+" · keep ${backups.keep}" else "Automatic backups off"
+    val last=if(backups.last>0)"\nLast automatic copy · "+model.style.stamp(context,backups.last) else ""
     fun chooseBackup(delete:Boolean) {
         task("Reading backups",{backups.names()}) { names ->
             if(names.isEmpty())message("No .nuvora files in this folder.")

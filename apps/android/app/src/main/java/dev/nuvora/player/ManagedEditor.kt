@@ -89,6 +89,45 @@ internal class ManagedEditor(
         }
     }
 
+    fun timing(row:JSONObject,editable:Boolean) = with(design) {
+        val header=column().apply {setPadding(dp(18),dp(8),dp(18),dp(8))}
+        val times=listOf("Finished" to "finishedAt","Next library refresh" to "libraryDue",
+            "Next guide refresh" to "guideDue").mapNotNull { (name,key)->
+                if(row.isNull(key))null else name to row.getLong(key)
+            }
+        if(times.isNotEmpty())header.stack(jobDetails(times))
+        fun schedule(name:String,key:String,plan:String)=ScheduleEditor(design,name,row.optInt(key),row.clockSchedule(plan))
+        val library=schedule("Library","hours","schedule")
+        val guide=if(managedProviders.any { it.kind==row.optString("kind") && it.live })
+            schedule("Programme guide","guideHours","guideSchedule") else null
+        for(editor in listOfNotNull(library,guide)) {
+            if(editable)header.stack(editor.button)
+            else header.stack(text(editor.button.text.toString(),15))
+        }
+        val status=text(if(editable)"" else "An administrator manages this schedule.",14)
+        header.stack(status)
+        val builder=AlertDialog.Builder(context).setTitle("Refresh schedule").setView(scroll(header))
+            .setNegativeButton(if(editable)"Cancel" else "Close",null)
+        if(editable)builder.setPositiveButton("Save",null)
+        val panel=present(builder)
+        if(editable)panel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button ->
+            val data=JSONObject().put("revision",row.getInt("revision")).put("scheduleOnly",true)
+                .put("hours",library.interval).put("schedule",library.schedule?.json())
+                .put("guideHours",guide?.interval ?: 0).put("guideSchedule",guide?.schedule?.json())
+            button.isEnabled=false
+            status.setText(R.string.managed_saving)
+            model.services(row.getInt("id"),"save",data) { result ->
+                if(panel.isShowing) {
+                    if(result!=null)done()
+                    else {
+                        button.isEnabled=true
+                        status.setText(R.string.schedule_failed)
+                    }
+                }
+            }
+        }
+    }
+
     private fun form(provider: ManagedProvider, setup: ManagedSetup, previous: JSONObject?,
                      server: String? = null, selection: String? = null) = with(design) {
         val body = column().apply { setPadding(dp(18), 0, dp(18), dp(10)) }
@@ -115,7 +154,7 @@ internal class ManagedEditor(
         }
         val inputs = setup.fields.associateWith { field(it.label, it.secret) }
         fun schedule(label:String,key:String,clock:String) =
-            ScheduleEditor(design,label,previous?.optInt(key,24) ?: 24,previous?.clockSchedule(clock))
+            ScheduleEditor(design,label,previous?.optInt(key,24) ?: 24,previous?.clockSchedule(clock),advanced=model.flexibleRefresh)
         val interval = if(provider.indexed) schedule("Refresh schedule","hours","schedule") else null
         val guide = if(provider.live) schedule("Guide refresh with XMLTV","guideHours","guideSchedule") else null
         val capacity = if (!provider.metadata && provider.kind != "stalker") field("Stream limit (optional)", number = true).apply {

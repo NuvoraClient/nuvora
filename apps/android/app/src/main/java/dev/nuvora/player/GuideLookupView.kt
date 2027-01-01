@@ -73,7 +73,7 @@ internal fun guideLookupView(design: Design, state: Screen.GuideLookup, model: L
                 if (search) {
                     val hit = state.hits.items.getOrNull(position-state.channels.items.size)
                     detail.text = if(hit==null) context.getString(R.string.live_tv)
-                        else context.getString(R.string.programme_result, programmeRange(context, hit.show), hit.channel)
+                        else context.getString(R.string.programme_result, design.programmeRange(hit.show), hit.channel)
                     detail.setPadding(dp(28), 0, 0, dp(4))
                 } else {
                     detail.visibility = View.GONE

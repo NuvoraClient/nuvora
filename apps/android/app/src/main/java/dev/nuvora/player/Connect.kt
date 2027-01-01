@@ -176,6 +176,7 @@ private fun request(
             requestMethod = method
             setRequestProperty("User-Agent", "Nuvora Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("X-Nuvora-Client", clientHeader)
+            setRequestProperty("X-Nuvora-Schedules", "2")
             setRequestProperty("X-Nuvora", "1")
             setRequestProperty("Accept", if (caption == null) "application/json" else "application/octet-stream")
             if (installation != null) {
