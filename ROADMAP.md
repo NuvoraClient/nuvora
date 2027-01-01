@@ -24,7 +24,8 @@
 
 - [x] Add private, code-based rooms on one Nuvora Server with distinct signed-in profiles, host playback controls, readiness, removal and reconnection.
 - [x] Resolve each viewer’s movie or episode separately through the Android picker, including addons. Reject incompatible runtimes, recover buffering guests and wait for the host to advance episodes.
-- [ ] Run the [physical playback checks](docs/watch-party.md#verification-before-release) across TV, phone, tablet and a remote connection. Measure drift, control latency and catch-up with eight real players for two hours.
+- [x] Test both host roles on paired Android Studio phone and TV emulators with separate addon streams, guest buffering, recovery, host controls and episode handoff.
+- [ ] Extend the [playback checks](docs/watch-party.md#verification-before-release) to a tablet emulator, authorized providers and a remote connection. Measure drift, control latency and catch-up with eight players for two hours.
 
 ## Nuvora Server beta 5
 

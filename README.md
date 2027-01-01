@@ -79,7 +79,7 @@ Source is available under the [MIT license](LICENSE). See [third-party notices](
 
 Run `npm run check` for Biome, type checking, Rust formatting and Clippy, release builds and tests. Set `CONTAINER_ENGINE=podman` for test commands on Podman. The [Rust migration guide](docs/rust-migration.md) covers the paired beta 4 comparison, signed SMB and performance checks. Run `npm run bench` for the standalone TypeScript M3U parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for dataset sizes.
 
-For playback checks on an authorized TV, see the [Android TV hardware test](docs/platforms.md#android-tv-hardware-test). Run `npm run test:tv -- family` to [rehearse profile switching, revocation and Direct playback](docs/family.md#rehearse-family-setup) using a disposable app.
+Use [Android Studio virtual devices](docs/platforms.md#android-studio-virtual-devices) for phone, tablet and TV testing. With a virtual phone and Android TV running, use `npm run test:android:party` to test synchronized playback in both directions. Run `npm run test:tv -- family` to [rehearse profile switching, revocation and Direct playback](docs/family.md#rehearse-family-setup) using a disposable app. Reserve the NVIDIA SHIELD for hardware checks the emulator cannot reproduce.
 
 ## Android first
 

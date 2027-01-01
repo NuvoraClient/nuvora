@@ -1130,7 +1130,7 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
-See [Android watch parties](#2027-01-01--android-watch-parties) for the latest implementation and automated checks. Physical multi-device playback, remote timing and a sustained eight-player run remain open.
+Use [Android Studio virtual devices](docs/platforms.md#android-studio-virtual-devices) for phone, tablet and TV checks. Reserve the SHIELD for behavior the emulator cannot reproduce. See [paired watch party tests](#2027-01-01--paired-watch-party-tests) for the latest two-player measurements. Tablet playback, remote timing and a sustained eight-player run remain open.
 
 Use [the persistent local library](docs/local-library.md) on port 18787 for SHIELD and real-provider checks. Run `npm run server` and then `npm test`. Keep all connection details private. See [the restart verification](#2026-12-31--persistent-local-library).
 
@@ -1140,7 +1140,7 @@ See [Visual schedule builder](#2027-01-01--visual-schedule-builder), [Cron sched
 
 Goal 13.5 passed focused checks on SHIELD, Dashboard and disposable servers. Only one physical Android device was available. Follow the [second-device checks](docs/family.md#rehearse-family-setup) on a phone or tablet with the same test profile and a second login. Verify that playback progress syncs between devices. Repeat the [provider checks](ROADMAP.md#family-verification-after-beta-1) with authorized services, including a real NAS, Emby, Plex, cloud downloads, Stalker, multi-version Direct playback and the split-host addon HLS case.
 
-The [browsing and artwork measurements](docs/performance.md#vertical-browsing-and-artwork-reuse) cover SHIELD and synthetic full-HD media. Verify episode holds and startup on physical phones and tablets. On a consenting TV profile check the launcher’s own permission prompt, badge crop and native progress display. Keep the household app and its data intact during testing.
+The [browsing and artwork measurements](docs/performance.md#vertical-browsing-and-artwork-reuse) cover SHIELD and synthetic full-HD media. Verify episode holds and startup on virtual phones and tablets. On a test TV profile check the launcher’s own permission prompt, badge crop and native progress display. Keep the household app and its data intact during testing.
 
 For each milestone, run only the [TV checks](docs/platforms.md#android-tv-hardware-test) covering the change. Use `npm run test:tv` to list options and add a focused case if needed. Use `-- all` for an explicit full regression.
 
@@ -1862,3 +1862,10 @@ Investigated high PostgreSQL load and reports of **Checking…** on server-manag
 - `npm run check` passed with 35 Rust tests and 174 project tests. The optional signed SMB fixture was skipped. The disposable PostgreSQL HTTP contract passed with 186 operations. Tests covered eight distinct viewers, the room limit, code rotation, host revocation, stale commands, independent reservations and permission failures.
 - Android debug assembly and lint passed with 32 warnings. The unit run had 516 passes and 18 conditional skips. All eight checks in `npm run test:android` passed. Two simulated players used separate HTTPS sessions against a disposable server. The guest rejected a longer cut, switched to an addon reservation, buffered and caught up. The test used the host’s Start watching and Play next buttons. A separate test advanced eight simulated clocks through two hours.
 - `npm test` passed against the existing library. The running server and installed Android app were left in place. Only one physical Android device was attached. Follow the [release checks](docs/watch-party.md#verification-before-release) with authorized providers on TV, phone and tablet, including remote access, real decoding, independent progress, connection loss and the timed eight-viewer run.
+
+## 2027-01-01 · Paired watch party tests
+
+- Use Android Studio emulators for mobile and TV testing. On this workstation the saved AVDs are `Nuvora_Phone_API_36` and `Nuvora_TV_API_36`. Start both with hardware graphics. For command-line checks the Android SDK emulator worked with `-gpu host -feature -Vulkan -no-window -no-audio -no-snapshot`. The software graphics configuration crashed during startup.
+- `npm run test:android:party` passed with two Media3 players, independent signed-in profiles, two synthetic addon streams and a disposable Nuvora Server. Both roles checked invite entry, readiness, guest restrictions, host pause, seek and resume, and closure. The TV rejected an eight-second runtime mismatch, then joined with the matching copy. The phone kept playing during TV buffering. When the TV hosted the series, Play next matched its edition automatically and prompted the phone for a fresh choice. Both players waited for the host to start episode two.
+- Each five-second window used 40 paired playback positions. The first full run measured 9 ms at the 95th percentile for the movie and 14 ms for the series. The TV recovered in 758 ms after restoring the stream. On the fresh saved profiles Android's fullscreen tutorial initially blocked the host. The runner now dismisses its specific system button. The repeated run measured 103 ms for the movie and 31 ms for the series, with 772 ms to recover. All four pauses matched exactly. These are local player timings with generated media. Display latency, remote connections, real providers and the eight-player two-hour test remain open.
+- `npm run check` passed with 35 Rust tests and 174 project tests. The optional signed SMB fixture was skipped. The paired test runs separately. The persistent library and physical devices were left untouched by the emulator tests.
