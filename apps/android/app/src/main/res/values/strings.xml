@@ -543,7 +543,6 @@
     <string name="audio_running">Playing live audio</string>
     <string name="audio_stop">Stop playback</string>
     <string name="multiview">Multiview</string>
-    <string name="multiview_sound">Playing audio from %1$s</string>
     <string name="multiview_silent">Audio unavailable for %1$s</string>
     <string name="multiview_close">Close multiview</string>
     <string name="multiview_audio">Listen to %1$s</string>

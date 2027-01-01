@@ -1,10 +1,7 @@
 package dev.nuvora.player
 
 import android.text.TextUtils
-import android.view.Gravity
 import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.media3.common.C
@@ -12,38 +9,24 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.ui.PlayerView
 
 // HDMI passthrough can ignore a gain of zero. Detach the other renderer
 // before starting the requested one, without changing either media source.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class MultiviewAudio(
-    private val design: Design, primary: Playback, secondaryView: PlayerView,
+    private val design: Design, primary: Playback,
     secondary: ExoPlayer, title: String, private val button: Button
 ) {
-    private val first = Output(primary.engine, primary.view as PlayerView, primary.state.title?.title.orEmpty())
-    private val second = Output(secondary, secondaryView, title)
+    private val first = Output(primary.engine, primary.state.title?.title.orEmpty())
+    private val second = Output(secondary, title)
     private var audible = first
     private var pending: Output? = null
     private var starting = true
     private var closed = false
     private val timeout = Runnable { pending?.let(::failed) }
 
-    private inner class Output(val player: ExoPlayer, view: PlayerView, val name: String) :
+    private inner class Output(val player: ExoPlayer, val name: String) :
         Player.Listener, AnalyticsListener {
-        val badge = ImageView(design.context).apply {
-            contentDescription = context.getString(R.string.multiview_sound, name)
-            setImageDrawable(design.icon(android.R.drawable.ic_lock_silent_mode_off, design.textColor))
-            background = design.panel(design.background, 16)
-            val inset = design.dp(6)
-            setPadding(inset, inset, inset, inset)
-            isVisible = false
-            view.overlayFrameLayout?.addView(this, FrameLayout.LayoutParams(
-                design.dp(32), design.dp(32), Gravity.TOP or Gravity.START).apply {
-                topMargin = inset
-                marginStart = inset
-            })
-        }
         val selected get() = player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
         val supported get() = player.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)
         fun enable(value: Boolean) {
@@ -59,7 +42,6 @@ internal class MultiviewAudio(
         fun detach() {
             player.removeAnalyticsListener(this)
             player.removeListener(this)
-            (badge.parent as? FrameLayout)?.removeView(badge)
         }
         override fun onTracksChanged(tracks: Tracks) = reconcile()
         override fun onPlaybackStateChanged(playbackState: Int) = reconcile()
@@ -83,8 +65,6 @@ internal class MultiviewAudio(
     }
 
     private fun render() {
-        first.badge.isVisible = audible === first && first.selected
-        second.badge.isVisible = audible === second && second.selected
         button.text = design.context.getString(R.string.multiview_audio,
             if (audible === first) second.name else first.name)
     }

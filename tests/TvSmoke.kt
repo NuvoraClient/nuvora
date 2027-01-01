@@ -1271,12 +1271,11 @@ class TvSmoke : Instrumentation() {
             val other = if (index == 0) "South" else "North"
             await("only $name audio advancing") {
                 val pair = players()
-                val badge = activity.getString(R.string.multiview_sound, name)
                 pair.size == 2 && pair.all { it.isPlaying } &&
                     pair[index].currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
                     pair[index].audioFormat != null && pair[1-index].audioFormat == null &&
                     !pair[1-index].currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
-                    root.descendants.any { it.isShown && it.contentDescription == badge } &&
+                    root.descendants.none { it.isShown && it is TextView && it.text == "South" } &&
                     root.descendants.filterIsInstance<Button>().any {
                         it.text == activity.getString(R.string.multiview_audio, other)
                     }

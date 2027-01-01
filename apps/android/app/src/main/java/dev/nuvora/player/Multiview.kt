@@ -49,7 +49,6 @@ internal class Multiview(
     private val audio = design.button("") { sound?.switch() }
     private val close = design.button(design.context.getString(R.string.multiview_close)) { hide() }
     private var sound: MultiviewAudio? = null
-    private var title = ""
     private var previous: View? = null
     val showing get() = pane.isVisible
 
@@ -70,7 +69,7 @@ internal class Multiview(
     fun show(item: Title, stream: Stream) {
         previous = pane.rootView.findFocus()
         pane.isVisible = true
-        title = item.title
+        showStatus(R.string.loading)
         slot = stream
         retries = LiveRetries()
         primary.engine.addListener(this)
@@ -82,7 +81,7 @@ internal class Multiview(
             player.setAudioAttributes(AudioAttributes.DEFAULT, false)
             video.player = player
             player.trackSelectionParameters = defaults.applyTo(player.trackSelectionParameters)
-            sound = MultiviewAudio(design, primary, video, player, title, audio)
+            sound = MultiviewAudio(design, primary, player, item.title, audio)
             player.addListener(secondary)
             alternate = stream.formats.selected != stream.formats.primary
             player.setLiveChannel(design.context, stream.formats.item(), defaults.buffer)
@@ -110,8 +109,8 @@ internal class Multiview(
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_IDLE -> Unit
-                Player.STATE_READY -> status.text = title
-                Player.STATE_BUFFERING -> status.setText(R.string.loading)
+                Player.STATE_READY -> status.isVisible = false
+                Player.STATE_BUFFERING -> showStatus(R.string.loading)
                 Player.STATE_ENDED -> if (!tryOriginal()) fail()
             }
         }
@@ -119,22 +118,27 @@ internal class Multiview(
         override fun onPlayerError(error: PlaybackException) {
             if (tryOriginal()) return
             val delay = retries.retry(error.errorCode, SystemClock.elapsedRealtime()) ?: return fail()
-            status.setText(R.string.reconnecting)
+            showStatus(R.string.reconnecting)
             video.postDelayed(retry, delay)
         }
+    }
+
+    private fun showStatus(message: Int) {
+        status.setText(message)
+        status.isVisible = true
     }
 
     private fun tryOriginal(): Boolean {
         if (!alternate) return false
         alternate = false
-        status.setText(R.string.reconnecting)
+        showStatus(R.string.reconnecting)
         video.post(fallback)
         return true
     }
 
     private fun fail() {
         stop()
-        status.setText(R.string.multiview_error)
+        showStatus(R.string.multiview_error)
         audio.isVisible = false
         if (design.tv) close.requestFocus()
     }
