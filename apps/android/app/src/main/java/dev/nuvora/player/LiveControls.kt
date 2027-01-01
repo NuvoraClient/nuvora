@@ -27,7 +27,7 @@ internal fun playerHeader(
                 }
             }
             val gap = if (isNotEmpty()) 6 else 0
-            if (wide) addView(control, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            if (tv && wide) addView(control, LinearLayout.LayoutParams(WRAP, WRAP).apply {
                 marginStart = dp(gap)
             }) else flex(control, gap = gap)
         }
@@ -68,11 +68,11 @@ internal fun playerHeader(
             } else addView(heading)
             addView(stats)
         }
-        val compact=!wide || context.resources.configuration.screenWidthDp < 780*context.resources.configuration.fontScale
+        val compact=!tv || !wide || context.resources.configuration.screenWidthDp < 780*context.resources.configuration.fontScale
         val buttons=row().apply {
             tag="player-actions"
             fun tool(label:String,desc:String,glyph:Int,click:()->Unit) {
-                val compactIcon=label.isEmpty() || (!wide && episodes!=null)
+                val compactIcon=label.isEmpty() || (!tv && episodes!=null)
                 val control=button(if(compactIcon) "" else label,click=click).apply {
                     contentDescription=desc
                     setPadding(dp(6),0,dp(6),0)
@@ -93,7 +93,7 @@ internal fun playerHeader(
             if(episodes!=null) tool("","Seasons and episodes",R.drawable.ic_episode,episodes)
             tool("",context.getString(R.string.player_options),R.drawable.ic_settings,options)
             if(speed!=null) {
-                if(wide) {
+                if(tv && wide) {
                     speed.button.setCompoundDrawablesRelative(icon(R.drawable.ic_speed,accent,18),null,null,null)
                     speed.button.compoundDrawablePadding=dp(6)
                 }

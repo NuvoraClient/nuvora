@@ -290,6 +290,7 @@ class MainActivity : ComponentActivity() {
     private var pipChrome: ((Boolean) -> Unit)? = null
     private var enteringPip = false
     private var layoutWidth = 0
+    private var resizeVideo: (() -> Unit)? = null
     private var audio: Job? = null
     private var audioButton: android.widget.Button? = null
     private val stopAudio: () -> Unit = {
@@ -384,7 +385,13 @@ class MainActivity : ComponentActivity() {
         super.onConfigurationChanged(newConfig)
         // PiP resizing must not restart the engine. Other screens still need
         // their ordinary resource and layout selection on rotation.
-        if (!enteringPip && !isInPictureInPictureMode && layoutWidth != newConfig.screenWidthDp) recreate()
+        if (enteringPip || isInPictureInPictureMode) return
+        if (playback != null && resizeVideo != null) {
+            layoutWidth = newConfig.screenWidthDp
+            resizeVideo?.invoke()
+            root.requestApplyInsets()
+        } else if (layoutWidth != newConfig.screenWidthDp && rendered !is Screen.Tuning &&
+            rendered !== Screen.OpeningPlayback) recreate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -673,6 +680,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun release() {
+        resizeVideo=null
         episodeShortcut=null
         dismissControls=null
         quick?.dismiss()
@@ -860,6 +868,17 @@ class MainActivity : ComponentActivity() {
             header.doOnDetach { updates.cancel() }
         }
         val area = if (wide) row() else column()
+        fun resizeArea() {
+            val sideBySide = design.wide
+            area.orientation = if(sideBySide) android.widget.LinearLayout.HORIZONTAL else android.widget.LinearLayout.VERTICAL
+            for(i in 0 until area.childCount) {
+                val child=area.getChildAt(i)
+                child.layoutParams=android.widget.LinearLayout.LayoutParams(
+                    if(sideBySide) 0 else MATCH, if(sideBySide) MATCH else 0, 1f)
+            }
+            area.requestLayout()
+        }
+        resizeVideo = ::resizeArea
         val viewport = FrameLayout(context).apply { addView(video.view, MATCH, MATCH) }
         fun dock(view: View, weight: Float) {
             area.addView(view, android.widget.LinearLayout.LayoutParams(
@@ -1015,13 +1034,44 @@ class MainActivity : ComponentActivity() {
             progress.nextFocusUpId=tools.last().id
             for(id in listOf(androidx.media3.ui.R.id.exo_play_pause,androidx.media3.ui.R.id.exo_rew_with_amount,
                 androidx.media3.ui.R.id.exo_ffwd_with_amount)) panel.findViewById<View>(id).nextFocusUpId=progress.id
+            var updateTime: (() -> Unit)? = null
+            val clock = if (state.title?.canResume == true) text("",if(tv) 18 else 15,true).apply {
+                tag = "playback-clock"
+                gravity=Gravity.END
+                isFocusable=false
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(dp(12),dp(6),dp(12),dp(6))
+                background=design.panel(0xbb000000.toInt(),12)
+                player.addView(this,FrameLayout.LayoutParams(WRAP,WRAP,Gravity.TOP or Gravity.RIGHT).apply {
+                    topMargin=dp(if(tv) 24 else 12)
+                    rightMargin=topMargin
+                })
+                fun tick() {
+                    if (!isShown) return
+                    val next=playbackClock(context, System.currentTimeMillis(), video.engine.duration,
+                        video.engine.currentPosition, video.engine.playbackParameters.speed)
+                    if(text.toString()!=next)text=next
+                }
+                updateTime = ::tick
+                val listener=object:Player.Listener {
+                    override fun onEvents(player:Player, events:Player.Events) { tick() }
+                }
+                doOnAttach {
+                    video.engine.addListener(listener)
+                    val updates=lifecycleScope.launch { while(true) { tick(); delay(1000) } }
+                    doOnDetach { updates.cancel(); video.engine.removeListener(listener) }
+                }
+            } else null
             fun positionSkip() = video.controlsInset(if(header.isVisible) panel.height+dp(12) else 0)
             panel.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> positionSkip() }
             video.view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                 header.isVisible=it==View.VISIBLE
+                clock?.isVisible=header.isVisible && !isInPictureInPictureMode
+                if (header.isVisible) updateTime?.invoke()
                 positionSkip()
             })
             header.isVisible=video.view.isControllerFullyVisible
+            clock?.isVisible=header.isVisible
             dismissControls={
                 val visible=header.isVisible || video.view.isControllerFullyVisible
                 if(visible) {

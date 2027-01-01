@@ -22,7 +22,7 @@ internal class Design(val context: Context, theme: String = "dark", val options:
     private val config = context.resources.configuration
     val tv = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val mediaCategoryLabels by lazy { context.resources.getStringArray(R.array.categories) }
-    val wide = tv || (config.screenWidthDp >= 560 && config.screenWidthDp > config.screenHeightDp)
+    val wide get() = tv || (config.screenWidthDp >= 560 && config.screenWidthDp > config.screenHeightDp)
     val light = theme == "light"
     fun color(key:String,fallback:Int):Int = options.optString(key).takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
         ?.let(android.graphics.Color::parseColor) ?: fallback

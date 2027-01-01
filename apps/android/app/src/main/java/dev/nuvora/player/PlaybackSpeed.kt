@@ -112,3 +112,16 @@ internal class PlaybackSpeed private constructor(
         }
     }
 }
+
+internal fun playbackClock(context:android.content.Context, now:Long, duration:Long, position:Long, speed:Float):String {
+    val clock=android.text.format.DateFormat.getTimeFormat(context)
+    val current=clock.format(java.util.Date(now))
+    if(duration<=0 || position<0 || !speed.isFinite() || speed<=0f)return current
+    val end=now+((duration-position).coerceAtLeast(0)/speed.toDouble()).toLong()
+    val day=java.util.Calendar.getInstance(clock.timeZone)
+    day.timeInMillis=now
+    val date=day.get(java.util.Calendar.DAY_OF_YEAR)
+    day.timeInMillis=end
+    val tomorrow=if(day.get(java.util.Calendar.DAY_OF_YEAR)!=date)" tomorrow" else ""
+    return current+"\nEnds"+tomorrow+" at "+clock.format(java.util.Date(end))
+}

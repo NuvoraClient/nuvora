@@ -12,7 +12,7 @@ import kotlinx.coroutines.Job
 internal class ScrollViewport(private val scroll: ContentScroll) {
     private inner class Watch(
         val view: View, val group: View, val near: (() -> Job?)?,
-        val release: (() -> Unit)?, val load: () -> Unit
+        val release: (() -> Unit)?, val missing: (() -> Boolean)?, val load: () -> Unit
     ) : View.OnAttachStateChangeListener {
         var displayed = false
         var warmed = false
@@ -24,10 +24,14 @@ internal class ScrollViewport(private val scroll: ContentScroll) {
             if (displayed) release?.invoke()
             displayed = false
         }
-        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewAttachedToWindow(v: View) {
+            v.removeOnAttachStateChangeListener(this)
+            v.whenInViewport(near,release,missing,load)
+        }
         override fun onViewDetachedFromWindow(v: View) {
             remove(this)
             reset()
+            if (release!=null) v.addOnAttachStateChangeListener(this)
         }
     }
     private val groups = linkedMapOf<View,MutableSet<Watch>>()
@@ -42,11 +46,11 @@ internal class ScrollViewport(private val scroll: ContentScroll) {
     }
     private val settled = Runnable { check(true) }
 
-    fun register(view: View, near: (() -> Job?)?, release: (() -> Unit)?, load: () -> Unit) {
+    fun register(view: View, near: (() -> Job?)?, release: (() -> Unit)?, missing:(()->Boolean)?, load: () -> Unit) {
         if (groups.isEmpty()) scroll.viewTreeObserver.addOnScrollChangedListener(observer)
         val group = view.ancestors.takeWhile { it !== scroll }
             .firstOrNull { it is ShelfRail<*> || it is Carousel } as? View ?: view
-        val watch = Watch(view,group,near,release,load)
+        val watch = Watch(view,group,near,release,missing,load)
         groups.getOrPut(group) { linkedSetOf() }.add(watch)
         view.addOnAttachStateChangeListener(watch)
         view.doOnLayout { moved(0) }
@@ -66,6 +70,12 @@ internal class ScrollViewport(private val scroll: ContentScroll) {
         scroll.removeCallbacks(frame)
         scroll.removeCallbacks(settled)
         scheduled = false
+    }
+
+    fun recheckMissing() {
+        for (children in groups.values) for (watch in children)
+            if (watch.displayed && watch.missing?.invoke()==true) watch.reset()
+        moved(0)
     }
 
     fun moved(dy: Int) {

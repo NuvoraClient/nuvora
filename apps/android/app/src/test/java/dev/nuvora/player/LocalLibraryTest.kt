@@ -2050,6 +2050,43 @@ class LocalLibraryTest {
     }
 
     @Test @Config(qualifiers="w375dp-h780dp-port")
+    fun movieRotationRetainsTheSameViewPlayerAndReservationAndClockFollowsControls() {
+        val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
+        library().use { it.importPlaylist("#EXTINF:300,Movie\nhttps://media.invalid/movie/a.mp4".byteInputStream(), {}, {}) }
+        Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            ViewModelProvider(activity, viewModelFactory { initializer { model } })[LibraryModel::class.java]
+            controller.start().resume().visible()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content)
+            await<Screen.Welcome>(model)
+            model.openLocal()
+            model.play(await<Screen.Home>(model).shelves.recent.first())
+            val playing = await<Screen.Playing>(model)
+            val view = root.descendants.filterIsInstance<androidx.media3.ui.PlayerView>().single()
+            val engine = requireNotNull(view.player)
+            val clock = requireNotNull(root.findViewWithTag<android.widget.TextView>("playback-clock"))
+            engine.pause()
+            view.showController()
+            assertTrue(clock.isShown && clock.text.isNotBlank())
+            for (wide in listOf(true,false)) {
+                controller.configurationChange(android.content.res.Configuration(activity.resources.configuration).apply {
+                    screenWidthDp = if (wide) 780 else 375
+                    screenHeightDp = if (wide) 375 else 780
+                    orientation = if (wide) 2 else 1
+                })
+                assertSame(activity, controller.get())
+                assertSame(engine, view.player)
+                assertSame(playing, model.screen.value)
+                assertTrue(clock.isShown)
+            }
+            view.hideController()
+            assertFalse(clock.isShown)
+            controller.pause().stop()
+            assertNull(view.player)
+        }
+    }
+
+    @Test @Config(qualifiers="w375dp-h780dp-port")
     fun pictureInPictureCallbacksRetainThePlayerAndHideControlsUntilExpansion() {
         val model = LibraryModel(app, SessionStore(app, secret), { secret }, { secret })
         library().use { it.importPlaylist("https://media.invalid/live/1".byteInputStream(), {}, {}) }

@@ -74,6 +74,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         scenery.translationY = if (saved.pinned) 0f else -saved.y.toFloat()
         pinned.isVisible = true
         dashboard.isVisible = true
+        scroll.viewport.recheckMissing()
         dashboard.post {
             if (jobs === saved.scope && dashboard.isShown) {
                 if (!dashboard.isInTouchMode) saved.focus?.requestFocus()
@@ -169,6 +170,10 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
     }
     fun go(page:String) {
+        if(page=="Home") {
+            model.homeOffset=0
+            if(d.tv)scroll.enterHome(dashboard)
+        }
         openSearch = page == "Search"
         keepRail=false
         if(!::cinema.isInitialized){ model.cinemaRoute=CinemaRoute(page); return }
@@ -176,6 +181,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun show(target:CinemaRoute, returning: Boolean = false) {
+        if(target.film!=null || target.page!="Home")scroll.leaveEntry()
         val entering = target.film != null && route.film == null && route.page == "Home"
         if(::cinema.isInitialized && target!=route) keepRail=false
         if (target.film != null || target.page == "Search") startup?.finish()
@@ -274,7 +280,11 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 ?: fallback.takeIf { it.isNotBlank() && it != address }?.let {
                     ensureActive()
                     runCatching { cinema.net.image(it,size) }.getOrNull()
-                } ?: return@launch
+                } ?: (if (wide) {
+                    delay(1200)
+                    owner.awaitVisible()
+                    runCatching { cinema.net.image(address,size) }.getOrNull()
+                } else null) ?: return@launch
             ensureActive()
             owner.awaitVisible()
             owner.frames.next()
@@ -598,11 +608,16 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                 if(tv && !keepRail && route.focus==key) tile.post { tile.requestFocus() }
                 if(tile.hasFocus()) select(film)
                 val source = if (episode != null) value.play.stillUrl() else film.background
-                tile.whenInViewport({ prefetch(owner,source,if (episode == null) 480 else 640) },art::releaseArtwork) {
+                tile.whenInViewport({ prefetch(owner,source,if (episode == null) 480 else 640) },art::releaseArtwork,
+                    { art.drawable==null && (art.tag as? Job)?.isActive!=true }) {
                     val landscape = source.ifBlank { cinema.net.preview(film)?.background.orEmpty() }
                     if (episode != null) {
                         val request = owner.previews.launch {
-                            val still = cinema.episodeArtwork(value.play,640,ArtPriority.VISIBLE) ?: return@launch
+                            val still = cinema.episodeArtwork(value.play,640,ArtPriority.VISIBLE) ?: run {
+                                delay(1200)
+                                owner.awaitVisible()
+                                cinema.episodeArtwork(value.play,640,ArtPriority.VISIBLE)
+                            } ?: return@launch
                             owner.awaitVisible()
                             owner.frames.next()
                             art.bind(still.bitmap,ImageView.ScaleType.CENTER_CROP)

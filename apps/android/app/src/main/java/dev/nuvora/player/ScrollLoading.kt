@@ -54,6 +54,7 @@ internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(
         super.onLayout(changed, l, t, r, b)
         // Late catalogs may insert rows above the selection.
         findFocus()?.heading()?.let { title -> motion.focus { align(title) } }
+        focusTop()
         viewport.moved(0)
     }
     override fun scrollTo(x: Int, y: Int) {
@@ -61,6 +62,42 @@ internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(
         else if (y != scrollY || x != scrollX) { motion.cancel(); super.scrollTo(x, y) }
     }
     val viewport = ScrollViewport(this)
+    // Android can dispatch visibility during construction, before the viewport exists.
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(hasWindowFocus)viewport.recheckMissing()
+    }
+
+    private var homeEntry:View?=null
+    fun enterHome(content:View) {
+        motion.cancel()
+        super.scrollTo(0,0)
+        homeEntry=content
+        requestLayout()
+    }
+
+    private fun focusTop() {
+        val content=homeEntry ?: return
+        if(!content.isShown || isInTouchMode)return
+        val first=content.getFocusables(FOCUS_FORWARD).firstOrNull { it.isShown && it.heading()!=null } ?: return
+        if (!first.hasFocus())first.requestFocus()
+        motion.cancel()
+        super.scrollTo(0,0)
+    }
+
+    fun leaveEntry() { homeEntry=null }
+    override fun dispatchKeyEvent(event:android.view.KeyEvent):Boolean {
+        if(event.action==android.view.KeyEvent.ACTION_DOWN)leaveEntry()
+        return super.dispatchKeyEvent(event)
+    }
+    override fun onInterceptTouchEvent(event:android.view.MotionEvent):Boolean {
+        if(event.actionMasked==android.view.MotionEvent.ACTION_DOWN)leaveEntry()
+        return super.onInterceptTouchEvent(event)
+    }
+    override fun onFocusChanged(gain:Boolean,direction:Int,rect:Rect?) {
+        super.onFocusChanged(gain,direction,rect)
+        if(!gain && !hasFocus())leaveEntry()
+    }
     val moving get() = motion.moving
     suspend fun awaitIdle() = motion.awaitIdle()
     override fun onDetachedFromWindow() {
@@ -79,11 +116,11 @@ internal class ContentScroll(context: Context, duration: Long = 0) : ScrollView(
 internal fun View.whenVisible(load: () -> Unit) = whenInViewport(null,load=load)
 
 // Artwork bindings can also release distant bitmaps and bind again on return.
-internal fun View.whenInViewport(near: (() -> Job?)?, release: (() -> Unit)? = null,
+internal fun View.whenInViewport(near: (() -> Job?)?, release: (() -> Unit)? = null, missing:(()->Boolean)?=null,
                                  load: () -> Unit): Unit = doOnAttach {
     val scroll = ancestors.filterIsInstance<ContentScroll>().firstOrNull()
     if (scroll != null) {
-        scroll.viewport.register(this,near,release,load)
+        scroll.viewport.register(this,near,release,missing,load)
         return@doOnAttach
     }
     val rect = Rect()

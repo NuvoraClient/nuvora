@@ -159,6 +159,11 @@ class CinemaTest {
             assertNotNull(covers[0].drawable)
             assertNull(covers[5].drawable)
             assertArrayEquals(intArrayOf(2,2,0,0,1,1),counts)
+            frame.removeView(list)
+            frame.addView(list,MATCH,300)
+            settle()
+            assertNotNull("Visible artwork must rebind after reattachment",covers[0].drawable)
+            assertEquals(3,counts[0])
         }
     }
 
@@ -621,6 +626,35 @@ class CinemaTest {
             all.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN))
             waitFor { list.hasFocus() && list.firstVisiblePosition==0 && list.selectedItemPosition==0 }
             picker.dialog.dismiss()
+        }
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-television")
+    fun explicitHomeSelectsTheFirstShelfWhenItArrivesAfterTheSecond() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity=controller.get()
+            val d=Design(activity)
+            val content=d.column()
+            val list=d.scroll(content)
+            val first=d.column()
+            content.addView(first)
+            fun row(host:android.widget.LinearLayout,name:String):View {
+                val heading=d.text(name,18)
+                host.addView(heading)
+                val card=d.button(name){}
+                host.addView(d.carousel(heading).apply { addView(card,300,200) })
+                return card
+            }
+            val second=row(content,"Popular series")
+            activity.setContentView(d.column().apply {addView(list,800,250)})
+            second.requestFocusFromTouch()
+            val loop=shadowOf(Looper.getMainLooper())
+            loop.idle()
+            list.enterHome(content)
+            val top=row(first,"Popular movies")
+            loop.idleFor(500,java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertTrue(top.hasFocus())
+            assertEquals(0,list.scrollY)
         }
     }
 
