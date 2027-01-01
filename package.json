@@ -63,6 +63,7 @@
     "test:tv": "cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/android-tv.ts",
     "test:android:rust": "npm run test:android --",
     "test:android": "bash infrastructure/rust-android.sh",
+    "test:android:party": "cargo build --locked -p nuvora-server && bash infrastructure/rust-postgres.sh node tests/android-party.ts",
     "local:rust": "npm run dev --",
     "dev:rust": "npm run server",
     "soak:rust": "NUVORA_SOAK_SECONDS=28800 npm run bench:rust -- 100000 1",
