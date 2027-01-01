@@ -162,6 +162,14 @@ Both Xtream scales passed. With 100k live channels, 500k movies and two million 
 - The first restart and unified checks exposed stale fixture navigation. The guide fixture now checks the focused menu label after navigating past the horizontal Play and Favorite row. Editors opening the keyboard use their configured Search, Next or Done action. The reruns exercised the production controls. External remote and keyboard behavior still requires manual testing.
 - Connected restart also passed. The original assertion counted the deliberate expired-token failure as an extra verification. The final assertion checks exact account statuses before Home. The expired session returned 401 then 200 after renewal. The next restart returned only 200. A failed media restart preserved the checkpoint. A successful restart advanced playback, restored the Home card and signed out. The harness removed its apps and forwarding. A final package check found zero TV test installations.
 
+## 2027-01-01 · Scheduling and playback regression
+
+Both SHIELD modes kept two video decoders advancing across two audio switches using synthetic AAC and AC-3 streams. The selected output changed between PCM and AC-3. The test records audio advancement inside Media3. Speaker output requires a listening check.
+
+After the idle LAN update, the refresh status endpoint returned four completed timestamps and four next runs in 4 ms. The warm picker smoke test measured movie median and p95 of 3.53 and 5.54 ms, episode median and p95 of 3.59 and 4.41 ms, and Home median and p95 of 1.67 and 7.28 ms across 30 trials each. The 66 picker reads incurred 4 ms total pool wait, zero busy responses and zero interruptions or timeouts. These are single-workstation regression readings.
+
+The disposable 10,000-row upgrade from schema 51 completed in 616 ms with 570 ms PostgreSQL CPU, 166 MiB peak memory and 3,126,448 bytes of database growth. The rollback check completed in 47 ms. The schedule extension uses the existing schema 62 fields.
+
 ## Remaining risks and manual release checks
 
 The checklist is bounded to the findings above. A02, A07, A08, A13 and A14 retain documented costs. A09, S01 and S03 have no evidence for wider changes. B01 remains blocked for shrinking. The following acceptance checks require additional hardware, authorization, credentials or separate release engineering.

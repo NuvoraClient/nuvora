@@ -259,11 +259,21 @@ New playlists appear first. Reordering includes disabled playlists and **Importe
 
 ### Schedule playlist and guide updates
 
-In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. Choose **Repeat** to turn updates off with **Manual only**, pick **Regular interval** for 1–24 hours since the last successful import, or set a clock schedule. **At a set time** lets you choose an hour, minute and days of the week. **Hourly** runs at a chosen minute on the selected days. Check the time zone and next run, then save. Connected devices share schedules for matching sources and check with the server before running. Android can delay background work. Opening the app also checks for overdue updates and respects retry times.
+In **Playlists**, select an enabled source and choose **Automatic playlist refresh** or **Automatic guide refresh**. In Android **Server connections**, open an indexed connection and choose **Refresh schedule**. You can edit your own connections with import permission. Ask an administrator to change a shared schedule.
+
+Choose **Repeat** for each job.
+
+- **Times by weekday** lets you set a time and choose its days. Choose **Add time** for another row. For example, run a library refresh at 07:00 and 18:30 on weekdays and 09:15 on weekends. Leave at least 15 minutes between runs, including across midnight. Check the next three runs before saving.
+- **Regular interval** supports whole minutes, hours or days from 15 minutes through 30 days. On Android select **Custom interval** below the current interval. An interval counts from the last successful refresh. The preview estimates from now when that time is unavailable.
+- **Hourly** runs at the chosen minute on selected days. **Manual only** turns automatic updates off.
+
+Clock schedules initially use your current time zone. Change it in the editor to follow another region. During a clock change a missing time is skipped and a repeated time can run twice. A delayed device catches up once. Android can delay background work, and opening the app also checks for overdue updates. Connected devices check with Nuvora Server to avoid repeating an import. Update the server and clients for the new options. Existing intervals and clock schedules still work.
 
 In **Dashboard → Connections**, select a server-managed connection and choose **Refresh now**. You can leave the Dashboard. Reopen that connection or **Overview** to see the stage, elapsed time and available item and transfer counts. A moving bar indicates a job without a known total. Repeated requests join the current refresh. After a failure, check the connection and choose **Retry refresh**. Search may continue indexing after the library is ready. Direct connections refresh on the Android device.
 
-**Finished** shows when the latest refresh ended, including a failed attempt. The next line identifies the next library refresh, programme guide update or retry. Times use your browser’s time zone. The server checks for due work once a minute, so a job may start later if another refresh is running. Manual-only connections show **No automatic refresh scheduled**.
+**Finished** shows when the latest refresh ended, including a failed attempt. The next line identifies the next library refresh, programme guide update or retry. Look for **Today at 14:30**, **Tomorrow at 08:00** or **Sat 9 Jan at 08:00**. Select the time to see the full date, seconds and time zone. The server checks once a minute and another job can delay the start.
+
+Choose **Time format** under **Customization** in the Dashboard or **Settings → Appearance** on Android. **Automatic** follows the detected time zone’s regional clock convention and falls back to the browser or device preference. Choose **AM/PM** or **24-hour** to override it. The Dashboard saves this choice in your browser. Android saves it per profile and syncs it on connected devices with sync version 7. Display changes leave the scheduled time and time zone in place.
 
 In **Dashboard → Connections**, select **Import content** options for M3U and Xtream and open [**Refresh schedule**](docs/images/refresh-editor.png) to set separate times for the library and programme guide. **Stream limit** controls how many streams can play at once. Direct connections refresh on the next visit after a scheduled time. See [automatic backups](docs/backups.md) for scheduling profile copies.
 
@@ -462,7 +472,7 @@ Update Nuvora Server to migration 27. Standalone Android upgrades to SQLite 16 a
 
 While watching live TV, select **Playback options** for these actions.
 
-- **Multiview** adds a second channel alongside the first or below it on a phone. Choose **Listen to** to change the audible channel. **Close multiview** or remote Back releases the second player. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
+- **Multiview** adds a second channel alongside the first or below it on a phone. Sound starts on the newly added channel when its audio is available. A speaker marks the audible pane. Choose **Listen to** to switch back. Once the switch succeeds, the button names the channel you can switch to next. **Close multiview** or remote Back releases the second player. Pausing the primary, switching channels or opening a docked guide or keypad also ends multiview.
 - **Picture-in-picture** puts the current channel in a floating window on supported Android 8 or newer phones and tablets. Use Android’s window controls to expand or close it. Android TV uses in-app multiview.
 - **Background audio** keeps the audio playing when you leave the app. It requires an active audio track. Radio has its own **Background audio** button. Reopen Nuvora to return to the player. Use the system playback controls to stop listening or choose **Turn off background audio** in Nuvora before leaving. The choice lasts for this play only. Closing the task ends playback.
 - **Choose backup stream** opens the current channel list. Select **Playlists and groups** to browse another playlist, search its groups, or choose **All channels** or **Favorites**. Selecting a feed saves it on this device for the current channel and account without interrupting playback. Nuvora checks that the backup is still available in the chosen list before switching. Each failure can trigger one switch, even when two channels point to each other. **Remove backup stream** clears the choice.

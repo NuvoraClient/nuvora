@@ -2,8 +2,11 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 6. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 62. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 7. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 62. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Multiview starts with the new channel’s audio. **Listen to** switches the active audio track, including during HDMI passthrough. A speaker identifies the audible pane.
+- Android and Dashboard refresh schedules accept multiple times per weekday or an interval from 15 minutes to 30 days. Personal server schedules can be changed on Android without re-entering credentials.
+- Choose Automatic, AM/PM or 24-hour clocks separately for Android profiles and the Dashboard browser. Refresh times use local day names with full details on selection.
 - Dashboard Overview and connection details show when a library refresh finished and when the next library, guide or retry job is due. Times use the browser’s time zone.
 - Android skips Remux in automatic playback by default. Turn on **Include Remux** to rank it in **Release type priority**. Manual selection stays available.
 - Subtitle preferences compare embedded and addon tracks by type. Tracks show SDH, Forced and known formats. Local documents and addons support ASS/SSA and PGS/SUP.
