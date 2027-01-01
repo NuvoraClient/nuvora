@@ -25,7 +25,9 @@
 - [x] Add private, code-based rooms on one Nuvora Server with distinct signed-in profiles, host playback controls, readiness, removal and reconnection.
 - [x] Resolve each viewer’s movie or episode separately through the Android picker, including addons. Reject incompatible runtimes, recover buffering guests and wait for the host to advance episodes.
 - [x] Test both host roles on paired Android Studio phone and TV emulators with separate addon streams, guest buffering, recovery, host controls and episode handoff.
-- [ ] Verify [provider playback on the LAN](docs/watch-party.md#verification-before-release) on the SHIELD and a phone emulator with distinct existing profiles on the persistent Rust server. Swap host roles and repeat the touch flow on a tablet emulator.
+- [x] Verify [provider playback on the LAN](PROGRESS.md#2027-01-01--watch-parties-with-real-providers) with the SHIELD and a phone emulator, both host roles and independent saved positions on the persistent Rust server.
+- [x] Play the same episode through two different addon connections and verify the host can advance both players to the next episode.
+- [ ] Repeat the [touch flow](docs/watch-party.md#verification-before-release) on a tablet emulator and check navigation with a physical remote.
 - [ ] Verify joining, playback and reconnection from [outside the server’s network](docs/watch-party.md#watching-from-another-network).
 - [ ] Measure drift, control latency and catch-up with eight players for two hours.
 

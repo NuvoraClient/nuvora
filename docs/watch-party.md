@@ -52,7 +52,8 @@ Run `npm run check` with the isolated database runner and `npm run test:android`
 
 1. Verify the running server advertises `watchPartyVersion` in [the signed-in session](api.md#watch-parties). A successful library login or search alone cannot confirm party support.
 2. Unlock distinct existing profiles. Verify each has access to the title and an available stream slot. If support or access is missing, record the blocker and leave the service and accounts unchanged.
-3. Host a movie on the phone and a series on the SHIELD. Select authorized provider streams on both clients and include an addon. Confirm both videos advance, follow host controls, recover from buffering and save progress independently. Check physical remote and touch controls, dismissal and Play next. Repeat the touch flow on a tablet emulator.
+3. Host a movie on the phone and a series on the SHIELD. Select authorized provider streams on both clients and include an addon. Check matching sources first, then try two different providers. Confirm both videos advance, follow host controls and recover from buffering. Check physical remote and touch controls, dismissal and Play next. Repeat the touch flow on a tablet emulator.
+4. End the party and verify that both stream slots are free. Reopen each profile in a fresh session to confirm that the server saved progress independently. See the [LAN test results](../PROGRESS.md#2027-01-01--watch-parties-with-real-providers).
 
 **Off-network playback.** Repeat with a viewer outside the server’s LAN using an existing remote connection. Confirm sign-in, joining, provider playback, host controls and reconnection after an interruption. Two emulators on the same PC exercise local networking.
 
