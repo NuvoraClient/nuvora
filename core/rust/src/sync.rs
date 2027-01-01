@@ -61,8 +61,8 @@ pub fn schedule(value: &Value) -> bool {
         .is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok())
         && value["cron"]
             .as_str()
-            .and_then(|s| s.split(' ').nth(4))
-            .is_some_and(|s| unique(s.split(',')))
+            .and_then(crate::cron::Cron::parse)
+            .is_some()
 }
 pub fn week_minutes(plan: &Value) -> Option<Vec<u32>> {
     let mut times = Vec::new();

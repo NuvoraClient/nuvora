@@ -1,16 +1,13 @@
 import { z } from "zod";
 
-// A deliberately small five-field cron grammar shared by the visual editors.
-// At most one run per hour. Days use Sunday = 0. No shell or command input.
-const pattern = /^([0-9]|[1-5][0-9]) (\*|[0-9]|1[0-9]|2[0-3]) \* \* (\*|[0-6](?:,[0-6]){0,6})$/;
+import { cronError, nextCron } from "./cron.ts";
+
 export const clockRule = z.strictObject({
   cron: z
     .string()
-    .regex(pattern)
-    .refine((value) => {
-      const days = value.split(" ")[4]?.split(",") ?? [];
-      return new Set(days).size === days.length;
-    }),
+    .min(1)
+    .max(512)
+    .refine((value) => !cronError(value)),
   zone: z
     .string()
     .min(1)
@@ -55,8 +52,8 @@ export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function nextRun(plan: Schedule, after = Date.now()) {
   if ("intervalMinutes" in plan) return new Date(after + plan.intervalMinutes * 60000);
-  const weekly = "slots" in plan ? weekMinutes(plan.slots) : null;
-  const [minute, hour, , , days] = "cron" in plan ? plan.cron.split(" ") : [];
+  if ("cron" in plan) return nextCron(plan.cron, plan.zone, after);
+  const weekly = weekMinutes(plan.slots);
   const clock = new Intl.DateTimeFormat("en-US", {
     timeZone: plan.zone,
     weekday: "short",
@@ -69,24 +66,12 @@ export function nextRun(plan: Schedule, after = Date.now()) {
   let time = Math.floor(after / 60000) * 60000 + 60000;
   for (let i = 0; i < 48 * 16; i++) {
     const parts = Object.fromEntries(clock.formatToParts(time).map((p) => [p.type, p.value]));
-    if (weekly) {
-      const current =
-        weekdays.indexOf(parts.weekday ?? "") * 1440 +
-        Number(parts.hour) * 60 +
-        Number(parts.minute);
-      const wait = (weekly.find((m) => m >= current) ?? Number(weekly[0]) + 10080) - current;
-      if (wait === 0) return new Date(time);
-      time += Math.min(wait, 30 - (current % 30)) * 60000;
-      continue;
-    }
-    const delta = (Number(minute) - Number(parts.minute) + 60) % 60;
-    if (
-      delta === 0 &&
-      (hour === "*" || Number(parts.hour) === Number(hour)) &&
-      (days === "*" || days?.split(",").includes(String(weekdays.indexOf(parts.weekday ?? ""))))
-    )
-      return new Date(time);
-    time += (delta % 30 || 30) * 60000;
+
+    const current =
+      weekdays.indexOf(parts.weekday ?? "") * 1440 + Number(parts.hour) * 60 + Number(parts.minute);
+    const wait = (weekly.find((m) => m >= current) ?? Number(weekly[0]) + 10080) - current;
+    if (wait === 0) return new Date(time);
+    time += Math.min(wait, 30 - (current % 30)) * 60000;
   }
   throw Error("No matching time for schedule");
 }

@@ -31,10 +31,10 @@ test("clock schedules follow local weekdays and skip a missing daylight-saving h
 
 test("reject invalid clock values, duplicate days, commands and unknown zones", () => {
   for (const cron of [
-    "* * * * *",
+    "*/0 * * * *",
     "0 24 * * *",
     "60 0 * * *",
-    "0 4 * * 7",
+    "0 4 * * 8",
     "0 4 * * 1,1",
     "0 4 * * * echo",
   ]) {
@@ -121,4 +121,37 @@ test("clock display follows the zone and local calendar, including year boundari
   assert.equal(label("2026-12-31T11:00:00Z", true), "Yesterday at 12:00 PM");
   assert.equal(label("2027-01-09T07:00:00Z"), "Sat 9 Jan at 08:00");
   assert.equal(label("2028-01-09T07:00:00Z"), "Sun 9 Jan 2028 at 08:00");
+});
+
+test("five-field cron matches calendar dates, lists, steps, aliases and clock transitions", () => {
+  for (const [cron, zone, after, expected] of [
+    ["* * * * *", "UTC", "2027-01-01T23:59:42Z", "2027-01-02T00:00:00Z"],
+    ["*/10 8-18/2 * JAN,MAR MON-FRI", "UTC", "2027-01-01T08:50:00Z", "2027-01-01T10:00:00Z"],
+    ["0 8,18 * * mon-fri", "Europe/Oslo", "2027-01-01T18:00:00Z", "2027-01-04T07:00:00Z"],
+    ["0 0 29 FEB */7", "UTC", "2032-03-01T00:00:00Z", "2060-02-29T00:00:00Z"],
+    ["0 0 29 2 *", "UTC", "2096-03-01T00:00:00Z", "2104-02-29T00:00:00Z"],
+    ["0 0 15 * 7", "UTC", "2027-01-01T00:00:00Z", "2027-01-03T00:00:00Z"],
+    ["0 0 15 * 7", "UTC", "2027-01-14T00:00:00Z", "2027-01-15T00:00:00Z"],
+    ["@monthly", "Asia/Kathmandu", "2027-01-14T00:00:00Z", "2027-01-31T18:15:00Z"],
+    ["30 2 * * SUN", "Europe/Oslo", "2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"],
+    ["30 2 * * Sun", "Europe/Oslo", "2026-03-28T00:00:00Z", "2026-04-05T00:30:00Z"],
+  ] as const)
+    assert.equal(
+      nextRun(scheduleRule.parse({ cron, zone }), Date.parse(after)).getTime(),
+      Date.parse(expected),
+      cron,
+    );
+  for (const cron of [
+    "0 0 31 FEB *",
+    "0 0 31 APR,JUN *",
+    "0 0 * foo *",
+    "* 5-2 * * *",
+    "* * * * FRI-MO",
+    "@reboot",
+    "*/5 * * * * echo",
+    "*/30 * * * *\n",
+    "0 0 * * * *",
+    "1,,2 * * * *",
+  ])
+    assert.equal(scheduleRule.safeParse({ cron, zone: "UTC" }).success, false, cron);
 });

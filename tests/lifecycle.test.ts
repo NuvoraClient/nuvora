@@ -203,7 +203,7 @@ test("account, profile and shared provider lifetimes are independent", async (t)
   await call(
     admin,
     "admin/connections",
-    { ...source, hours: 1, schedule: { ...plan, cron: "* * * * *" } },
+    { ...source, hours: 1, schedule: { ...plan, cron: "* * * * * extra" } },
     400,
   );
   const feed = await call(admin, "admin/connections", {

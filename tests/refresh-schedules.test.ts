@@ -138,4 +138,29 @@ test("advanced refresh schedules survive legacy reads, conflicting writes and co
     false,
   );
   assert.equal((await claim(second, current)).granted, true);
+
+  const v3 = { "x-nuvora-schedules": "3" };
+  const cron = { cron: "*/5 6-22 * * MON-SAT", zone: "Europe/Oslo" };
+  await api(first, mine, { ...update, revision: saved.revision, schedule: cron }, 200, "PUT", v3);
+  const connection = async (version: typeof headers) =>
+    (await api(second, "connections", undefined, 200, "GET", version)).items.find(
+      (r: { id: number }) => r.id === personal.id,
+    );
+  const masked = await connection(headers);
+  assert.equal(masked.hours, 0);
+  assert.equal(masked.schedule, null);
+  await api(first, mine, { ...update, revision: masked.revision }, 409, "PUT", headers);
+  assert.deepEqual((await connection(v3)).schedule, cron);
+
+  const edits = [{ id: randomUUID(), name, value: { ...plan, schedule: cron }, base: 0 }];
+  const result = await api(first, "sync/push", { epoch, edits }, 200, "POST", v3);
+  assert.equal(result.results[0].status, "ok");
+  assert.deepEqual(await read(true), { playlist: 0, guide: 1, guideSchedule: interval });
+  assert.equal((await push(plan)).results[0].status, "locked");
+  await db.query("DELETE FROM refresh_leases WHERE playlist=$1", [playlist]);
+  assert.equal((await claim(first, current)).granted, false);
+  assert.equal(
+    (await api(first, "sync/lease", { ...lease, ...current }, 200, "POST", v3)).granted,
+    true,
+  );
 });

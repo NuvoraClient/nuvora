@@ -191,7 +191,7 @@ try {
     const { cookie } = session;
     assert.equal(
       (await call("/api/me", 200, undefined, cookie)).body.syncVersion,
-      reference ? 5 : 7,
+      reference ? 5 : 8,
     );
     await call("/api/me", 409, undefined, cookie, "GET", { "x-nuvora-client": "android/3/4" });
     await call("/api/me", 401, undefined, cookie, "GET", { "x-nuvora-account": "99" });
@@ -742,7 +742,7 @@ try {
     await call(`${slotPath(winner)}/resume`, 204, {}, cookie);
     await stopSlot(winner);
     const snap = await browse("/api/sync/snapshot");
-    assert.equal(snap.syncVersion, reference ? 5 : 7);
+    assert.equal(snap.syncVersion, reference ? 5 : 8);
     await call("/api/sync/changes", 409, undefined, cookie);
     const ws = await socket(cookie);
     const signal = once(ws, "message", { signal: AbortSignal.timeout(5000) });

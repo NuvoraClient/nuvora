@@ -230,6 +230,9 @@ pub fn register(r: &mut Routes) {
 async fn list(State(app): State<Shared>, h: HeaderMap) -> ApiResult {
     admin(&app, &h).await?;
     let mut p = app.backups.plan()?;
+    if crate::connections::unsupported(&p, crate::connections::schedule_version(&h)) {
+        p = Value::Null;
+    }
     if let Some(o) = p.as_object_mut() {
         o.retain(|k, _| {
             matches!(
@@ -407,6 +410,15 @@ pub async fn schedule(app: Shared) {
 async fn change(State(app): State<Shared>, h: HeaderMap, Body(mut v): Body<Value>) -> ApiResult {
     let actor = admin(&app, &h).await?;
     let _guard = app.backups.running.try_lock().map_err(|_| BUSY)?;
+    if crate::connections::unsupported(
+        &app.backups.plan()?,
+        crate::connections::schedule_version(&h),
+    ) {
+        return Err(Error(
+            409,
+            "Update the Dashboard to edit this backup schedule",
+        ));
+    }
     if v == json!({"enabled":false}) {
         app.backups.save(&Value::Null)?;
     } else {

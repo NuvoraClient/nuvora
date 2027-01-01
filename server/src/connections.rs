@@ -45,19 +45,50 @@ const ADDRESS: Error = Error(
     "Check the provider and guide addresses. SMB requires administrator LAN approval.",
 );
 
-pub(crate) fn flexible(headers: &HeaderMap) -> bool {
-    headers.get("X-Nuvora-Schedules").is_some_and(|v| v == "2")
+pub(crate) fn schedule_version(headers: &HeaderMap) -> u8 {
+    match headers
+        .get("X-Nuvora-Schedules")
+        .and_then(|v| v.to_str().ok())
+    {
+        Some("3") => 3,
+        Some("2") => 2,
+        _ => 1,
+    }
 }
-pub(crate) fn extended(plan: &Value) -> bool {
-    plan.get("slots").is_some() || plan.get("intervalMinutes").is_some()
+pub(crate) fn required(plan: &Value) -> u8 {
+    if plan["cron"]
+        .as_str()
+        .is_some_and(|s| !nuvora_core::cron::simple(s))
+    {
+        3
+    } else if plan.get("slots").is_some() || plan.get("intervalMinutes").is_some() {
+        2
+    } else {
+        1
+    }
+}
+pub(crate) fn unsupported(row: &Value, version: u8) -> bool {
+    required(&row["schedule"]) > version || required(&row["guideSchedule"]) > version
+}
+async fn guard_schedule(tx: &mut PgConnection, id: i32, version: u8) -> ApiResult<()> {
+    if version < 3 {
+        let old:Value=sqlx::query_scalar("SELECT jsonb_build_object('schedule',refresh_schedule,'guideSchedule',guide_schedule) FROM connections WHERE id=$1").bind(id).fetch_one(tx).await?;
+        if unsupported(&old, version) {
+            return Err(Error(
+                409,
+                "Update the client to edit this refresh schedule",
+            ));
+        }
+    }
+    Ok(())
 }
 // Old devices interpret the numeric marker as a repeating hourly refresh.
-pub(crate) fn legacy(row: &mut Value, sync: bool) {
+pub(crate) fn legacy(row: &mut Value, sync: bool, version: u8) {
     for (key, hours) in [
         ("schedule", if sync { "playlist" } else { "hours" }),
         ("guideSchedule", if sync { "guide" } else { "guideHours" }),
     ] {
-        if extended(&row[key]) {
+        if required(&row[key]) > version {
             if sync {
                 row.as_object_mut().unwrap().remove(key);
             } else {
@@ -69,6 +100,7 @@ pub(crate) fn legacy(row: &mut Value, sync: bool) {
 }
 
 async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> ApiResult {
+    let version = schedule_version(&h);
     if path.as_str().starts_with("/api/admin/") {
         admin(&app, &h).await?;
         let mut rows = sqlx::query_scalar::<_, Value>(concat!(
@@ -78,9 +110,9 @@ async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> Api
         ))
         .fetch_all(&app.db)
         .await?;
-        if !flexible(&h) {
+        if version < 3 {
             for row in &mut rows {
-                legacy(row, false);
+                legacy(row, false, version);
             }
         }
         return Ok(Json(rows).into_response());
@@ -94,12 +126,14 @@ async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> Api
     .bind(owner)
     .fetch_all(&app.db)
     .await?;
-    if !flexible(&h) {
+    if version < 3 {
         for row in &mut rows {
-            for key in ["libraryDue", "guideDue", "finishedAt"] {
-                row.as_object_mut().unwrap().remove(key);
+            if version < 2 {
+                for key in ["libraryDue", "guideDue", "finishedAt"] {
+                    row.as_object_mut().unwrap().remove(key);
+                }
             }
-            legacy(row, false);
+            legacy(row, false, version);
         }
     }
     Ok(Json(json!({"items":rows})).into_response())
@@ -177,7 +211,10 @@ async fn update(
     if id <= 0 {
         return Err(CHECK);
     }
-    if data["scheduleOnly"] == true && flexible(&h) && path.as_str() == "/api/connections/{id}" {
+    if data["scheduleOnly"] == true
+        && schedule_version(&h) >= 2
+        && path.as_str() == "/api/connections/{id}"
+    {
         return update_schedule(&app, &h, id, data).await;
     }
     save(
@@ -212,6 +249,7 @@ async fn update_schedule(app: &Shared, h: &HeaderMap, id: i32, data: Value) -> A
     {
         return Err(CHECK);
     }
+    guard_schedule(&mut tx, id, schedule_version(h)).await?;
     let pair = |hours: &str, key: &str, last: Option<DateTime<Utc>>| {
         let n = data[hours]
             .as_i64()
@@ -274,34 +312,30 @@ pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateT
         }
         return Err(CHECK);
     }
-    let fields: Vec<_> = plan["cron"]
-        .as_str()
-        .ok_or(CHECK)?
-        .split_whitespace()
-        .collect();
-    if fields.len() != 5 {
-        return Err(CHECK);
-    }
-    let minute = fields[0].parse::<u32>().map_err(|_| CHECK)?;
-    let mut time = DateTime::from_timestamp(now.timestamp() / 60 * 60 + 60, 0).ok_or(CHECK)?;
-    // Check both half-hours across 30-minute daylight saving changes.
-    for _ in 0..48 * 16 {
-        let t = time.with_timezone(&zone);
-        let delta = (minute + 60 - t.minute()) % 60;
-        if delta == 0
-            && (fields[1] == "*" || fields[1] == t.hour().to_string())
-            && (fields[4] == "*"
-                || fields[4]
-                    .split(',')
-                    .any(|v| v == t.weekday().num_days_from_sunday().to_string()))
-        {
-            return Ok(Some(time));
+    let rule = nuvora_core::cron::Cron::parse(plan["cron"].as_str().ok_or(CHECK)?).ok_or(CHECK)?;
+    let first = DateTime::from_timestamp(now.timestamp() / 60 * 60 + 60, 0).ok_or(CHECK)?;
+    let mut day = first.with_timezone(&zone).date_naive();
+    // Include the last day of a full 400-year Gregorian cycle.
+    for _ in 0..=146_097 {
+        if rule.date(day.month(), day.day(), day.weekday().num_days_from_sunday()) {
+            // Compare absolute instants from both sides of a repeated hour.
+            let midnight = day.and_hms_opt(0, 0, 0).ok_or(CHECK)?.and_utc();
+            let mut time = first.max(midnight - chrono::Duration::hours(14));
+            let end = midnight + chrono::Duration::hours(38);
+            while time < end {
+                let at = time.with_timezone(&zone);
+                let step = 30 - at.minute() % 30;
+                if at.date_naive() == day {
+                    for i in 0..step {
+                        if rule.time(at.hour(), at.minute() + i) {
+                            return Ok(Some(time + chrono::Duration::minutes(i.into())));
+                        }
+                    }
+                }
+                time += chrono::Duration::minutes(step.into());
+            }
         }
-        time += chrono::Duration::minutes(if delta % 30 == 0 {
-            30
-        } else {
-            (delta % 30).into()
-        });
+        day = day.succ_opt().ok_or(CHECK)?;
     }
     Err(CHECK)
 }
@@ -384,10 +418,7 @@ async fn save(
         if v["revision"] != revision || kind != service {
             return Err(Error(409, "Reload connection before editing"));
         }
-        if !flexible(h) && sqlx::query("SELECT 1 FROM connections WHERE id=$1 AND ((refresh_schedule IS NOT NULL AND NOT (refresh_schedule ? 'cron')) OR (guide_schedule IS NOT NULL AND NOT (guide_schedule ? 'cron')))")
-            .bind(id).fetch_optional(&mut *tx).await?.is_some() {
-            return Err(Error(409,"Update the client to edit this refresh schedule"));
-        }
+        guard_schedule(&mut tx, id, schedule_version(h)).await?;
         owner = previous;
         old_parts = Some(parts);
         let old = decrypt(app, &cipher)?;
@@ -717,4 +748,59 @@ fn weekly_times_cover_fractional_dst_and_interval_limits() {
     assert!(!nuvora_core::sync::schedule(
         &json!({"zone":"UTC","slots":[{"days":[6],"minute":1439},{"days":[0],"minute":2}]})
     ));
+}
+
+#[test]
+fn cron_handles_calendar_steps_names_and_folds() {
+    for (expr, zone, from, to) in [
+        (
+            "*/10 8-18/2 * JAN,MAR MON-FRI",
+            "UTC",
+            "2027-01-01T08:50:00Z",
+            "2027-01-01T10:00:00Z",
+        ),
+        (
+            "0 0 29 FEB */7",
+            "UTC",
+            "2032-03-01T00:00:00Z",
+            "2060-02-29T00:00:00Z",
+        ),
+        (
+            "0 0 29 2 *",
+            "UTC",
+            "2096-03-01T00:00:00Z",
+            "2104-02-29T00:00:00Z",
+        ),
+        (
+            "30 2 * * SUN",
+            "Europe/Oslo",
+            "2026-10-25T00:30:00Z",
+            "2026-10-25T01:30:00Z",
+        ),
+        (
+            "30 2 * * Sun",
+            "Europe/Oslo",
+            "2026-03-28T00:00:00Z",
+            "2026-04-05T00:30:00Z",
+        ),
+        (
+            "@monthly",
+            "Asia/Kathmandu",
+            "2027-01-14T00:00:00Z",
+            "2027-01-31T18:15:00Z",
+        ),
+        (
+            "* * * * *",
+            "UTC",
+            "2027-01-01T23:59:42Z",
+            "2027-01-02T00:00:00Z",
+        ),
+    ] {
+        let plan = json!({"cron":expr,"zone":zone});
+        assert!(nuvora_core::sync::schedule(&plan));
+        assert_eq!(
+            after(Some(&plan), from.parse().unwrap()).unwrap(),
+            Some(to.parse().unwrap())
+        );
+    }
 }

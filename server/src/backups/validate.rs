@@ -64,6 +64,12 @@ static CONFIG: LazyLock<Validator> = LazyLock::new(|| {
     member["properties"]["createdFor"] = json!({"type":"string","minLength":1,"maxLength":64});
     member["properties"]["connections"]["items"]["required"] =
         json!(["label", "kind", "id", "identity", "enabled", "personal"]);
+    // The legacy schema only knows one weekly time. service() validates the
+    // current schedule formats with the same rules as live connection edits.
+    for name in ["schedule", "guideSchedule"] {
+        member["properties"]["connections"]["items"]["properties"][name] =
+            json!({"type":["object","null"]});
+    }
     let services = member["properties"]["connections"].clone();
     root["unassigned"] = services;
     Validator::new(&schema).unwrap()
