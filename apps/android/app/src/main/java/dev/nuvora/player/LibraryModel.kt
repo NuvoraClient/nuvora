@@ -151,6 +151,7 @@ sealed interface Screen {
         internal var backupAttempt = false
         internal var quietTune = false
         internal var catalogPlay:CatalogPlay?=null
+        internal var party: PartyTicket? = null
     }
 }
 
@@ -628,6 +629,31 @@ class LibraryModel @JvmOverloads internal constructor(
     @Volatile private var source: LibrarySource? = null
     private val baseSource get()=(source as? AddonLive)?.parent ?: (source as? DirectLibrary)?.remote ?: source
     private val client get() = baseSource as? Connect
+    internal val partyApi get() = client?.takeIf {
+        !disconnected && it.session.selected > 0 && (it.profile?.optInt("watchPartyVersion") ?: 0) >= 1
+    }
+    internal var partyOpening: PartyTicket? = null
+    internal var partyPicker: PartyTicket? = null
+    internal fun partySources(ticket: PartyTicket, manual: Boolean = true) {
+        if (ticket.closed || ticket.api !== client || ticket.scope != recordingScope()) {
+            ticket.close()
+            return
+        }
+        partyOpening = null
+        partyPicker = ticket
+        ticket.waitForPicker(viewModelScope)
+        recovery = Recovery(ticket.play, manual, ticket.scope)
+        home()
+    }
+
+    private fun clearParties() {
+        partyPicker?.close()
+        partyPicker = null
+        partyOpening?.close()
+        partyOpening = null
+        (state.value as? Screen.Playing)?.party?.close()
+    }
+
     internal val updateClient get() = client
     internal fun retryConnection(origin:String) {
         if (source!=null) return
@@ -789,6 +815,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     private fun reset(keepChannels: Boolean = false) {
+        clearParties()
         if (!keepChannels) tvChannels.deactivate()
         previewDetails = null
         pendingHome = null
@@ -877,6 +904,11 @@ class LibraryModel @JvmOverloads internal constructor(
             return
         }
         val message = failureMessage(error, state.value)
+        partyOpening?.let {
+            Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+            partySources(it)
+            return
+        }
         leaveVersion()?.let {
             state.value = Screen.Unified(it.copy(notice = message))
             return
@@ -951,7 +983,28 @@ class LibraryModel @JvmOverloads internal constructor(
                     }
                     if (initial is Screen.Provider && next is Screen.Playlists) provider = null
                 }
-                if(next is Screen.Playing) next.catalogPlay=returnToUnified?.playing
+                if (next is Screen.Playing) {
+                    next.catalogPlay = returnToUnified?.playing
+                    val party = partyOpening
+                    partyOpening = null
+                    if (party != null) {
+                        val play = next.catalogPlay
+                        if (!party.closed && party.api === client && party.scope == recordingScope() &&
+                            play != null && play.film.id == party.play.film.id && play.episode?.id == party.play.episode?.id) {
+                            party.play = play
+                            next.party = party
+                        } else {
+                            party.close()
+                            releasePlayback(next.stream)
+                            reload()
+                            return@launch
+                        }
+                    }
+                } else if (partyOpening != null && pending === Screen.OpeningPlayback) {
+                    Toast.makeText(getApplication(), (next as? Screen.Problem)?.message ?: R.string.version_unavailable, Toast.LENGTH_LONG).show()
+                    partySources(requireNotNull(partyOpening))
+                    return@launch
+                }
                 val back = if (next is Screen.Playing) null else leaveVersion()
                 state.value = if (back == null) next else Screen.Unified(back.copy(notice = when (next) {
                     is Screen.Problem -> next.message
@@ -1174,6 +1227,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     override fun onCleared() {
+        clearParties()
         directCatalog.close()
         io.dispatch(EmptyCoroutineContext) { liveIndexes.close() }
         synchronize(false)
@@ -2463,6 +2517,8 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal fun unifiedBack() {
+        partyOpening?.close()
+        partyOpening = null
         val current = state.value as? Screen.Unified ?: return
         action?.cancel()
         val view = current.browser
@@ -2620,7 +2676,10 @@ class LibraryModel @JvmOverloads internal constructor(
             } catch (e: Exception) {
                 ensureActive()
                 if (e is SessionStorageError || e is ServerError && e.status == 401) handle(e)
-                else state.value = Screen.Unified(view.copy(notice = R.string.version_unavailable, selected = row?.id))
+                else if (partyOpening != null) {
+                    Toast.makeText(getApplication(), R.string.version_unavailable, Toast.LENGTH_LONG).show()
+                    partySources(requireNotNull(partyOpening))
+                } else state.value = Screen.Unified(view.copy(notice = R.string.version_unavailable, selected = row?.id))
             }
         }
     }
@@ -3134,6 +3193,8 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     fun reload() {
+        partyOpening?.close()
+        partyOpening = null
         leaveVersion()?.let { back ->
             action?.cancel()
             activeStream?.let(::releasePlayback)
@@ -4270,6 +4331,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     fun reopen(playing: Screen.Playing) {
         if (state.value !== playing) return
+        playing.party?.let { if (it.closed) reload() else partySources(it); return }
         if(source is AddonLive && playing.title?.kind=="live") {
             start(playing.title,false,resume=playing)
             return
@@ -4375,6 +4437,7 @@ class LibraryModel @JvmOverloads internal constructor(
     }
 
     internal fun switchEpisode(playing: Screen.Playing, next: Boolean) {
+        if (playing.party != null) return
         if (state.value !== playing || playing.title?.kind != "episode") return
         val order = playing.stream.episodes ?: return
         val target = (if (next) order.next else order.previous) ?: return

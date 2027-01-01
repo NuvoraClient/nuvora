@@ -218,6 +218,13 @@ internal class SourcePicker(
     private var done = false
     private var partial = false
     var onDismiss: () -> Unit = {}
+    var onChoice: () -> Unit = {}
+    private fun launchChoice(choice: WatchOption) {
+        if (!canStart()) return
+        onChoice()
+        close()
+        choice.play()
+    }
     val dialog: AlertDialog
     private val content = FrameLayout(d.context)
     private val layout: LinearLayout
@@ -294,7 +301,7 @@ internal class SourcePicker(
                 }
                 list.setOnItemClickListener { _,_,index,_ ->
                     val choice=adapter.getItem(index)
-                    if(choice.playable) { close(); choice.play() }
+                    if(choice.playable) { launchChoice(choice) }
                 }
                 flex(list)
             }
@@ -343,8 +350,7 @@ internal class SourcePicker(
     fun playMatch(choice: WatchOption) {
         if (remaining() <= 0 || !canStart() || committed || layout.parent != null || !dialog.isShowing || !choice.playable) return
         committed = true
-        close()
-        choice.play()
+        launchChoice(choice)
     }
 
     private fun addTab(tab: WatchTab?, index: Int = tabs.childCount) = with(d) {
@@ -589,7 +595,7 @@ internal class SourcePicker(
 
         fun bind(choice:WatchOption) {
             tag=choice
-            if(!recycled)setOnClickListener { if(choice.playable){ close();choice.play() } }
+            if(!recycled)setOnClickListener { if(choice.playable){ launchChoice(choice) } }
             provider.text=choice.tab.name
             if (spacious && !recycled) {
                 val mark = if (choice.playable) R.drawable.ic_play else R.drawable.ic_close

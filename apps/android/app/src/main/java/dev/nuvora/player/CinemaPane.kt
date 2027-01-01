@@ -16,6 +16,7 @@ import android.widget.*
 import androidx.core.view.doOnAttach
 import androidx.core.view.doOnDetach
 import kotlinx.coroutines.*
+import androidx.lifecycle.viewModelScope
 
 internal data class CinemaRoute(val page:String="Home",val query:String="",val genre:String="",val year:Int?=null,
     val offset:Int=0,val shelf:String?=null,val sort:String="Popular",val film:Film?=null,val season:Int?=null,val episodeId:String?=null,val focus:String?=null,val feed:String?=null,val filters:Map<String,String> = emptyMap(),
@@ -149,15 +150,37 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
                     show(route)
                     model.recovery?.let { request ->
                         model.recovery = null
+                        val party = model.partyPicker
+                        model.partyPicker = null
                         if (model.screen.value === home && request.scope == recordingScope(home.origin,home.member))
-                            watch(request.play.film,request.play.episode,manual=request.manual,started=request.started)
+                            watch(request.play.film,request.play.episode,preferred=party?.play?.provider,
+                                manual=request.manual,started=request.started,party=party)
+                        else party?.close()
                     }
                 } catch (_:Exception) {
                     ensureActive()
+                    model.partyPicker?.let {
+                        it.close()
+                        model.partyPicker = null
+                        model.recovery = null
+                    }
                     startup?.finish()
                     with(d) { catalog.removeAllViews(); catalog.stack(text("Catalog unavailable · Live TV is still available")) }
                 }
             }
+        }
+    }
+
+    fun joinParty() {
+        if (!::cinema.isInitialized || model.screen.value !== home) return
+        d.joinParty(pages, model, { cinema.details(it) }) { ticket ->
+            watch(ticket.play.film, ticket.play.episode, manual = true, party = ticket)
+        }
+    }
+
+    private fun party(play: CatalogPlay) {
+        d.hostParty(pages, model, play) { ticket ->
+            watch(play.film, play.episode, manual = true, party = ticket)
         }
     }
 
@@ -1425,6 +1448,9 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         menu.option("Choose source",R.drawable.ic_tracks) {
             withEpisode { title, ep -> watch(title,ep,manual=true) }
         }
+        if (film.id.imdb && model.partyApi != null) menu.option(d.context.getString(R.string.party_start), R.drawable.ic_party) {
+            withEpisode { title, ep -> party(CatalogPlay(title, ep)) }
+        }
         menu.lists(film.card(), changed = {
             forgetLanding()
             if (route.film != null) show(route)
@@ -1489,6 +1515,7 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
             }
         }
         menu.option("Choose source", R.drawable.ic_tracks) { watch(film, ep, manual = true) }
+        if (film.id.imdb && model.partyApi != null) menu.option(d.context.getString(R.string.party_start), R.drawable.ic_party) { party(item) }
         menu.lists(film.card(), changed = ::forgetLanding)
         val watched = fraction == 1f
         menu.option(d.context.getString(if (watched) R.string.mark_unwatched else R.string.mark_watched),
@@ -1687,17 +1714,34 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
     }
 
     private fun watch(film:Film,ep:Installment?,preferred:EpisodeSource?=null,manual:Boolean=false,
-                      started:Long=android.os.SystemClock.elapsedRealtime(),refresh:Boolean=false,restoreTab:String?=null):Unit=with(d) {
+                      started:Long=android.os.SystemClock.elapsedRealtime(),refresh:Boolean=false,restoreTab:String?=null,
+                      party: PartyTicket? = null):Unit=with(d) {
+        if (party?.closed == true) {
+            Toast.makeText(context, R.string.party_ended, Toast.LENGTH_SHORT).show()
+            return@with
+        }
+        var handedOff = false
         val manageSources: (() -> Unit)? = if (home.member.canImport) {
             { model.settings(context.getString(R.string.settings_sources)) }
         } else null
         val rules = cinema.preferences.rules(model.trackDefaults().audio)
         val previous = preferred.takeUnless { manual || rules.mode == SourceRules.ASK }
         val auto = !manual && previous == null && rules.mode != SourceRules.ASK
-        val picker = SourcePicker(d, CatalogPlay(film,ep).label, manageSources, cinema.preferences,
+        val picker = SourcePicker(d, CatalogPlay(film,ep).label, manageSources.takeIf { party == null }, cinema.preferences,
             waiting=previous!=null, automatic=auto, started=started, rules=rules,
-            restoreTab=restoreTab,canStart={ pages.isAttachedToWindow && model.screen.value === home }) { watch(film, ep, manual=true,refresh=true,restoreTab=it) }
+            restoreTab=restoreTab,canStart={ pages.isAttachedToWindow && model.screen.value === home && party?.closed != true }) {
+                handedOff = true
+                watch(film, ep, manual=true,refresh=true,restoreTab=it,party=party)
+            }
+        picker.onChoice = {
+            handedOff = true
+            model.partyOpening = party
+        }
         val dialog=picker.dialog
+        party?.pickerExpired = {
+            dialog.dismiss()
+            Toast.makeText(context, R.string.party_ended, Toast.LENGTH_SHORT).show()
+        }
         // The resolver batches results before crossing to the main thread.
         picker.resolve {
             cinema.watch(film,ep,preferred=previous,rules=rules,refresh=refresh,checks=picker.episodes,automatic=if(!auto) null else { choice, first ->
@@ -1723,6 +1767,8 @@ internal class CinemaPane(private val d:Design,private val model:LibraryModel,pr
         }
         pages.addOnAttachStateChangeListener(detach)
         picker.onDismiss = {
+            if (!handedOff) party?.close()
+            else if (model.partyOpening === party) party?.pickerExpired = null
             pages.removeOnAttachStateChangeListener(detach)
             closed()
         }

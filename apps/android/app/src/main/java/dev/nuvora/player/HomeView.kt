@@ -146,15 +146,22 @@ internal fun homeView(
     val settings = nav(R.string.settings,R.drawable.ic_settings,go=account).apply {
         contentDescription=context.getString(R.string.account_menu,state.member.profileName ?: state.member.name)
     }
+    val party = model.partyApi?.let {
+        nav(R.string.party_join, R.drawable.ic_party) { pane.joinParty() }.apply {
+            contentDescription = context.getString(R.string.party_join_title)
+        }
+    }
     var mobileHeader: View? = null
     if (side) {
         rail.stack(brand().apply { setPadding(dp(9), dp(2), 0, dp(5)) },0)
         rail.stack(search,12)
+        party?.let { rail.stack(it, 3) }
     } else {
         search.text = ""
         search.contentDescription = context.getString(R.string.search)
         settings.text = ""
-        for (button in listOf(search, settings)) {
+        party?.text = ""
+        for (button in listOfNotNull(search, party, settings)) {
             button.compoundDrawablePadding = 0
             button.gravity = Gravity.CENTER
             button.setPadding(0, 0, 0, 0)
@@ -162,6 +169,7 @@ internal fun homeView(
         content.stack(row().apply {
             mobileHeader = this
             flex(brand())
+            party?.let { addView(it) }
             addView(search)
             addView(settings)
         },0)

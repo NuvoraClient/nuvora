@@ -13,7 +13,7 @@ internal fun Title.liveSource(context: android.content.Context) =
 internal fun playerHeader(
     design: Design, title: Title?, hasLast: Boolean, back: () -> Unit, switch: (ChannelAction) -> Unit,
     guide: () -> Unit, keypad: () -> Unit, tracks: () -> Unit, speed: PlaybackSpeed? = null,
-    options: () -> Unit, episodes:(()->Unit)?=null
+    options: () -> Unit, episodes:(()->Unit)?=null, party: (() -> Unit)? = null
 ) = with(design) {
     val live = title?.kind == "live"
     fun controls() = row().apply {
@@ -72,7 +72,7 @@ internal fun playerHeader(
         val buttons=row().apply {
             tag="player-actions"
             fun tool(label:String,desc:String,glyph:Int,click:()->Unit) {
-                val compactIcon=label.isEmpty() || (!tv && episodes!=null)
+                val compactIcon=label.isEmpty() || (!tv && (episodes!=null || party!=null))
                 val control=button(if(compactIcon) "" else label,click=click).apply {
                     contentDescription=desc
                     setPadding(dp(6),0,dp(6),0)
@@ -90,6 +90,7 @@ internal fun playerHeader(
             }
             if(!live) tool(context.getString(R.string.back),context.getString(R.string.back),R.drawable.ic_back,back)
             if(!compact) flex(details,gap=10)
+            if (party != null) tool(context.getString(R.string.party_title), context.getString(R.string.party_title), R.drawable.ic_party, party)
             if(episodes!=null) tool("","Seasons and episodes",R.drawable.ic_episode,episodes)
             tool("",context.getString(R.string.player_options),R.drawable.ic_settings,options)
             if(speed!=null) {

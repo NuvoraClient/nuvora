@@ -62,7 +62,7 @@ internal class LayoutSettings(context:Context) {
     }
 }
 
-internal class SyncEvents(private val wake:()->Unit) {
+internal class SyncEvents(private val party: Boolean = false, private val wake:()->Unit) {
     private val http by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .pingInterval(30,TimeUnit.SECONDS).build() }
     @Volatile private var socket:WebSocket?=null
@@ -75,14 +75,15 @@ internal class SyncEvents(private val wake:()->Unit) {
         live=false
         socket=null
         current=session ?: return
-        val request=Request.Builder().url(session.origin+"/api/sync/events")
+        val request=Request.Builder().url(session.origin + if (party) "/api/watch-parties/events" else "/api/sync/events")
             .header("X-Nuvora-Client", clientHeader)
+            .apply { if (party) header("X-Nuvora-Profile",session.selected.toString()) }
             .header("Cookie","nuvora="+session.token).build()
         val transport = if (session.origin.startsWith("http://"))
             http.newBuilder().proxy(java.net.Proxy.NO_PROXY).build() else http
         socket=transport.newWebSocket(request,object:WebSocketListener(){
             override fun onMessage(webSocket:WebSocket,text:String) {
-                if(socket===webSocket && text=="sync") { live=true;wake() }
+                if(socket===webSocket && text==(if (party) "party" else "sync")) { live=true;wake() }
             }
             override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?)=closed(webSocket)
             override fun onClosing(webSocket:WebSocket,code:Int,reason:String) {

@@ -165,6 +165,7 @@ private fun request(
             connectTimeout = 8000
             // The final atomic publish can take longer than the upload on large libraries.
             readTimeout = when {
+                path.startsWith("watch-parties") -> 4000
                 payload?.has("upload") == true || (path.endsWith("/comparison") && payload?.has("changes") == true) -> 120_000
                 path.startsWith("media/") && path.substringBefore("?").endsWith("/playback") -> 35_000
                 path.endsWith("/addon") && payload?.optString("resource")=="stream" -> 40_000
@@ -381,6 +382,10 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
 
     private fun call(path: String, method: String = "GET", data: JSONObject? = null): JSONObject =
         exchange(path, method, data).json
+
+    internal fun party(path: String, body: JSONObject? = null,
+                       method: String = if (body == null) "GET" else "POST") =
+        call("watch-parties$path", method, body)
 
     fun issueCode(): String {
         val code = call("pairing", "POST").getString("code")

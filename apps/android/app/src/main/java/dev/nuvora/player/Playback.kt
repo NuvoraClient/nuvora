@@ -77,11 +77,17 @@ internal class Playback(
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         RadioView(design, state.title, engine) { model.reopen(state) }
     } else VideoView(design.context, !design.tv && state.title?.canResume == true).also { it.player = engine }
+    val party = state.party?.let {
+        PartyPlayer(design, state.stream.playbackId, { model.screen.value === state }, it, engine,
+            view, ::save, ::pauseBuffer, { manual -> model.partySources(it, manual) }, model::reload,
+            authorized = { !resuming && !parked }, finishPlayback = ::finishPartyPlayback)
+    }
+    val controls: Player get() = party?.controls ?: engine
     private val play=state.catalogPlay ?: state.stream.linkedPlay
     private val following=play?.next(java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(java.util.Date()))
     private val nextEpisode=if(play?.episode!=null && play.film.episodes.isNotEmpty())
         following?.let { Episode(0,0,it.title,it.season,it.number) } else state.stream.episodes?.next
-    private val skip = if (view is VideoView && state.title?.canResume == true)
+    private val skip = if (party == null && view is VideoView && state.title?.canResume == true)
         ChapterSkip(design,engine,view,play ?: state.title.movieId?.takeIf { state.title.kind=="vod" }?.let {
             CatalogPlay(Film(it,state.title.title,false),null)
         },play?.episode!=null || state.title.kind=="episode",defaults.skips,nextEpisode,{
@@ -108,9 +114,9 @@ internal class Playback(
     var liveActions: () -> Map<Int, () -> Unit> = { emptyMap() }
     private val options = lazy {
         PlaybackOptions(design, engine, info, view as? VideoView, timing,
-            state.stream.episodes, ::switchEpisode, { liveActions() },
+            state.stream.episodes.takeIf { party == null }, ::switchEpisode, { liveActions() },
             formats.takeIf { broadcast && it.choices.isNotEmpty() }, { activeFormat }, ::changeFormat,
-            sources = state.catalogPlay?.let { play ->
+            commands = controls, sources = state.catalogPlay?.takeIf { party == null }?.let { play ->
                 { save(); model.recoverCatalog(state,play,manual=true) }
             }) { model.saveVideoSettings(state, it) }
     }
@@ -126,7 +132,7 @@ internal class Playback(
         }
         dialog.setOnDismissListener {
             if (controls != null && anchor?.isAttachedToWindow == true &&
-                controls.player === engine && model.screen.value === state) {
+                controls.player === this@Playback.controls && model.screen.value === state) {
                 controls.showController()
                 anchor.requestFocus()
             }
@@ -134,7 +140,7 @@ internal class Playback(
         dialog.show()
     }
     fun summary()=info.summary(design.context, engine, matching?.measuredFps)
-    val speed = PlaybackSpeed.forTitle(design, engine, state)?.apply {
+    val speed = if (party != null) null else PlaybackSpeed.forTitle(design, engine, state)?.apply {
         change = ::changeSpeed
     }
 
@@ -184,7 +190,8 @@ internal class Playback(
     fun showTracks() = showMenu(tracks.value, R.string.track_menu)
     fun controlsInset(pixels:Int) { skip?.aboveControls(pixels) }
 
-    private var pendingRestart = state.restart || state.title?.canResume == true && (state.stream.catalogPosition ?: state.stream.position).watched
+    private var pendingRestart = party == null && (state.restart ||
+        state.title?.canResume == true && (state.stream.catalogPosition ?: state.stream.position).watched)
     private val formats = state.stream.formats
     private var activeFormat = formats.selected
     private var alternate = broadcast && activeFormat != formats.primary
@@ -341,6 +348,7 @@ internal class Playback(
     }
 
     init {
+        if (view is VideoView && party != null) view.player = controls
         engine.addAnalyticsListener(info)
         matching?.let(engine::addAnalyticsListener)
         if (view is VideoView) {
@@ -360,9 +368,9 @@ internal class Playback(
             else -> 0L
         }
         if (state.timeshift) startTimeshift() else {
-            prepare(formats.item(activeFormat), start)
+            prepare(formats.item(activeFormat), state.party?.initialPosition(start) ?: start)
             engine.prepare()
-            engine.play()
+            if (party == null) engine.play() else party.start()
             captions?.start()
         }
     }
@@ -444,6 +452,7 @@ internal class Playback(
     }
 
     fun save() {
+        if (party != null && !recorded) return
         if (!ready || pendingRestart || ended || reservation?.closed == true || model.screen.value !== state) return
         if(state.title?.canResume==true && recorded && !completed &&
             engine.currentPosition-sinceSeek>=1000 && engine.currentPosition >=
@@ -459,6 +468,12 @@ internal class Playback(
         } else if (state.replay != null) state.replayPosition = engine.currentPosition
         else if (state.title == null) model.localPosition = engine.currentPosition
         else if (state.title.canResume) model.checkpoint(engine.currentPosition, duration = engine.duration)
+    }
+
+    private fun finishPartyPlayback() {
+        draining?.cancel()
+        engine.stop()
+        reservation?.close()
     }
 
     private fun pauseBuffer(paused:Boolean) {
@@ -494,9 +509,10 @@ internal class Playback(
                     parked=false
                     buffer.resume()
                     status(null)
-                    engine.play()
+                    if (party == null) engine.play()
                 } catch(e:Exception) {
                     ensureActive()
+                    party?.resumeFailed(e is ServerError && e.status == 409)
                     status(if(e is ServerError && e.status==409) R.string.playback_limit else R.string.failed)
                     if(e is ServerError && e.status in listOf(401,403,404)) reservation?.close()
                 } finally { resuming=false }
@@ -643,7 +659,7 @@ internal class Playback(
                     else if(!completed)model.checkpoint(0, watched = true,duration=engine.duration)
                     completed=true
                     val target = nextEpisode
-                    if (target != null && skip?.dismissed!=true && defaults.autoplay > 0 && view.hasWindowFocus()) {
+                    if (party == null && target != null && skip?.dismissed!=true && defaults.autoplay > 0 && view.hasWindowFocus()) {
                         countdown = EpisodeCountdown(design, target, defaults.autoplay) {
                             if (ended && engine.playbackState == Player.STATE_ENDED) switchEpisode(true)
                         }.also { it.show() }
@@ -654,6 +670,7 @@ internal class Playback(
     }
 
     fun release() {
+        party?.release()
         captions?.release()
         pauseScope.cancel()
         gate?.release()

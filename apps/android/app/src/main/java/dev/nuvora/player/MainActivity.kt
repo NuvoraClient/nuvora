@@ -651,7 +651,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is Screen.Playing -> playback?.let { video->
-                val engine=video.engine
+                val engine=video.controls
                 when(name){
                     "Channel up"->model.switchChannel(ChannelAction.UP)
                     "Channel down"->model.switchChannel(ChannelAction.DOWN)
@@ -842,14 +842,14 @@ class MainActivity : ComponentActivity() {
         val heading=state.title?.let { title ->
             title.copy(title=state.catalogPlay?.label ?: if(title.kind=="episode") cleanEpisodeName(title.title) else title.title)
         }
-        val episodeMenu:(()->Unit)?=if(state.catalogPlay?.episode!=null || state.stream.episodes!=null)
+        val episodeMenu:(()->Unit)?=if(video.party == null && (state.catalogPlay?.episode!=null || state.stream.episodes!=null))
             ({ design.episodePicker(video.view,state,model,video::save) {
                 watchFraction(video.engine.currentPosition.toDouble(),video.engine.duration,state.finished)
             } }) else null
         episodeShortcut=episodeMenu
         val header = playerHeader(design, heading, state.title?.let(model::hasLast) == true,
             ::leavePlayer, model::switchChannel, { miniGuide?.show() }, { channelPad?.show() },
-            video::showTracks, video.speed, video::showOptions,episodeMenu)
+            video::showTracks, video.speed, video::showOptions,episodeMenu,video.party?.let { it::show })
         val details=header.findViewWithTag<android.widget.TextView>("stream-details")
         val liveProgress=header.findViewById<View>(R.id.live_progress)
         header.doOnAttach {
@@ -901,7 +901,7 @@ class MainActivity : ComponentActivity() {
             })
             video.view.requestFocus()
         }
-        state.catalogPlay?.let { play ->
+        state.catalogPlay?.takeIf { video.party == null }?.let { play ->
             video.engine.addListener(object : androidx.media3.common.Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     player.post {
@@ -1032,6 +1032,11 @@ class MainActivity : ComponentActivity() {
                 right.nextFocusLeftId=left.id
             }
             progress.nextFocusUpId=tools.last().id
+            val guestAction = if (tv && state.party?.host == false)
+                tools.firstOrNull { it.contentDescription == context.getString(R.string.party_title) } else null
+            fun focusGuestControls() {
+                guestAction?.post { if (header.isShown && !header.hasFocus()) guestAction.requestFocus() }
+            }
             for(id in listOf(androidx.media3.ui.R.id.exo_play_pause,androidx.media3.ui.R.id.exo_rew_with_amount,
                 androidx.media3.ui.R.id.exo_ffwd_with_amount)) panel.findViewById<View>(id).nextFocusUpId=progress.id
             var updateTime: (() -> Unit)? = null
@@ -1067,10 +1072,14 @@ class MainActivity : ComponentActivity() {
             video.view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                 header.isVisible=it==View.VISIBLE
                 clock?.isVisible=header.isVisible && !isInPictureInPictureMode
-                if (header.isVisible) updateTime?.invoke()
+                if (header.isVisible) {
+                    updateTime?.invoke()
+                    focusGuestControls()
+                }
                 positionSkip()
             })
             header.isVisible=video.view.isControllerFullyVisible
+            if (header.isVisible) focusGuestControls()
             clock?.isVisible=header.isVisible
             dismissControls={
                 val visible=header.isVisible || video.view.isControllerFullyVisible

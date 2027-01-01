@@ -33,6 +33,7 @@ internal class PlaybackOptions(
     private val active: () -> Delivery? = { null },
     private val choose: (Delivery?) -> Unit = {},
     private val sources: (() -> Unit)? = null,
+    private val commands: Player = engine,
     private val save: (VideoSettings) -> Unit
 ) : ComponentDialog(design.context), Player.Listener {
     private val body = design.column()
@@ -275,7 +276,7 @@ internal class PlaybackOptions(
             engine.currentTracks.isEmpty && (engine.playbackState == Player.STATE_IDLE ||
                 engine.playbackState == Player.STATE_BUFFERING) -> R.string.track_loading
             engine.chapters().isEmpty() -> R.string.no_chapters
-            !engine.canJump() -> R.string.cannot_seek
+            !commands.canJump() -> R.string.cannot_seek
             else -> R.string.chapters
         }
         chapters?.apply {
@@ -289,13 +290,13 @@ internal class PlaybackOptions(
         if (events.containsAny(Player.EVENT_TRACKS_CHANGED, Player.EVENT_TIMELINE_CHANGED,
                 Player.EVENT_AVAILABLE_COMMANDS_CHANGED, Player.EVENT_PLAYER_ERROR, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
             if (page == R.string.player_options) updateChapters()
-            else if (page == R.string.chapters && (!engine.canJump() || engine.chapters().isEmpty())) menu()
+            else if (page == R.string.chapters && (!commands.canJump() || engine.chapters().isEmpty())) menu()
         }
     }
 
     private fun chapterList() = with(design) {
         val points = engine.chapters()
-        if (!engine.canJump() || points.isEmpty()) return@with updateChapters()
+        if (!commands.canJump() || points.isEmpty()) return@with updateChapters()
         val selected = points.indexOfLast { it.position <= engine.currentPosition }
         val list = ListView(context).apply {
             selector = control()
@@ -320,7 +321,7 @@ internal class PlaybackOptions(
                 }
             }
             setOnItemClickListener { _, _, index, _ ->
-                if (engine.jumpTo(points[index])) dismiss() else menu()
+                if (commands.jumpTo(points[index])) dismiss() else menu()
             }
             setSelection(selected.coerceAtLeast(0))
         }

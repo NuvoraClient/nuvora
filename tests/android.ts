@@ -416,6 +416,11 @@ try {
       assert.equal(res.statusCode, 200);
       return res.cookies[0]?.value;
     };
+    const partySession = async (username: string) => {
+      const credentials = { username, password: token() };
+      await post("users", { ...credentials, newProfile: {} }, admin);
+      return (await cookie(credentials)).slice("nuvora=".length);
+    };
     const child = spawn(
       "./gradlew",
       [
@@ -440,6 +445,8 @@ try {
           NUVORA_DIRECT_A: await directSession(),
           NUVORA_DIRECT_B: await directSession(),
           NUVORA_SYNC_PASSWORD: syncUser.password,
+          NUVORA_PARTY_HOST: await partySession("partyhost"),
+          NUVORA_PARTY_GUEST: await partySession("partyguest"),
         },
       },
     );
