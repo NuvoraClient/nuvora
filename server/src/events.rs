@@ -42,6 +42,7 @@ impl Drop for Subscription {
 pub fn notification(app: &Shared, h: &HeaderMap, method: &str, path: &str) -> Option<String> {
     if app.signals.0.lock().ok()?.is_empty()
         || matches!(method, "GET" | "HEAD")
+        || path.starts_with("/api/watch-parties")
         || matches!(path, "/api/sync/lease" | "/api/library/matches")
         || path
             .split('/')

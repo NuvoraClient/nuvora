@@ -185,7 +185,7 @@ fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
     if app.origin.is_none() && expected.is_none() {
         return Some(Error(403, "Unexpected host").into_response());
     }
-    if route == "/api/sync/events"
+    if matches!(route, "/api/sync/events" | "/api/watch-parties/events")
         && (req.uri().query().is_some()
             || expected.is_none()
             || header(h, "origin").is_some_and(|v| Some(v) != expected.as_deref()))
@@ -204,6 +204,8 @@ fn check(app: &Shared, req: &Request, peer: SocketAddr) -> Option<Response> {
     let limit = match route {
         "/api/admin/connections/{id}/reveal" => 5,
         "/api/media/{id}/tracks" => 90,
+        // A shared reverse proxy can carry preview and join for all seven guests.
+        "/api/watch-parties/join" => 60,
         "/api/admin/connections/plex/link" | "/api/connections/plex/link" => 10,
         "/api/admin/connections/plex/servers" | "/api/connections/plex/servers" => 30,
         "/api/setup"

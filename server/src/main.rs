@@ -18,6 +18,7 @@ mod ingest;
 mod library;
 mod managed;
 mod owner;
+mod parties;
 mod playback;
 mod playlists;
 mod plex;
@@ -58,6 +59,7 @@ struct App {
     home: std::path::PathBuf,
     metrics: diagnostics::Metrics,
     signals: Arc<events::Events>,
+    parties: Arc<parties::Parties>,
     slow_ms: f64,
     spec: Value,
 }
@@ -203,6 +205,7 @@ async fn main() -> Result<()> {
     settings::register(&mut routes);
     sync::register(&mut routes);
     playback::register(&mut routes);
+    parties::register(&mut routes);
     guide::register(&mut routes);
     channels::register(&mut routes);
     playlists::register(&mut routes);
@@ -215,6 +218,7 @@ async fn main() -> Result<()> {
     accounts::register(&mut routes);
     profiles::register(&mut routes);
     let signals = Arc::new(events::Events::default());
+    let parties = Arc::new(parties::Parties::default());
     let state = Arc::new(App {
         slow_ms,
         db: db.clone(),
@@ -232,14 +236,17 @@ async fn main() -> Result<()> {
         home: home.clone(),
         metrics: diagnostics::Metrics::new(home),
         signals: signals.clone(),
+        parties: parties.clone(),
         spec: routes.spec,
     });
     let backup = tokio::spawn(backups::schedule(state.clone()));
     let sweeper = tokio::spawn(relay::sweep(state.clone()));
+    let party_sweep = tokio::spawn(parties::sweep(state.clone()));
     let scheduler = state.clone();
     let router: Router = routes
         .router
         .route("/api/sync/events", get(events::upgrade))
+        .route("/api/watch-parties/events", get(parties::upgrade))
         .route("/api/openapi.json", get(spec))
         .method_not_allowed_fallback(|| async { api::Error(404, "Not found") })
         .fallback_service(
@@ -275,6 +282,8 @@ async fn main() -> Result<()> {
     let stop = async move {
         shutdown().await;
         signals.stop();
+        party_sweep.abort();
+        parties.stop();
         sweeper.abort();
         refresh.abort();
         indexing.abort();

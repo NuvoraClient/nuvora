@@ -142,6 +142,9 @@ try {
       await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
     );
     if (reference) {
+      for (const path of Object.keys(baseline.paths)) {
+        if (path.startsWith("/api/watch-parties")) delete baseline.paths[path];
+      }
       delete baseline.paths["/api/playlists/{id}/comparison"];
       delete baseline.paths["/api/library/matches"];
       delete baseline.paths["/api/guide/counts"];

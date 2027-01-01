@@ -8,6 +8,286 @@
     "schemas": {}
   },
   "paths": {
+    "/api/watch-parties": {
+      "post": {
+        "summary": "Create a private watch party",
+        "responses": {
+          "201": {
+            "description": "Party snapshot"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "work": {
+                    "type": "object",
+                    "properties": {
+                      "imdb": {
+                        "type": "string",
+                        "pattern": "^tt[0-9]{7,10}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "year": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "tmdb": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "season": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "episode": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": ["imdb", "title"]
+                  },
+                  "playbackId": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "duration": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["work", "playbackId", "duration", "position"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watch-parties/join": {
+      "post": {
+        "summary": "Preview or join a party",
+        "responses": {
+          "200": {
+            "description": "Party snapshot"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{8}$"
+                  },
+                  "preview": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["code"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watch-parties/current": {
+      "get": {
+        "summary": "Get the current party and timeline",
+        "responses": {
+          "200": {
+            "description": "Party snapshot"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Leave or end the party",
+        "responses": {
+          "204": {
+            "description": "Left party"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "room": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["room"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watch-parties/current/status": {
+      "put": {
+        "summary": "Update presence and readiness",
+        "responses": {
+          "200": {
+            "description": "Party snapshot"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "room": {
+                    "type": "string"
+                  },
+                  "generation": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": ["choosing", "ready", "buffering", "ended", "error", "reconnecting"]
+                  },
+                  "duration": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "playbackId": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["room", "generation", "state"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watch-parties/current/control": {
+      "post": {
+        "summary": "Change playback as host",
+        "responses": {
+          "200": {
+            "description": "Party snapshot"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "room": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": ["play", "pause", "seek", "next"]
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "work": {
+                    "type": "object",
+                    "properties": {
+                      "imdb": {
+                        "type": "string",
+                        "pattern": "^tt[0-9]{7,10}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "year": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "tmdb": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "season": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "episode": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": ["imdb", "title"]
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["room", "revision", "action"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watch-parties/current/manage": {
+      "post": {
+        "summary": "Rotate invitation and optionally remove a guest",
+        "responses": {
+          "200": {
+            "description": "Party snapshot"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "room": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": ["room"]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/devices/version": {
       "post": {
         "requestBody": {

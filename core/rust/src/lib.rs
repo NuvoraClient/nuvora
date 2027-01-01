@@ -1,4 +1,5 @@
 pub mod cron;
+pub mod party;
 pub mod sync;
 use serde_json::{Value, json};
 

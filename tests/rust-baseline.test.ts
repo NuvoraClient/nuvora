@@ -15,10 +15,10 @@ test("Rust serves the beta 4 surface plus authenticated catalog and guide operat
   const reference = JSON.parse(
     await readFile(new URL("../server/src/openapi.json", import.meta.url), "utf8"),
   );
-  assert.equal(Object.keys(reference.paths).length, 150);
+  assert.equal(Object.keys(reference.paths).length, 156);
   assert.equal(
     Object.values(reference.paths as Record<string, object>).flatMap(Object.keys).length,
-    179,
+    186,
   );
   reference.info.version = serverVersion;
   assert.deepEqual((await app.inject({ url: "/api/openapi.json" })).json(), reference);
