@@ -2121,6 +2121,30 @@ class CinemaTest {
                 list.performItemClick(null, index, index.toLong())
                 shadowOf(Looper.getMainLooper()).idle()
             }
+            fun remux() = root.descendants.filterIsInstance<android.widget.Switch>().single()
+            assertFalse(remux().isChecked)
+            fun openOrder() : android.app.AlertDialog {
+                assertTrue(field("Release type priority").performClick())
+                return ShadowAlertDialog.getLatestAlertDialog()
+            }
+            fun android.app.AlertDialog.down() = (window!!.decorView as ViewGroup).descendants
+                .firstOrNull { it.contentDescription == "Move Remux down" }
+            openOrder().apply {
+                assertNull(down())
+                dismiss()
+            }
+            remux().performClick()
+            assertTrue(prefs.rules().includeRemux)
+            openOrder().apply {
+                requireNotNull(down()).performClick()
+                getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1,prefs.rules().rankedTypes.indexOf("Remux"))
+            remux().performClick()
+            assertFalse("Remux" in prefs.rules().rankedTypes)
+            openOrder().getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             choose("Selection",1)
             assertEquals("Best match",prefs.rules().mode)
             root.descendants.filterIsInstance<Button>().first { it.text=="This device" }.performClick()

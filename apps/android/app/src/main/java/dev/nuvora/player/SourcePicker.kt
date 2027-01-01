@@ -234,11 +234,14 @@ internal class SourcePicker(
         if (first || graceElapsed) playMatch(choice)
     }
 
+    private fun manualFallback() = rules.limited || (!rules.includeRemux &&
+        deferredRows.any { SourceFacts.releaseType(it.release) == "Remux" })
+
     private fun chooseAvailable() {
         graceElapsed = true
         val match = bestAvailable
         if (match != null) playMatch(match)
-        else if (rules.limited && deferredRows.isNotEmpty() && layout.parent == null) {
+        else if (manualFallback() && deferredRows.isNotEmpty() && layout.parent == null) {
             fallback.isVisible = true
             reveal()
         }
@@ -651,7 +654,7 @@ internal class SourcePicker(
             // A timed search may have expired before the first reply. Once
             // there are alternatives, offer them without waiting for every
             // slow provider. First match still waits for an eligible result.
-            if (automatic && !committed && graceElapsed && rules.limited && rules.waitSeconds > 0)
+            if (automatic && !committed && graceElapsed && manualFallback() && rules.waitSeconds > 0)
                 chooseAvailable()
             return@with
         }

@@ -140,7 +140,7 @@ async fn read(
         .execute(&mut *s.tx)
         .await?;
     let (defaults, locks) = effective(&mut s.tx, s.owner).await?;
-    s.finish(json!({"epoch":epoch.to_string(),"syncVersion":5,"cursor":cursor,"records":records,"more":more,"defaults":defaults,"locks":locks})).await
+    s.finish(json!({"epoch":epoch.to_string(),"syncVersion":6,"cursor":cursor,"records":records,"more":more,"defaults":defaults,"locks":locks})).await
 }
 
 #[derive(Deserialize)]

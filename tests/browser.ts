@@ -1044,6 +1044,18 @@ try {
   await family.getByRole("button", { name: "Apply setting" }).click();
   await family.getByText("Setting updated").waitFor();
   await family.getByText("Best match", { exact: true }).first().waitFor();
+  await family.getByLabel("Setting", { exact: true }).selectOption("sourceReleaseOrder");
+  await family.getByRole("button", { name: "WEB-DL", exact: true }).waitFor();
+  assert.equal(await family.getByRole("button", { name: "Remux", exact: true }).count(), 0);
+  await family.getByLabel("Setting", { exact: true }).selectOption("sourceIncludeRemux");
+  await family.locator("#policy-value").selectOption("true");
+  await family.getByRole("button", { name: "Apply setting" }).click();
+  await family.getByText("Setting updated").waitFor();
+  await family.getByLabel("Setting", { exact: true }).selectOption("sourceReleaseOrder");
+  await family.getByRole("button", { name: "Remux", exact: true }).click();
+  await family.getByRole("button", { name: "Later", exact: true }).click();
+  await family.getByRole("button", { name: "Apply setting" }).click();
+  await family.getByText("Setting updated").waitFor();
   await family.getByLabel("Setting", { exact: true }).selectOption("sourceMaxGB");
   await family.locator("#policy-value").fill("2.75");
   await family.getByRole("button", { name: "Apply setting" }).click();

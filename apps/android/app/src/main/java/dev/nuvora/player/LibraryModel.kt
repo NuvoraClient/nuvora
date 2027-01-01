@@ -256,7 +256,7 @@ class LibraryModel @JvmOverloads internal constructor(
 
     internal fun sourcePreferences(scope:String)=SourcePreferences(getApplication(),scope,
         client?.profile?.optBoolean("canEdit",true)!=false) { name,value ->
-        val required = if (name in sourceRuleKeys) 5 else 3
+        val required = if (name in priorityKeys) 6 else if (name in sourceRuleKeys) 5 else 3
         if (scope == recordingScope() && (client?.profile?.optInt("syncVersion") ?: 0) >= required) queuePreference(name,value)
     }
 
@@ -275,7 +275,8 @@ class LibraryModel @JvmOverloads internal constructor(
         trackPreferences.save(scope,value)
         val modern=(client?.profile?.optInt("syncVersion") ?: 0)>=3
         for((name,v) in trackPreferences.read(scope).portable())
-            if(previous[name]!=v && (modern || name !in segmentSettings))queuePreference(name,v)
+            if(previous[name].toString()!=v.toString() && (modern || name !in segmentSettings) &&
+                (name!="subtitleTypeOrder" || (client?.profile?.optInt("syncVersion") ?: 0)>=6))queuePreference(name,v)
     }
 
     private fun transfer(api:LibrarySource,member:Member,index:UnifiedStore.Index)=ProviderTransfer(
@@ -488,7 +489,12 @@ class LibraryModel @JvmOverloads internal constructor(
                         val changes=withContext(Dispatchers.IO) {
                             val snapshot=journal.state()
                             if (syncVersion >= 5 && snapshot.optInt("settingsVersion") < 5 && remote.canEdit)
-                                sources.seedRules(journal)
+                                sources.seedRules(journal, sourceRuleKeys - priorityKeys.toSet())
+                            if(syncVersion >= 6 && snapshot.optInt("settingsVersion") < 6 && remote.canEdit) {
+                                sources.seedRules(journal, priorityKeys)
+                                val order=trackPreferences.raw(scope).subtitleOrder
+                                if (order != subtitleTypes) journal.edit("subtitleTypeOrder",org.json.JSONArray(order),true)
+                            }
                             if(modern && snapshot.optInt("settingsVersion")<3 && remote.canEdit) {
                                 sources.seed(journal)
                                 val saved=trackPreferences.raw(scope).portable()
@@ -504,7 +510,7 @@ class LibraryModel @JvmOverloads internal constructor(
                                 val metadata=index.settings()
                                 for(field in listOf("language","small"))if(metadata.has(field))journal.edit(field,metadata.get(field),true)
                                 for((field,value) in trackPreferences.raw(scope).portable())
-                                    if(field !in segmentSettings && value!=TrackDefaults().portable()[field])journal.edit(field,value,true)
+                                    if(field!="subtitleTypeOrder" && field !in segmentSettings && value!=TrackDefaults().portable()[field])journal.edit(field,value,true)
                                 for(name in listOf("rows","tabs"))if(layouts.customized(scope,name))
                                     journal.edit(name,org.json.JSONArray(layouts.order(scope,name)),true)
                             }
@@ -535,7 +541,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             fun effective(key:String):Any? = if(locks.has(key)) {
                                 if(locks.isNull(key))inherited?.opt(key) else locks.get(key)
                             } else journal.get(key) ?: inherited?.opt(key)
-                            if (modern) sources.sync(locks, inherited, ::effective, rules = syncVersion >= 5)
+                            if (modern) sources.sync(locks, inherited, ::effective, rules = syncVersion >= 5, priorities = syncVersion >= 6)
                             for (name in listOf("small","language")) {
                                 if (name in changes || changes.any { it in setOf("locks","defaults","reset","rejected") }) {
                                     index.applySynced(name,effective(name))
@@ -547,7 +553,7 @@ class LibraryModel @JvmOverloads internal constructor(
                             trackPreferences.policy(scope,playbackLocks)
                             val base=TrackDefaults().portable()
                             trackPreferences.saveRaw(scope,trackPreferences.raw(scope).overlay { key ->
-                                if(!modern && key in segmentSettings)null
+                                if(!modern && key in segmentSettings || syncVersion < 6 && key=="subtitleTypeOrder")null
                                 else journal.get(key) ?: inherited?.opt(key) ?: base[key]
                             })
                             for(name in listOf("rows","tabs")) {

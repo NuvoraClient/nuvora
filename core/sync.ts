@@ -3,7 +3,18 @@ import { configurable, customization } from "./customization.ts";
 import { scheduleRule } from "./schedule.ts";
 import { themes } from "./settings.ts";
 
-export const syncVersion = 5;
+export const syncVersion = 6;
+export const releaseTypes = [
+  "Remux",
+  "Blu-ray",
+  "WEB-DL",
+  "WEBRip",
+  "HDTV",
+  "DVD",
+  "Other",
+  "Unknown",
+];
+export const subtitleTypes = ["Normal", "SDH", "Forced"];
 
 const language = z.string().regex(/^(?:[a-z]{2,3})?$/);
 const order = (ids: string[]) =>
@@ -30,6 +41,9 @@ export const portable = {
     .array(sourceKey)
     .max(500)
     .refine((keys) => new Set(keys).size === keys.length),
+  sourceReleaseOrder: order(releaseTypes),
+  sourceIncludeRemux: z.boolean(),
+  subtitleTypeOrder: order(subtitleTypes),
   sourceMode: z.enum(["Provider first", "Best match", "Always ask"]),
   sourceQuality: resolution,
   sourceMaxHeight: resolution,

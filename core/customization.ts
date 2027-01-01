@@ -168,6 +168,8 @@ export const sections: Record<string, string[]> = {
     "sourceAudio",
     "sourceMaxGB",
     "sourceWait",
+    "sourceReleaseOrder",
+    "sourceIncludeRemux",
   ],
   "Playback segments": ["skipRecap", "skipIntro", "skipCredits", "skipPreview"],
   System: ["performance"],
@@ -183,6 +185,16 @@ export const sections: Record<string, string[]> = {
     "crop",
     "zoom",
   ],
-  Playback: ["audio", "subtitles", "autoplay", "forward", "rewind", "buffer", "size", "style"],
+  Playback: [
+    "audio",
+    "subtitles",
+    "subtitleTypeOrder",
+    "autoplay",
+    "forward",
+    "rewind",
+    "buffer",
+    "size",
+    "style",
+  ],
 };
 export const configurable = Object.values(sections).flat();

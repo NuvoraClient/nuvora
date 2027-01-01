@@ -7,9 +7,21 @@ import kotlin.math.roundToLong
 /** Explicit provider fields take precedence over release tags. Unknown is not SDR or a small file. */
 internal data class SourceFacts(
     val height: Int = 0, val bytes: Long = 0, val range: String = "", val codec: String = "",
-    val languages: Set<String> = emptySet()
+    val languages: Set<String> = emptySet(), val releaseType: String = "Unknown"
 ) {
     companion object {
+        val releaseTypes = listOf("Remux", "Blu-ray", "WEB-DL", "WEBRip", "HDTV", "DVD", "Other", "Unknown")
+        private val releaseTags = listOf(
+            """(?:(?:bd|blu[ ._-]?ray|uhd|4k)[ ._-]?)?re[ ._-]?mux""", """blu[ ._-]?ray|b[dr][ ._-]?rip|bd(?:25|50|66|100)""",
+            """web[ ._-]?dl""", """web[ ._-]?rip""", "hdtv", """dvd(?:[ ._-]?(?:rip|scr|r))?""",
+            """hdcam|camrip|telesync|telecine|vhs(?:rip)?|screener|pdtv|sdtv"""
+        ).map { Regex("""(?i)(?<![\p{L}\p{N}])(?:$it)(?![\p{L}\p{N}])""") }
+
+        fun releaseType(name:String):String {
+            val tags = name.take(4608)
+            return releaseTypes.getOrNull(releaseTags.indexOfFirst { it.containsMatchIn(tags) }) ?: "Unknown"
+        }
+
         private val pixels = Regex("""(?i)\b(\d{3,5})p\b""")
         private val dimensions = Regex("""(?i)\b\d{2,5}[x×](\d{2,5})p?\b""")
         private val ranges = Regex("""(?i)\b(?:dolby[ .-]?vision|dovi|dv|hdr10(?:\+|plus\b)|hdr10\b|hdr\b|hlg\b|sdr\b)(?![a-z0-9])""")
@@ -58,7 +70,7 @@ internal data class SourceFacts(
                 else aliases[code] ?: code.takeIf { track && it.length == 3 && it !in setOf("aac","dts","pcm") }
             }.toSet()
             val voices = if (needAudio) languages(audio, true).ifEmpty { languages(name, false) } else emptySet()
-            return SourceFacts(size, bytes, range, codec, voices)
+            return SourceFacts(size, bytes, range, codec, voices, releaseType(name))
         }
     }
 }
@@ -66,7 +78,8 @@ internal data class SourceFacts(
 internal data class SourceRules(
     val mode: String = PROVIDER_FIRST, val quality: Int = 0, val maxHeight: Int = 0,
     val hdr: String = "Auto", val codec: String = "Auto", val audio: String = "",
-    val maxGB: Double = 0.0, val waitSeconds: Int = 3
+    val maxGB: Double = 0.0, val waitSeconds: Int = 3,
+    val releaseOrder: List<String> = emptyList(), val includeRemux: Boolean = false
 ) {
     companion object {
         const val PROVIDER_FIRST = "Provider first"
@@ -81,16 +94,18 @@ internal data class SourceRules(
 
     private val maxBytes = (maxGB * 1_000_000_000L).roundToLong()
     val limited get() = maxHeight > 0 || maxBytes > 0
-    val needsTags get() = mode == BEST_MATCH || quality != 0 || maxHeight != 0 ||
+    val rankedTypes get() = releaseOrder.filter { includeRemux || it != "Remux" }
+    val needsTags get() = releaseOrder.isNotEmpty() || mode == BEST_MATCH || quality != 0 || maxHeight != 0 ||
         hdr != "Auto" || codec != "Auto" || audio.isNotEmpty()
 
     fun needsTracks(facts: SourceFacts) = (maxBytes == 0L || facts.bytes in 1..maxBytes) &&
         (maxHeight > 0 && facts.height <= maxHeight ||
-            facts.height == 0 && (quality > 0 || mode == BEST_MATCH) ||
+            facts.height == 0 && (quality > 0 || mode == BEST_MATCH || releaseOrder.isNotEmpty()) ||
             hdr != "Auto" && facts.range.isEmpty() || codec != "Auto" && facts.codec.isEmpty() ||
             audio.isNotEmpty() && facts.languages.isEmpty())
 
-    fun allowed(facts: SourceFacts) = (maxHeight == 0 || facts.height in 1..maxHeight) &&
+    fun allowed(facts: SourceFacts) = (includeRemux || facts.releaseType != "Remux") &&
+        (maxHeight == 0 || facts.height in 1..maxHeight) &&
         (maxBytes == 0L || facts.bytes in 1..maxBytes)
 
     // Lower sorts first. Equal ranks preserve the publisher's original order.
@@ -98,23 +113,24 @@ internal data class SourceRules(
         if (mode == ASK || !allowed(facts)) return null
         val resolution = when {
             quality > 0 -> if (facts.height > 0) abs(quality - facts.height) else Int.MAX_VALUE
-            mode == BEST_MATCH -> -facts.height
+            mode == BEST_MATCH || releaseOrder.isNotEmpty() -> if (facts.height > 0) -facts.height else Int.MAX_VALUE
             else -> 0
         }
         val format = hdr == "Auto" || hdr == facts.range
         val voice = audio.isEmpty() || SourceFacts.language(audio) in facts.languages
         val encoding = codec == "Auto" || codec == facts.codec
-        val exact = mode == PROVIDER_FIRST && provider == 0 && resolution == 0 && format && voice && encoding
-        return SourceRank(if (mode == PROVIDER_FIRST) provider else 0, resolution, !format, !voice, !encoding, provider, exact)
+        val type = if (releaseOrder.isEmpty()) 0 else rankedTypes.indexOf(facts.releaseType).let { if (it < 0) releaseOrder.size else it }
+        val exact = type == 0 && mode == PROVIDER_FIRST && provider == 0 && resolution == 0 && format && voice && encoding
+        return SourceRank(if (mode == PROVIDER_FIRST) provider else 0, resolution, type, !format, !voice, !encoding, provider, exact)
     }
 }
 
 internal data class SourceRank(
-    val priority: Int, val resolution: Int, val rangeMiss: Boolean, val audioMiss: Boolean,
+    val priority: Int, val resolution: Int, val release: Int, val rangeMiss: Boolean, val audioMiss: Boolean,
     val codecMiss: Boolean, val provider: Int, val immediate: Boolean
 ) : Comparable<SourceRank> {
     override fun compareTo(other: SourceRank) = compareValuesBy(this, other, SourceRank::priority,
-        SourceRank::resolution, SourceRank::rangeMiss, SourceRank::audioMiss, SourceRank::codecMiss, SourceRank::provider)
+        SourceRank::resolution, SourceRank::release, SourceRank::rangeMiss, SourceRank::audioMiss, SourceRank::codecMiss, SourceRank::provider)
 }
 
 // Retain only the best completed match and the bounded set of pending checks.

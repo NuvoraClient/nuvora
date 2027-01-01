@@ -214,6 +214,13 @@ export function Policy({
             )}
             {!clear && !source && structured && (
               <VisualSetting
+                includeRemux={
+                  (target === "all"
+                    ? state?.defaults.sourceIncludeRemux
+                    : (state?.locks.sourceIncludeRemux ??
+                      state?.values.sourceIncludeRemux ??
+                      state?.defaults.sourceIncludeRemux)) === true
+                }
                 key={key + target + String(enforce)}
                 profile={profile.id}
                 name={key}

@@ -62,7 +62,9 @@ fn scope(v: &Value) -> bool {
 fn refinements(name: &str, v: &Value) -> bool {
     let items = || v.as_array().unwrap().iter();
     match name {
-        "sourceOrder" | "tabs" | "rows" => unique(items().filter_map(Value::as_str)),
+        "sourceOrder" | "sourceReleaseOrder" | "subtitleTypeOrder" | "tabs" | "rows" => {
+            unique(items().filter_map(Value::as_str))
+        }
         "customThemes" => items().all(|i| label(&i["name"])),
         "startGroup" | "startChannel" => scope(v),
         "navigation" | "shelves" => {

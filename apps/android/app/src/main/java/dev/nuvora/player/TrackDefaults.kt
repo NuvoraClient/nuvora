@@ -23,7 +23,8 @@ internal data class TrackDefaults(
     val rewindSeconds: Int = 5, val forwardSeconds: Int = 15, val video: VideoSettings = VideoSettings(),
     val autoplay: Int = 10, val buffer: LiveBuffer = LiveBuffer.AUTO,
     val output: OutputSettings = OutputSettings(),
-    val skips:Map<Segment,SkipMode> = emptyMap()
+    val skips:Map<Segment,SkipMode> = emptyMap(),
+    val subtitleOrder:List<String> = subtitleTypes
 ) {
     companion object {
         const val FORCED = "forced"
@@ -96,7 +97,8 @@ internal class TrackPreferences(context: Context) {
             LiveBuffer.entries.find { it.name == prefs.getString("buffer:$scope", null) } ?: LiveBuffer.AUTO, output,
             Segment.entries.associateWith { kind ->
                 SkipMode.entries.find { it.name==prefs.getString("skip:$kind:$scope",null) } ?: SkipMode.BUTTON
-            }.filterValues { it!=SkipMode.BUTTON })
+            }.filterValues { it!=SkipMode.BUTTON },
+            priorityList(prefs.getString("subtitleTypeOrder:$scope",null)?.let { org.json.JSONArray(it) },subtitleTypes) ?: subtitleTypes)
     }
 
     fun save(scope:String,value:TrackDefaults) {
@@ -105,6 +107,7 @@ internal class TrackPreferences(context: Context) {
         saveRaw(scope,value.overlay { if(locks.has(it))original[it] else null })
     }
     fun saveRaw(scope: String, defaults: TrackDefaults) = prefs.edit {
+        putString("subtitleTypeOrder:$scope",org.json.JSONArray(defaults.subtitleOrder).toString())
         putString("audio:$scope", defaults.audio.ifEmpty { null })
         putString("text:$scope", defaults.subtitles.ifEmpty { null })
         putString("size:$scope", defaults.appearance.size.takeUnless { it == SubtitleSize.AUTO }?.name)
@@ -183,6 +186,15 @@ internal fun trackDefaultsDialog(
         val fields = column().apply {
             stack(picker(R.string.track_audio, audio, draft.audio) { draft = draft.copy(audio = it) }, 0)
             stack(picker(R.string.track_subtitles, subtitles, draft.subtitles) { draft = draft.copy(subtitles = it) })
+            val locked = "subtitleTypeOrder" in locks
+            stack(button("Subtitle type priority · " + draft.subtitleOrder.joinToString(" › ") +
+                if (locked) " · Managed by administrator" else "") {
+                if (!locked) priorityEditor("Subtitle type priority",draft.subtitleOrder,subtitleTypes,
+                    host=body) { order ->
+                    draft=draft.copy(subtitleOrder=order ?: subtitleTypes)
+                    editor(R.string.track_subtitles, content.scrollY)
+                }
+            })
             if (draft.subtitles == TrackDefaults.FORCED) {
                 stack(text(context.getString(R.string.track_forced_help), 14), 0)
             }

@@ -12,6 +12,27 @@
         "pattern": "^(?:PLAYLIST:(?:playlist|connection|direct)-[1-9]\\d{0,9}|ADDON:(?:server-[1-9]\\d{0,9}|[A-Za-z0-9+/]{43}=)|(?:SERVER|CLOUD|FOLDER):(?:(?:connection|direct)-[1-9]\\d{0,9})?)$"
       }
     },
+    "sourceReleaseOrder": {
+      "minItems": 8,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["Remux", "Blu-ray", "WEB-DL", "WEBRip", "HDTV", "DVD", "Other", "Unknown"]
+      }
+    },
+    "sourceIncludeRemux": {
+      "type": "boolean"
+    },
+    "subtitleTypeOrder": {
+      "minItems": 3,
+      "maxItems": 3,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["Normal", "SDH", "Forced"]
+      }
+    },
     "sourceMode": {
       "type": "string",
       "enum": ["Provider first", "Best match", "Always ask"]
@@ -802,7 +823,9 @@
       "sourceCodec",
       "sourceAudio",
       "sourceMaxGB",
-      "sourceWait"
+      "sourceWait",
+      "sourceReleaseOrder",
+      "sourceIncludeRemux"
     ],
     "Playback segments": ["skipRecap", "skipIntro", "skipCredits", "skipPreview"],
     "System": ["performance"],
@@ -818,7 +841,17 @@
       "crop",
       "zoom"
     ],
-    "Playback": ["audio", "subtitles", "autoplay", "forward", "rewind", "buffer", "size", "style"]
+    "Playback": [
+      "audio",
+      "subtitles",
+      "subtitleTypeOrder",
+      "autoplay",
+      "forward",
+      "rewind",
+      "buffer",
+      "size",
+      "style"
+    ]
   },
   "schedule": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

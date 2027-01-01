@@ -231,6 +231,7 @@ export function SettingsTemplates() {
                         />
                       ) : (
                         <VisualSetting
+                          includeRemux={values.sourceIncludeRemux === true}
                           key={String(item?.id) + "-" + String(lookup)}
                           profile={lookup ?? members[0]?.id}
                           name={key}

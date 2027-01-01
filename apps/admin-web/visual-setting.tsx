@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isPlaylist, type ProviderKind } from "../../core/connections.ts";
 import { appearance, destination, source } from "../../core/customization.ts";
+import { releaseTypes, subtitleTypes } from "../../core/sync.ts";
 import { api } from "../../packages/api/client.ts";
 import { settingName } from "./family-fields.ts";
 
@@ -325,6 +326,8 @@ export function base(name: string): unknown {
       id: source,
       title: settingName(source),
     }));
+  if (name === "sourceReleaseOrder") return releaseTypes;
+  if (name === "subtitleTypeOrder") return subtitleTypes;
   if (name === "rows") return ["list", "movies", "series", "newMovies", "newSeries"];
   if (name === "tabs") return ["home", "movies", "series", "live"];
   return name === "customThemes" ? [] : {};
@@ -333,11 +336,13 @@ export function VisualSetting({
   name,
   value,
   profile,
+  includeRemux,
   onChange,
 }: {
   name: string;
   value: unknown;
   profile?: number;
+  includeRemux?: boolean;
   onChange?: (value: unknown) => void;
 }) {
   const [local, store] = useState<unknown>(() => value ?? base(name));
@@ -354,7 +359,9 @@ export function VisualSetting({
   const nav = name === "navigation",
     themes = name === "customThemes",
     layout = nav || name === "shelves";
-  const rows = Array.isArray(draft) ? (draft as (Fields | string)[]) : [];
+  const allRows = Array.isArray(draft) ? (draft as (Fields | string)[]) : [];
+  const remux = name === "sourceReleaseOrder" && !includeRemux ? allRows.indexOf("Remux") : -1;
+  const rows = remux < 0 ? allRows : allRows.filter((_, i) => i !== remux);
   const item = rows[index];
   const fields = (typeof item === "object" ? item : {}) as Fields;
   const data = draft as Fields;
@@ -404,6 +411,7 @@ export function VisualSetting({
   function move(to: number) {
     const next = rows.slice();
     next.splice(to, 0, ...next.splice(index, 1));
+    if (remux >= 0) next.splice(remux, 0, "Remux");
     set(next);
     focus(to);
   }
@@ -487,6 +495,7 @@ export function VisualSetting({
         </>
       ) : (
         <>
+          {remux >= 0 && <p>Turn on “Include Remux in automatic playback” to set its priority.</p>}
           <div className="setting-preview">
             {rows.map((row, i) => (
               <button

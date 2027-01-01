@@ -103,7 +103,7 @@ internal fun Design.sourceSettings(home: Screen.Home, model: LibraryModel,
             })
         body.stack(text(when (rules.mode) {
             SourceRules.ASK -> "Open the source list for each play request."
-            SourceRules.BEST_MATCH -> "Compare resolution, dynamic range, language and codec across providers. Provider order breaks ties."
+            SourceRules.BEST_MATCH -> "Compare resolution, release type, dynamic range, language and codec across providers. Provider order breaks ties."
             else -> "Pick the best version from the first available provider. Show sources lets you take over at any time."
         }, 14), 1)
         pair(choice("sourceQuality", "Preferred resolution", rules.quality, SourceRules.heights) { heightLabel(it, "Auto") },
@@ -111,6 +111,43 @@ internal fun Design.sourceSettings(home: Screen.Home, model: LibraryModel,
         pair(choice("sourceAudio", "Audio language", rules.audio, listOf("") + languages.keys) {
             if (it.isEmpty()) "Use playback language" else languages[it] ?: it
         }, choice("sourceCodec", "Video codec", rules.codec, SourceRules.codecs))
+        val remux = "sourceIncludeRemux"
+        body.stack(row().apply {
+            val locked = prefs.locked(remux)
+            val toggle = android.widget.Switch(context).apply {
+                background = control()
+                minimumHeight = targetSize
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setTextColor(this@sourceSettings.textColor)
+                text = "Include Remux" + when {
+                    locked -> " · Managed by administrator"
+                    prefs.overridden(remux) -> " · Device"
+                    else -> ""
+                }
+                isEnabled = !locked
+                isChecked = rules.includeRemux
+                setOnCheckedChangeListener { _, enabled ->
+                    prefs.change(remux, enabled)
+                    render(remux)
+                }
+            }
+            fields[remux] = toggle
+            flex(toggle)
+            if (!locked) addView(button(reset) {
+                prefs.change(remux, null)
+                render(remux)
+            })
+        }, 7)
+        body.stack(text("Remux files can use substantially more bandwidth. Automatic playback skips them unless enabled.",14), 1)
+        val types = SourceFacts.releaseTypes
+        body.stack(entry("sourceReleaseOrder","Release type priority",
+            rules.rankedTypes.joinToString(" › ").ifEmpty { "Automatic · No preference" }) {
+            priorityEditor("Release type priority", rules.releaseOrder.ifEmpty { types }, types,
+                host=body, hideRemux=!rules.includeRemux,reset=reset) {
+                prefs.change("sourceReleaseOrder", it?.let { list -> org.json.JSONArray(list) })
+                render("sourceReleaseOrder")
+            }
+        },7)
         body.stack(text("Automatic limits", 18, true).apply { setPadding(0,dp(4),0,0) }, 6)
         val size = rules.maxGB.toBigDecimal().stripTrailingZeros().toPlainString()
         pair(choice("sourceMaxHeight", "Maximum resolution", rules.maxHeight, SourceRules.heights) { heightLabel(it, "Unlimited") },

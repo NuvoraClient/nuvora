@@ -72,7 +72,7 @@ internal class WatchOption(
     val height: Int = 0, val release: String = label, val play: () -> Unit
 ) {
     fun facts(rules: SourceRules, lines: TrackLines? = tracks?.known): SourceFacts {
-        if (!rules.needsTags) return SourceFacts(bytes = bytes)
+        if (!rules.needsTags) return SourceFacts(bytes = bytes, releaseType = SourceFacts.releaseType(release))
         return SourceFacts.read(release, height, bytes, lines?.video.orEmpty(), lines?.audio.orEmpty(), rules.audio.isNotEmpty())
     }
 }
@@ -297,6 +297,7 @@ internal class Cinema(
         fun consider(option: WatchOption) {
             val provider = providerOrder[option.tab.key] ?: Int.MAX_VALUE
             val facts = option.facts(rules)
+            if (!rules.includeRemux && facts.releaseType == "Remux") return
             val lookup = option.tracks?.lookup?.takeIf { rules.waitSeconds > 0 && rules.needsTracks(facts) }
             if (lookup != null && probes.size >= 12 && rules.maxHeight > 0) return
             val check = lookup != null && probes.size < 12
@@ -634,7 +635,7 @@ internal class Cinema(
                                     val source=tab.serverSource(tab.addon,library.id,item.series.orEmpty(),
                                         cut?.height ?: 0,tracks.known)
                                     offer(key, WatchOption(item.name, Origin.SERVER,
-                                        tab, details, cut?.size ?: 0, tracks, continuation=source, height=cut?.height ?: 0) {
+                                        tab, details, cut?.size ?: 0, tracks, continuation=source, height=cut?.height ?: 0, release=item.name+" "+details) {
                                         model.watchDirectServer(selection, item.copy(selectedCut = cut?.id), CatalogPlay(film, episode,source,video))
                                     })
                                 }

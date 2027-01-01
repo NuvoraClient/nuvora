@@ -15,6 +15,40 @@ import org.robolectric.annotation.Config
 class SourceSelectionTest {
     private val app: Application = RuntimeEnvironment.getApplication()
 
+    @Test fun clockTracksPlaybackSpeedSeeksAndMidnight() {
+        val now=java.util.Calendar.getInstance().apply { set(2027,0,1,23,30,0) }.timeInMillis
+        assertTrue(playbackClock(app,now,3600000,0,1f).contains("tomorrow"))
+        assertFalse(playbackClock(app,now,3600000,2400000,1f).contains("tomorrow"))
+        assertEquals(playbackClock(app,now,3600000,1800000,1f), playbackClock(app,now,3600000,0,2f))
+        assertFalse(playbackClock(app,now,-1,0,1f).contains("Ends"))
+    }
+
+    @Test fun remuxRequiresOptInAndReleasePriorityFollowsResolution() {
+        val remux=WatchOption("Film.2160p.UHD.BluRay.REMUX",Origin.ADDON){}
+        val automatic=SourceRules()
+        assertFalse(automatic.allowed(remux.facts(automatic)))
+        for (name in listOf("BluRayRemux", "BDRemux", "4K.Remux", "remux-1080p"))
+            assertEquals("Remux", SourceFacts.releaseType(name))
+        assertTrue(remux.playable)
+        assertNull(automatic.rank(0,remux.facts(automatic)))
+        for(tag in listOf("BDRip","BRRip","Blu-Ray","BluRay"))assertEquals("Blu-ray",SourceFacts.releaseType(tag))
+        for(tag in listOf("WEB_DL","webdl","WEB.DL"))assertEquals("WEB-DL",SourceFacts.releaseType(tag))
+        assertEquals("WEBRip",SourceFacts.releaseType("Movie_WEBRip"))
+        val ranked=automatic.copy(releaseOrder=SourceFacts.releaseTypes, includeRemux=true, quality=2160)
+        val web=SourceFacts(2160, releaseType="WEB-DL")
+        assertTrue(ranked.rank(0,remux.facts(ranked))!! < ranked.rank(0,web)!!)
+        assertTrue(ranked.rank(0,web)!! < ranked.rank(0,SourceFacts(1080,releaseType="Remux"))!!)
+        val autoResolution = ranked.copy(quality = 0)
+        assertTrue(autoResolution.rank(0,web)!! < autoResolution.rank(0,SourceFacts(1080,releaseType="Remux"))!!)
+        assertFalse(ranked.rank(0,web)!!.immediate)
+        assertTrue(ranked.copy(includeRemux=false).rank(0,web.copy(releaseType="Blu-ray"))!!.immediate)
+        val prefs=SourcePreferences(app,"local")
+        prefs.change("sourceReleaseOrder",JSONArray(SourceFacts.releaseTypes.reversed()))
+        assertFalse("Remux" in prefs.rules().rankedTypes)
+        prefs.change("sourceIncludeRemux",true)
+        assertEquals("Remux",prefs.rules().rankedTypes.last())
+    }
+
     @Test fun comparesEveryVersionWithinTheFirstProviderAndOnlyCrossesProvidersForBestMatch() {
         val requested = SourceRules(quality = 1080, hdr = "HDR10", audio = "de", codec = "HEVC")
         val exact = SourceFacts(1080, range = "HDR10", languages = setOf("de"), codec = "HEVC")

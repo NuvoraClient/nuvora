@@ -5,7 +5,8 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val sourceRuleKeys = listOf("sourceMode", "sourceQuality", "sourceMaxHeight", "sourceHdr",
+internal val priorityKeys = listOf("sourceIncludeRemux", "sourceReleaseOrder")
+internal val sourceRuleKeys = priorityKeys + listOf("sourceMode", "sourceQuality", "sourceMaxHeight", "sourceHdr",
     "sourceCodec", "sourceAudio", "sourceMaxGB", "sourceWait")
 
 // References only rank existing sources. Device choices never enter the sync journal.
@@ -33,12 +34,12 @@ internal class SourcePreferences(context: Context, private val scope: String,
         if (prefs.contains("$scope.order")) journal.edit("sourceOrder", JSONArray(saved(false)), true)
     }
 
-    fun seedRules(journal: SyncJournal) {
+    fun seedRules(journal: SyncJournal, fields: List<String> = sourceRuleKeys) {
         val saved = values("rules")
-        for (key in sourceRuleKeys) if (saved.has(key)) journal.edit(key, saved.get(key), true)
+        for (key in fields) if (saved.has(key)) journal.edit(key, saved.get(key), true)
     }
 
-    fun sync(locks: JSONObject, defaults: JSONObject?, value: (String) -> Any?, rules: Boolean = true) {
+    fun sync(locks: JSONObject, defaults: JSONObject?, value: (String) -> Any?, rules: Boolean = true, priorities: Boolean = true) {
         val provider = value("metadataProvider") as? String ?: "auto"
         val changed = provider != metadata
         prefs.edit {
@@ -49,7 +50,8 @@ internal class SourcePreferences(context: Context, private val scope: String,
             putString("$scope.defaultOrder", defaults?.optJSONArray("sourceOrder")?.toString())
             if (rules) {
                 val profile = JSONObject()
-                for (key in sourceRuleKeys) profile.put(key, value(key))
+                val old = values("rules")
+                for (key in sourceRuleKeys) profile.put(key, if (!priorities && key in priorityKeys) old.opt(key) else value(key))
                 putString("$scope.rules", profile.toString())
                 putString("$scope.defaults", defaults?.copyKeys(sourceRuleKeys)?.toString())
                 putString("$scope.locks", locks.copyKeys(sourceRuleKeys).toString())
@@ -79,7 +81,9 @@ internal class SourcePreferences(context: Context, private val scope: String,
             profile.optInt("sourceQuality"), profile.optInt("sourceMaxHeight"),
             profile.optString("sourceHdr", "Auto"), profile.optString("sourceCodec", "Auto"),
             profile.optString("sourceAudio").ifEmpty { playbackAudio },
-            profile.optDouble("sourceMaxGB", 0.0), profile.optInt("sourceWait", 3)
+            profile.optDouble("sourceMaxGB", 0.0), profile.optInt("sourceWait", 3),
+            priorityList(profile.opt("sourceReleaseOrder"), SourceFacts.releaseTypes) ?: emptyList(),
+            profile.optBoolean("sourceIncludeRemux", false)
         )
     }
 

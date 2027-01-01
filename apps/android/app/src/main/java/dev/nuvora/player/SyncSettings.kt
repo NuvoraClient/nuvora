@@ -19,7 +19,7 @@ internal val Segment.setting get()=when(this) {
 }
 internal val segmentSettings=Segment.entries.map { it.setting }.toSet()
 
-internal fun TrackDefaults.portable()=mapOf("audio" to audio,"subtitles" to subtitles,
+internal fun TrackDefaults.portable()=mapOf("subtitleTypeOrder" to JSONArray(subtitleOrder), "audio" to audio,"subtitles" to subtitles,
     "size" to appearance.size.name,"style" to appearance.style.name,"rewind" to rewindSeconds,
     "forward" to forwardSeconds,"autoplay" to autoplay,"buffer" to buffer.name,
     "audioDelay" to video.audioMs,"subtitleDelay" to video.subtitleMs,"ratio" to video.ratio.name,
@@ -28,6 +28,7 @@ internal fun TrackDefaults.portable()=mapOf("audio" to audio,"subtitles" to subt
     Segment.entries.associate { it.setting to (skips[it] ?: SkipMode.BUTTON).name }
 
 internal fun TrackDefaults.overlay(read:(String)->Any?)=copy(
+    subtitleOrder=priorityList(read("subtitleTypeOrder"),subtitleTypes) ?: subtitleOrder,
     skips=Segment.entries.associateWith { kind ->
         val mode=read(kind.setting)
         SkipMode.entries.find { it.name==mode } ?: skips[kind] ?: SkipMode.BUTTON

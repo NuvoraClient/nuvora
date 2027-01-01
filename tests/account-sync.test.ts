@@ -15,6 +15,9 @@ test("every Android sync preference is offered exactly once in templates", () =>
   assert.equal(validRecord("sourceOrder", ["SERVER:https://private"]), false);
   assert.equal(validRecord("skipIntro", "always"), false);
   for (const [name, value] of Object.entries({
+    sourceReleaseOrder: ["Remux"],
+    sourceIncludeRemux: 1,
+    subtitleTypeOrder: ["Normal", "SDH", "SDH"],
     sourceMode: "Any",
     sourceQuality: 4320,
     sourceMaxHeight: -1,
@@ -111,6 +114,9 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
       "CLOUD:",
     ],
     sourceMode: "Best match",
+    sourceReleaseOrder: ["WEB-DL", "Remux", "Blu-ray", "WEBRip", "HDTV", "DVD", "Other", "Unknown"],
+    sourceIncludeRemux: false,
+    subtitleTypeOrder: ["SDH", "Normal", "Forced"],
     sourceQuality: 1080,
     sourceMaxHeight: 2160,
     sourceAudio: "de",
@@ -181,7 +187,7 @@ test("two installations reconcile offline edits, duplicates, locks and deleted r
   await api(a, "sync/push", { epoch: randomUUID(), edits: [original] }, 409);
   await api(a, "sync/devices", undefined, 403);
   await api(a, "sync/changes?after=0&epoch=" + epoch);
-  assert.equal(first.syncVersion, 5);
+  assert.equal(first.syncVersion, 6);
   const hide = `dismissed:${"a".repeat(64)}`;
   const checkpoint = "b".repeat(64);
   assert.equal(validRecord(hide, "https://source.invalid/"), false);
