@@ -79,7 +79,9 @@ Source is available under the [MIT license](LICENSE). See [third-party notices](
 
 Run `npm run check` for Biome, type checking, Rust formatting and Clippy, release builds and tests. Set `CONTAINER_ENGINE=podman` for test commands on Podman. The [Rust migration guide](docs/rust-migration.md) covers the paired beta 4 comparison, signed SMB and performance checks. Run `npm run bench` for the standalone TypeScript M3U parser. Use `npm run bench:xtream -- --small` with the [Android toolchain](docs/platforms.md) to exercise both Android modes. See the [full catalog benchmark](docs/performance.md#android-xtream-catalogs) for dataset sizes.
 
-Use [Android Studio virtual devices](docs/platforms.md#android-studio-virtual-devices) for phone, tablet and TV testing. With a virtual phone and Android TV running, use `npm run test:android:party` to test synchronized playback in both directions. Run `npm run test:tv -- family` to [rehearse profile switching, revocation and Direct playback](docs/family.md#rehearse-family-setup) using a disposable app. Reserve the NVIDIA SHIELD for hardware checks the emulator cannot reproduce.
+[Choose the Android test device](docs/platforms.md#choosing-an-android-test-device) for the change. Use Android Studio for mobile layouts and repeatable TV checks. Use the NVIDIA SHIELD for TV playback, remote controls, performance and hardware output. Always sign in with the [existing Rust server accounts](docs/local-library.md#accounts-and-private-data) for connected device checks. For a [watch party with real sources](docs/watch-party.md#verification-before-release), use the SHIELD and a phone emulator with separate profiles.
+
+The automated suites use disposable servers and generated media. Run `npm run test:android:party` on two emulators for synchronization and `npm run test:tv -- family` on a test TV for [profile switching, revocation and Direct playback](docs/family.md#rehearse-family-setup).
 
 ## Android first
 

@@ -98,9 +98,25 @@ On a connected Android phone and TV, open **Devices** from the library. Navigate
 
 On connected Android, open **Devices → Sign out other devices** with two or more sessions. Verify the review excludes this device, lists every other session and starts on **Cancel** on TV. Try Back and reopen. Sign in elsewhere before confirming and verify the refreshed list requires another review. Confirm again and check that only this device remains. A server without the review field must offer only the existing individual actions.
 
+### Choosing an Android test device
+
+Choose the device that can answer the question. A small layout change can stay on an emulator. A TV playback issue can go straight to the SHIELD.
+
+| What to verify | Where to test |
+| --- | --- |
+| Phone and tablet layouts, touch targets, rotation and Android versions | Android Studio phone and tablet emulators |
+| TV screens, focus order, repeatable D-pad input and error handling | Android Studio TV emulator |
+| Physical remote behavior, scrolling responsiveness, memory use and long playback | NVIDIA SHIELD with the actual remote and display |
+| TV playback from an assigned provider, startup, buffering, seeking and resume | NVIDIA SHIELD on the LAN with the persistent Rust server |
+| Decoder selection, HDR, frame rate switching, HDMI and audio passthrough | NVIDIA SHIELD with the relevant display and audio equipment |
+| Repeatable watch party timing and induced buffering | Phone and TV emulators running `npm run test:android:party` |
+| Watch party with real sources | SHIELD and a phone emulator signed in to the same persistent Rust server with distinct existing profiles. Swap host and guest. |
+
+Always use the [existing Rust server accounts](local-library.md#accounts-and-private-data) for signed-in device checks. Device choice and data source are independent. A TV suite running generated video on the SHIELD still uses test media. An emulator can play an authorized provider stream from the persistent library. Record the device, whether playback used generated or provider media, and whether the viewer was on the LAN or [outside it](watch-party.md#watching-from-another-network). Keep private identifiers and connection details out of results.
+
 ### Android Studio virtual devices
 
-Use Android Studio Device Manager for phone, tablet and TV testing. Start separate virtual devices for multi-viewer checks. Use the NVIDIA SHIELD only for gaps such as HDMI output, passthrough, display mode switching or decoder behavior specific to that hardware. Keep the [persistent library](local-library.md) and installed app data separate from disposable tests.
+Create the desired phone, tablet or TV in Android Studio Device Manager. The automated watch party suite specifically requires two emulators. Keep its test app and temporary accounts separate from the persistent library.
 
 For watch parties, start an unlocked touch phone and Android TV with Leanback and English UI. The test inspects app windows using an API available from Android 10. The verified pair uses API 36 with hardware graphics. Keep both devices available for the full run. The test handles the first-use fullscreen tutorial on the verified phone image.
 
@@ -114,7 +130,7 @@ The runner detects two online emulators and verifies their roles. If other emula
 
 ### Android TV hardware test
 
-Run navigation, layout and playback tests on a virtual Android TV first. Use these same steps on the SHIELD only when a test depends on physical hardware.
+Use the [device guide](#choosing-an-android-test-device) to select an Android TV emulator or an idle, authorized SHIELD. For signed-in playback on the SHIELD, use the [persistent library](local-library.md) directly over the LAN. Preserve the installed app and its data. Run the isolated suites below separately.
 
 On a fresh launch, check for one circle while the header and first visible cards load. Stall an image beyond two seconds and check that you can browse. Pass over several titles quickly and reverse. The previous preview should give way to one new preview. Late logos or landscapes should only appear on a revisit. Repeat on each sidebar edge and check that the icon and content positions stay fixed.
 
@@ -128,10 +144,10 @@ With a disposable profile, finish or mark an episode watched and verify the next
 
 Use `npm run test:tv` to list suites without contacting a device. For each milestone, choose the smallest relevant suite. Add a focused case when needed. Reserve `all` for explicit regression runs.
 
-Start the Android TV virtual device. Use the Android prerequisites above with platform-tools on PATH and FFmpeg with libx264. Keep the TV awake and the test in the foreground. From the repository root, set `ANDROID_SERIAL` to the emulator serial shown by `adb devices`.
+Start the TV emulator or select the authorized SHIELD. Use the Android prerequisites above with platform-tools on PATH and FFmpeg with libx264. Keep the test in the foreground. From the repository root, set `ANDROID_SERIAL` locally to the selected TV’s serial from `adb devices`. The suites use a temporary package, generated media and isolated storage. Never forward the persistent server through ADB.
 
 ```sh
-export ANDROID_SERIAL=emulator-5554  # Replace with the running TV emulator's serial
+# Set ANDROID_SERIAL locally for the selected TV before running these checks.
 npm run test:tv -- guide-refresh
 npm run test:tv -- guide-refresh connected
 ```
@@ -276,7 +292,7 @@ The Apple client currently supports direct addresses only. Neither native app ha
 
 ## Android media server checks
 
-Run `npm run test:android` for the HTTPS contracts, including the synthetic Plex link flow. Run `npm run test:tv -- servers` on a [virtual Android TV](#android-tv-hardware-test). Each provider fixture checks D-pad library and movie selection, direct MP4, a seek, pause and resume, restoring position and focus, HLS playback and denial during playback and on reopen. Both Android modes use a generated clip. The connected case enforces one slot. The fixture serves prepared HLS segments.
+Run `npm run test:android` for the HTTPS contracts, including the synthetic Plex link flow. Run `npm run test:tv -- servers` on the [selected test TV](#android-tv-hardware-test). Each provider fixture checks D-pad library and movie selection, direct MP4, a seek, pause and resume, restoring position and focus, HLS playback and denial during playback and on reopen. Both Android modes use a generated clip. The connected case enforces one slot. The fixture serves prepared HLS segments.
 
 For real-server contract tests, use **disposable instances only**. The tests change playback history and sign out test sessions. Create a movie library called **Test** with a single H.264 and AAC MP4 called **NuvoraTest** lasting seven minutes. Grant a temporary viewer named `viewer` access. Enable transcoding. Expose each server at its own HTTPS origin through a test certificate trusted only by the test. In the Gradle process environment set `NUVORA_FIXTURE_CERT` to that certificate and one or more of `NUVORA_TEST_JELLYFIN`, `NUVORA_TEST_EMBY`, `NUVORA_TEST_PLEX` to the corresponding origin. Set each matching variable ending in `_SECRET` to the temporary password or Plex server token. Use local secret injection and keep values out of logs. In `apps/android` run `./gradlew :app:testDebugUnitTest --rerun --tests '*RealServerTest'`. Unconfigured servers skip their two tests.
 
@@ -300,7 +316,7 @@ NODE_PATH="$sdk_dir/node_modules" npm run test:android -- --sdk
 
 The SDK run passed the manifest, a catalog with an encoded search and skip, metadata, stream and subtitle lookups. The SDK served local test handlers with synthetic IDs. No public catalog, account or media service was used. The Android JVM suite separately checks encrypted persistence, library isolation, priority, disabling, removal and phone, tablet and TV layouts.
 
-On a [virtual Android TV](#android-tv-hardware-test), run `npm run test:tv -- addons`. The focused test submits fixture addresses through the model and uses injected D-pad input to install both addons. One returns HTTP 503 for resource requests. Both standalone and connected runs on the Android 11 Shield restored the saved order, opened the working catalog, restored movie focus after holding Select, loaded metadata, selected an English WebVTT track, rendered synthetic H.264 MP4 and delivered the expected cue. Pause, seek, connected reauthorization under a one-slot limit, resume from the source list and Back focus passed. The test removes its own app and forwarding rule.
+On the [selected test TV](#android-tv-hardware-test), run `npm run test:tv -- addons`. The focused test submits fixture addresses through the model and uses injected D-pad input to install both addons. One returns HTTP 503 for resource requests. Both standalone and connected runs on the Android 11 Shield restored the saved order, opened the working catalog, restored movie focus after holding Select, loaded metadata, selected an English WebVTT track, rendered synthetic H.264 MP4 and delivered the expected cue. Pause, seek, connected reauthorization under a one-slot limit, resume from the source list and Back focus passed. The test removes its own app and forwarding rule.
 
 For manual checks enter a configured URL with a physical remote and on touch devices. Verify masked entry, large text, process restart, an authorized publisher update, unavailable subtitles and removal of a personal installation. Test a managed connection with two profiles, hide it in one and check visibility from a newly created third profile. Delete the login and verify profile data remains. Delete the profile separately and check that its sessions return to the picker. In Offline mode test separate backup folders, deleting a single file and removing an unlocked profile. Production addon variants, physical phones, tablets, remote buttons and audible playback remain unverified.
 
@@ -314,7 +330,7 @@ For an optional network check in `apps/android`, run the following command. It u
 NUVORA_ALLDEBRID_DEMO=1 ./gradlew :app:testDebugUnitTest --rerun --tests '*DebridTest.allDebridPublicDemo'
 ```
 
-On a [virtual Android TV](#android-tv-hardware-test), run `npm run test:tv -- debrid`. The temporary package uses loopback provider fixtures in both libraries. Verify all four adapters play synthetic H.264 MP4, seek, pause, reauthorize in connected mode, resume and restore focus. The server should report no reservations after exit.
+On the [selected test TV](#android-tv-hardware-test), run `npm run test:tv -- debrid`. The temporary package uses loopback provider fixtures in both libraries. Verify all four adapters play synthetic H.264 MP4, seek, pause, reauthorize in connected mode, resume and restore focus. The server should report no reservations after exit.
 
 | Service | Verified | Remaining |
 | --- | --- | --- |
@@ -336,7 +352,7 @@ With both fixtures available, run `./gradlew :app:testDebugUnitTest --rerun --te
 
 From the repository root, run `npm run test:tv -- folders` on an [idle test TV](#android-tv-hardware-test). The isolated APK includes a private document provider with a simulated mount state. It takes an actual persistent read grant from a synthetic picker result. The host supplies an HTTPS WebDAV fixture. Set the optional Samba port above to exercise a real file server as well. The regular APK includes neither the test provider nor the fixture certificate.
 
-On the virtual Android TV, verify H.264 frames, a seek to 12 seconds, pause, connected reauthorization, rescan, resume, return focus and zero remaining reservations. The document test cancels a held scan, disconnects the test drive and revokes and restores its grant. The WebDAV test drops the connection inside a subfolder. Check that the old index survives and a retry or credential update does not create duplicates.
+On the selected test TV, verify H.264 frames, a seek to 12 seconds, pause, connected reauthorization, rescan, resume, return focus and zero remaining reservations. The document test cancels a held scan, disconnects the test drive and revokes and restores its grant. The WebDAV test drops the connection inside a subfolder. Check that the old index survives and a retry or credential update does not create duplicates.
 
 For physical verification, use a small authorized folder on internal storage and a removable USB drive. Try cancellation in the system picker, restart the device, unplug during scanning, reconnect, revoke access and reselect the same folder. Repeat on a physical phone and tablet. Test a NAS over the LAN, physical remote operation, audible playback, longer scans and other formats separately.
 
@@ -344,7 +360,7 @@ For physical verification, use a small authorized folder on internal storage and
 
 Run `npm run test:android` for the HTTPS contracts. The fixtures cover metadata requests, credential isolation, redirects, addon and cloud resume, and distinct file selections for Jellyfin, Plex and Emby. The Android JVM suite includes episode matches across sources, ambiguity, remakes, separate library scopes, persistence, rollback, stale selections, metadata and artwork after reopening, and layouts for phones, tablets and TV.
 
-Run `npm run test:tv -- unified` on a virtual Android TV. Both libraries passed with synthetic MP4s on Android 11. The isolated test used injected keys to compare two quality labels and a remake, play the preferred and alternate files, restore focus, correct a match, refresh and resume the original file. Resolution labels test selection independently of the encoded clip size.
+Run `npm run test:tv -- unified` on the selected test TV. Both libraries passed with synthetic MP4s on Android 11. The isolated test used injected keys to compare two quality labels and a remake, play the preferred and alternate files, restore focus, correct a match, refresh and resume the original file. Resolution labels test selection independently of the encoded clip size.
 
 Live verification still requires credentials for [the four metadata services](providers.md#android-video-metadata). In each library, use a known movie, an episode and a same-name remake. Verify each licensed response against the expected ID and provider credits. Try an alternate locale, fetch artwork, reopen the title without another provider lookup and reset credentials. Check quota denial and expired access with a test account. On physical phones and tablets, check touch, large text and rotation. On TV repeat with a physical remote and verify audible playback.
 
@@ -360,7 +376,7 @@ Run the Android JVM suite and `npm run test:android` with the [Android toolchain
 
 The loopback HTTPS fixture exercises all four [TMDB charts](providers.md#android-discovery) and the movie, show, season and episode request paths. Tests include missing credits, invalid IDs, safe trailer selection and an Android intent for a synthetic YouTube ID. No live YouTube request is part of the test.
 
-Run `npm run test:tv -- unified` on a virtual Android TV. Both libraries passed on Android 11 with the isolated package and synthetic H.264 MP4. The test focuses selected controls programmatically and injects D-pad input to open Discover, select a second season and play an episode. It adds that episode to the watchlist, checks Back focus through the episode, season, series and Discover, reopens the saved title and removes it. The connected case enforces a single playback slot.
+Run `npm run test:tv -- unified` on the selected test TV. Both libraries passed on Android 11 with the isolated package and synthetic H.264 MP4. The test focuses selected controls programmatically and injects D-pad input to open Discover, select a second season and play an episode. It adds that episode to the watchlist, checks Back focus through the episode, season, series and Discover, reopens the saved title and removes it. The connected case enforces a single playback slot.
 
 For live verification, configure an authorized TMDB read access token in a test library. Open each chart, save a title without a local match, and verify the unavailable state. Match an authorized local version by ID and refresh. Check artwork, cast, crew, trailer handoff and return focus for a movie, a series, a season and an episode with known metadata. Repeat with partial data, a failed image, an expired token and a device without a YouTube handler. On physical phones and tablets, check the keyboard, rotation, touch scroll restoration and enlarged type. Repeat on TV with a physical remote.
 
@@ -374,7 +390,7 @@ On physical phones and tablets, grant a dedicated backup folder, configure a sho
 
 Run the Android JVM suite for editor Apply, Cancel and Reset on phone, tablet and TV configurations, account isolation, lock precedence, contrast fallback, short and long presses, and merged playlist rows. Run `npm run test:android` for two Android journals on fixture HTTPS. Run `npm run check` for the template API, permissions, revision conflicts, restore and inheritance. Use `npm run e2e` for the Dashboard workflow.
 
-On a virtual Android TV use the [isolated package](#android-tv-hardware-test).
+On the selected test TV use the [isolated package](#android-tv-hardware-test).
 
 - `npm run test:tv -- sync` opens default and custom Home rows, sends a mapped red key, holds Back for five seconds to recover, restores encrypted Offline settings and changes sidebar and playback choices through a second connected session.
 - `npm run test:tv -- live-focus standalone` compares default and compact guide drawing on a two-channel fixture. Check that the normal player text clears, Up stays on the channel while the card has focus, and Up tunes quietly once it hides.
@@ -386,8 +402,8 @@ Before release, test custom colors and enlarged fonts with a physical remote and
 
 | Platform | Beta scope | Evidence required |
 | --- | --- | --- |
-| NVIDIA SHIELD | Required Android TV reference | Verify decoder behavior, HDMI output and other gaps in emulator coverage |
-| Other Android TV, phones and tablets | Experimental, API 24+ | Use Android Studio virtual devices for regression, family, update, touch, rotation, accessibility and sustained playback checks |
+| NVIDIA SHIELD | Required Android TV reference | Check physical remote controls, provider playback, performance, long sessions and hardware output |
+| Other Android TV, phones and tablets | Experimental, API 24+ | Use Android Studio for repeatable regressions, layouts, rotation and accessibility. Record physical device coverage separately |
 | Dashboard | Family administration | Chrome setup, keyboard access, narrow layouts and two-session tests |
 | Nuvora Server | Linux amd64 and arm64 | Startup, generated video relay and decode, revocation and database recovery for each image |
 | Browser | Dashboard and profile tools | Playback checks use a test-only page |

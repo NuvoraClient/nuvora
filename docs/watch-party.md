@@ -1,6 +1,12 @@
 # Watch together on Android
 
-Use a phone, tablet or Android TV with a Nuvora Server that supports watch parties. Each viewer signs in to the same server and unlocks a **different profile**. Two viewers can share an account if it has enough profiles and playback slots. Remote viewers need their own [working connection to the server](deployment.md#remote-access).
+Use a phone, tablet or Android TV with a Nuvora Server that supports watch parties. Each viewer signs in to the same server and unlocks a **different profile**. Two viewers can share an account if it has enough profiles and playback slots.
+
+## Watching from another network
+
+A **remote viewer** reaches your Nuvora Server from outside its local network, for example from another home or over cellular data. A phone on home Wi-Fi and a SHIELD on the same home network are both local, even if the video comes from an internet provider.
+
+The invitation code identifies the room. Each viewer still needs a [working route to the server](deployment.md#remote-access) and access to a playable copy. When everyone is on the same home network, no remote setup is needed.
 
 ## Host a party
 
@@ -40,8 +46,16 @@ Your profile name and playback status are visible to the room. The party does no
 
 Run `npm run check` with the isolated database runner and `npm run test:android` with the Android SDK. The latter uses disposable HTTPS sessions and simulated players. The Android unit suite also advances eight simulated device clocks through two hours.
 
-Run `npm run test:android:party` on [paired Android Studio virtual devices](platforms.md#android-studio-virtual-devices). The phone hosts a movie and the TV hosts a series. The test checks code entry, readiness, selection of separate addon streams, rejection of a longer cut, guest buffering and recovery, host controls, Play next and room closure. It samples each Media3 playback position 40 times over five seconds per scenario. This measures player position differences. Display and audio output latency require separate measurements.
+**Automated synchronization.** Run `npm run test:android:party` on [paired Android Studio virtual devices](platforms.md#android-studio-virtual-devices). Both players sign in to a disposable Rust server with temporary accounts and play generated clips from test addons. The phone hosts a movie and the TV hosts a series. The test checks code entry, readiness, rejection of a longer cut, guest buffering and recovery, host controls, Play next and room closure. It samples each Media3 playback position 40 times over five seconds per scenario. Display and audio output latency require separate measurements.
 
-Repeat on virtual phone, tablet and TV with authorized providers and a remote viewer. Include a late join, exhausted stream limit, host interruption, code rotation, removal and independent resume points. Repeat with WebSocket upgrades disabled. Check the D-pad, touch controls and dismissal paths. Use the SHIELD only for behavior that needs physical hardware.
+**Provider playback on the LAN.** Use the SHIELD and a phone emulator with the [existing accounts on the persistent Rust server](local-library.md#accounts-and-private-data).
+
+1. Verify the running server advertises `watchPartyVersion` in [the signed-in session](api.md#watch-parties). A successful library login or search alone cannot confirm party support.
+2. Unlock distinct existing profiles. Verify each has access to the title and an available stream slot. If support or access is missing, record the blocker and leave the service and accounts unchanged.
+3. Host a movie on the phone and a series on the SHIELD. Select authorized provider streams on both clients and include an addon. Confirm both videos advance, follow host controls, recover from buffering and save progress independently. Check physical remote and touch controls, dismissal and Play next. Repeat the touch flow on a tablet emulator.
+
+**Off-network playback.** Repeat with a viewer outside the server’s LAN using an existing remote connection. Confirm sign-in, joining, provider playback, host controls and reconnection after an interruption. Two emulators on the same PC exercise local networking.
+
+Use the isolated setup for forced failures and permission changes. Include a late join, exhausted stream limit, host interruption, code rotation, removal and a run with WebSocket upgrades disabled.
 
 For the eight-viewer, two-hour device run, measure steady playback drift at the 95th percentile against a 500 ms target. Check that control updates arrive within one second and a recovered guest catches up within three seconds. Measure command delivery separately from the scheduled 1.5 second start delay. Report only aggregate timings, counts and status. Keep codes, names and connection details out of captures.

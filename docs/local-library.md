@@ -10,7 +10,7 @@ On the SHIELD, use the **TV on the same LAN** address printed in your terminal. 
 
 The server listens directly on the selected LAN interface and loopback. It uses the LAN address for playback and artwork. PostgreSQL stays on loopback. The TV can be off at startup. No ADB connection or tunnel is needed. The operator manages the firewall. Use HTTP only on a trusted private network.
 
-The server runs in the background. You can close the terminal. Repeating the command leaves the service running when its addresses match. If the PC’s LAN address changes, repeat the command to rebind the server and use the updated address on the TV. Use **Dashboard → Connections** as `admin` to add your own libraries and grant access to **John**. No sample providers, playlists or media are installed.
+The server runs in the background. You can close the terminal. Repeating the command leaves the service running when its addresses match. If the PC’s LAN address changes, repeat the command to rebind the server and use the updated address on the TV. The administrator manages libraries and profile access in **Dashboard → Connections**. No sample providers, playlists or media are installed.
 
 | Command | Result |
 | --- | --- |
@@ -21,7 +21,9 @@ The server runs in the background. You can close the terminal. Repeating the com
 
 ## Accounts and private data
 
-The test passwords and John’s profile PIN are recorded locally in `~/.local/share/nuvora-shield-test/accounts.json` with owner-only access. Use `admin` for the Dashboard and `John` on the TV. Only a new installation with that file already present creates the two accounts automatically. The launcher never resets existing passwords or PINs. After changing them in Nuvora, update the private file for future checks.
+Always use the existing accounts on this Rust server for signed-in checks on the SHIELD and Android Studio devices. Use the administrator for Dashboard checks and the existing viewer login and profile for playback. The passwords and profile PIN are stored in the owner-only file `~/.local/share/nuvora-shield-test/accounts.json`. Only a new installation with that file already present creates the two accounts automatically. The launcher never resets existing passwords or PINs. After changing them in Nuvora, update the private file for future checks.
+
+For a [watch party](watch-party.md#verification-before-release), verify that two different existing profiles can each play the title and that both have a stream slot. Two successful logins alone do not establish this. If a profile, assignment or server feature is missing, record the gap. Leave the accounts, permissions and running service unchanged.
 
 Keep the entire `~/.local/share/nuvora-shield-test/` directory private. It contains the server identity, keys, backups and the selected LAN interface. PostgreSQL 18 stores the library in a separate named Docker volume. The database container can be replaced without losing the volume. Stay on the same Docker Engine and user account. Never prune this volume, including while the server is stopped. For disaster recovery, keep a private database backup and its matching keys outside the machine.
 
@@ -29,7 +31,9 @@ If the saved volume or keys are missing, the launcher stops. Check Docker and it
 
 ## Real-library checks
 
-`npm run test:live` always selects the persistent server. On this workstation, `npm test` does the same outside CI. The checks verify the configured listeners, the LAN status response when enabled, both logins, John’s PIN and assignments, then browse movies and episodes. They sample search and exact picker requests when suitable titles are present. An empty category skips those requests. The checks create and sign out their own sessions. They never add or refresh a connection, start playback, edit user media or clear data. Output contains aggregate counts, timings and check status only.
+`npm run test:live` always selects the persistent server. On this workstation, `npm test` does the same outside CI. The checks verify the configured listeners, the LAN status response when enabled, both existing logins, the viewer’s PIN and assignments, then browse movies and episodes. They sample search and exact picker requests when suitable titles are present. An empty category skips those requests. The checks create and sign out their own sessions. They never add or refresh a connection, start playback, edit user media or clear data. Output contains aggregate counts, timings and check status only.
+
+Report this result as **catalog access**. To verify **provider playback**, open an authorized source in the Android app with an existing profile and confirm video advances, seeking works and playback resumes. Keep the playback check separate from `npm run test:android:party`, which creates temporary identities and streams generated clips on its own server. Never give the isolated runner the saved accounts.
 
 Keep provider names, addresses, account details, identifiers, titles, raw API responses and logs out of reports and Git. Never point fixture, load, rollback or restore tests at this library. The disposable PostgreSQL runner deletes its database on exit and rejects direct server launches. `npm run test:isolated`, `npm run check` and `npm run test:rust` retain the separate regression suite for CI. On machines without a local library, `npm test` still runs that isolated suite.
 

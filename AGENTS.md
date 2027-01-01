@@ -27,7 +27,9 @@ Use Node.js 24 and npm from the repository root. Run `npm ci` for locked depende
 
 ## Testing & Milestones
 
-Use Android Studio virtual devices for mobile and TV testing by default. Run cross-device scenarios on separate phone and Android TV emulators. Reserve the NVIDIA SHIELD for checks the emulator cannot reproduce, such as HDMI passthrough or hardware-specific decoder behavior.
+Choose the [Android test device](docs/platforms.md#choosing-an-android-test-device) by what changed. Use Android Studio for phone and tablet layouts, quick TV checks and repeatable multi-client tests. Use the NVIDIA SHIELD for real TV playback, provider integration, D-pad navigation with a physical remote, performance, long sessions and hardware output. For a live watch party, pair the SHIELD with a phone emulator and test both host roles.
+
+Always use the [existing accounts on the persistent Rust server](docs/local-library.md#accounts-and-private-data) for signed-in device and provider checks, including emulators. Use a different existing profile per watch party viewer. Report missing access or server support instead of creating replacement accounts or changing grants. Keep automated fixtures isolated with their own synthetic credentials. Report catalog access, actual provider playback and off-network access separately.
 
 On the configured test workstation, use [`npm run server`](docs/local-library.md) on port 18787 and `npm test` for routine real-library checks. The SHIELD connects directly to the PC over LAN. Never tunnel this server through ADB or change the operator’s firewall. Use ADB only for APK deployment and Android client testing. Preserve the running server, private home, Docker volume and SHIELD app data. Never seed, wipe or replace this library with fixtures. Keep connection details out of output, screenshots, documents and Git. Report only aggregate counts, timings and status. Reserve disposable runners and `npm run check` for isolated regression work.
 
