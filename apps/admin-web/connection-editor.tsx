@@ -1,5 +1,5 @@
 import { CalendarClock, ListChecks, Puzzle, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Connection,
   cloudFiles,
@@ -23,6 +23,60 @@ import {
 import { busy, type RefreshJob, RefreshProgress } from "./refresh-progress.tsx";
 import { readSchedule, ScheduleEditor, scheduleLabel } from "./schedule-editor.tsx";
 export const routes = { direct: "Direct", api: "Server-managed", full: "Full proxy" };
+
+function CredentialReveal({
+  path,
+  kind,
+  run,
+}: {
+  path: string;
+  kind: Connection["kind"];
+  run: Run;
+}) {
+  const [secret, reveal] = useState<Connection["endpoint"]>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (!secret) return;
+    const timer = setTimeout(() => reveal(undefined), 30000);
+    return () => clearTimeout(timer);
+  }, [secret]);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        e.currentTarget.reset();
+        request.current?.abort();
+        const controller = new AbortController();
+        request.current = controller;
+        reveal(undefined);
+        run(async () => {
+          try {
+            const result = await api<NonNullable<Connection["endpoint"]>>(
+              path + "/reveal",
+              "POST",
+              { password: data.get("confirm") },
+              controller.signal,
+            );
+            if (!controller.signal.aborted) reveal(result);
+          } catch (error) {
+            if (!controller.signal.aborted) throw error;
+          }
+        });
+      }}
+    >
+      <label>
+        Confirm administrator password
+        <input name="confirm" required type="password" autoComplete="current-password" />
+      </label>
+      <button type="submit">Reveal for 30 seconds</button>
+      {secret && <StoredCredentials kind={kind} endpoint={secret} />}
+    </form>
+  );
+}
+
 export function ConnectionEditor({
   job,
   refresh,
@@ -98,7 +152,7 @@ export function ConnectionEditor({
   const [mode, setMode] = useState<Connection["mode"]>(
     proxyOnly(kind) ? "full" : (service?.mode ?? "full"),
   );
-  const [secret, reveal] = useState<Connection["endpoint"]>();
+  const [showReveal, setShowReveal] = useState(false);
   const [custom, setCustom] = useState(false);
   const [lan, setLan] = useState(service?.lan ?? false);
   const preset =
@@ -185,7 +239,7 @@ export function ConnectionEditor({
                 allProfiles,
               });
               form.reset();
-              reveal(undefined);
+              setShowReveal(false);
               await saved(row.id);
               report("Connection saved");
             });
@@ -608,7 +662,7 @@ export function ConnectionEditor({
                 type="button"
                 onClick={() => {
                   setEdit(true);
-                  reveal(undefined);
+                  setShowReveal(false);
                   report("");
                 }}
               >
@@ -649,34 +703,9 @@ export function ConnectionEditor({
                 </button>
               )}
             </div>
-            <details
-              onToggle={(e) => {
-                if (!e.currentTarget.open) reveal(undefined);
-              }}
-            >
+            <details onToggle={(e) => setShowReveal(e.currentTarget.open)}>
               <summary>Reveal stored credentials</summary>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const data = new FormData(e.currentTarget);
-                  e.currentTarget.reset();
-                  run(async () => {
-                    reveal(
-                      await api<NonNullable<Connection["endpoint"]>>(path + "/reveal", "POST", {
-                        password: data.get("confirm"),
-                      }),
-                    );
-                    setTimeout(() => reveal(undefined), 30000);
-                  });
-                }}
-              >
-                <label>
-                  Confirm administrator password
-                  <input name="confirm" required type="password" autoComplete="current-password" />
-                </label>
-                <button type="submit">Reveal for 30 seconds</button>
-                {secret && <StoredCredentials kind={kind} endpoint={secret} />}
-              </form>
+              {showReveal && <CredentialReveal path={path} kind={kind} run={run} />}
             </details>
             <button
               className="danger"

@@ -1312,6 +1312,36 @@ try {
   await services.getByText("02:00:00:00:01:02", { exact: true }).waitFor();
   await services.getByText("Reveal stored credentials").click();
   await services.getByText("02:00:00:00:01:02", { exact: true }).waitFor({ state: "detached" });
+  // A response from a closed disclosure must never populate a reopened one.
+  const credentials = services.getByText("Reveal stored credentials");
+  const confirm = services.getByLabel("Confirm administrator password");
+  await credentials.click();
+  await confirm.fill(password);
+  const revealPath = "**/api/admin/connections/*/reveal";
+  const pendingReveal = admin.waitForRequest(revealPath);
+  const finishReveal = Promise.withResolvers<void>();
+  await admin.route(
+    revealPath,
+    async (route) => {
+      await finishReveal.promise;
+      await route.fulfill({ json: { mac: "02:00:00:00:01:02" } });
+    },
+    { times: 1 },
+  );
+  await services.getByRole("button", { name: "Reveal for 30 seconds" }).click();
+  await pendingReveal;
+  await credentials.click();
+  finishReveal.resolve();
+  await services.getByText("Working…", { exact: true }).waitFor({ state: "hidden" });
+  await credentials.click();
+  await confirm.waitFor();
+  assert.equal(await services.getByText("02:00:00:00:01:02", { exact: true }).count(), 0);
+  await confirm.fill("discard on close");
+  await credentials.click();
+  await confirm.waitFor({ state: "hidden" });
+  await credentials.click();
+  assert.equal(await confirm.inputValue(), "");
+  await credentials.click();
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("[name=mac]").count(), 0);
   await services.getByText("Refresh schedule", { exact: true }).click();
