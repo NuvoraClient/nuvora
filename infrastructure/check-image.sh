@@ -5,16 +5,6 @@ cd "$(dirname "$0")/.."
 engine=${CONTAINER_ENGINE:-docker}
 image=${1:?Pass the image tag to test}
 previous=${PREVIOUS_IMAGE:-$image}
-"$engine" run --rm --network none "$image" sh -ec '
-  test "$(id -u):$(id -g)" = 1000:1000
-  test -w /data/backups
-  test -x /srv/server
-  test -s /srv/LICENSE
-  test -s /srv/dist/web/THIRD_PARTY.txt
-  for exe in node npm java javac sqlite3; do
-    if command -v "$exe" >/dev/null; then exit 1; fi
-  done
-'
 
 prefix=nuvora-test-$(openssl rand -hex 8)
 tmp=$(mktemp -d)
@@ -31,6 +21,25 @@ cleanup() {
   "$engine" network rm "$prefix" >/dev/null
 }
 trap cleanup EXIT
+# Inspect the exported filesystem from the host. Production has no shell.
+test "$("$engine" image inspect -f '{{.Config.User}}' "$image")" = 1000:1000
+"$engine" create --network none --name "$app" "$image" >/dev/null
+"$engine" export "$app" | python3 -c '
+import sys, tarfile
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
+    entries = {entry.name.removeprefix("./"): entry for entry in archive}
+for path in ("data", "data/backups"):
+    directory = entries[path]
+    assert directory.isdir() and directory.uid == directory.gid == 1000
+    assert directory.mode & 0o700 == 0o700
+assert entries["data/backups"].mode & 0o077 == 0
+assert entries["srv/server"].mode & 0o001
+for path in ("srv/LICENSE", "srv/dist/web/THIRD_PARTY.txt", "lib/apk/db/installed", "etc/ssl/certs/ca-certificates.crt"):
+    assert entries[path].size > 0
+for path in entries:
+    assert path.split("/")[-1] not in ("node", "npm", "java", "javac", "sqlite3", "busybox", "sh"), path
+'
+"$engine" rm -v "$app" >/dev/null
 "$engine" run -d --name "$db" --network "$prefix" -e POSTGRES_PASSWORD -e POSTGRES_DB=test docker.io/library/postgres:18 >/dev/null
 for _ in {1..60}; do
   if "$engine" exec "$db" pg_isready -h 127.0.0.1 -U postgres -d test >/dev/null; then break; fi

@@ -37,11 +37,19 @@ COPY infrastructure/licenses infrastructure/licenses
 COPY --from=dashboard /src/dist/web/THIRD_PARTY.txt .
 RUN node infrastructure/rust-notices.mjs "$(rustc -vV | sed -n 's/^host: //p')" THIRD_PARTY.txt rust-sbom.cdx.json
 
-FROM docker.io/library/alpine:3.24.4
+# Install just the runtime dependencies. Keep the Alpine identity, package
+# inventory and trust store so operators and scanners can verify the image.
+FROM docker.io/library/alpine:3.24.4 AS runtime
+RUN mkdir -p /runtime/etc/apk /runtime/data/backups /runtime/tmp && \
+    cp -r /etc/apk/keys /etc/apk/repositories /runtime/etc/apk/ && \
+    apk add --no-cache --root /runtime --initdb --no-scripts \
+      alpine-release ca-certificates-bundle libgcc libssl3 libcrypto3 && \
+    chown -R 1000:1000 /runtime/data && chmod 700 /runtime/data/backups && chmod 1777 /runtime/tmp
+
+FROM scratch
+COPY --from=runtime /runtime/ /
 WORKDIR /srv
 ENV NUVORA_HOME=/data NUVORA_HOST=0.0.0.0 NUVORA_PORT=8787
-RUN apk upgrade --no-cache && apk add --no-cache libgcc libssl3 libcrypto3 && \
-    mkdir -p /data/backups && chown -R 1000:1000 /data && chmod 700 /data/backups
 COPY LICENSE Cargo.lock ./
 COPY --from=dashboard /src/dist/web/ dist/web/
 COPY --from=notices /src/THIRD_PARTY.txt dist/web/
