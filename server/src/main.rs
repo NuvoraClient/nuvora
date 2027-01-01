@@ -85,7 +85,8 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let url = env::var("NUVORA_DATABASE_URL").context("Set NUVORA_DATABASE_URL for PostgreSQL")?;
-    if args == ["rollback-indexes"]
+    if args == ["rollback-lookup"]
+        || args == ["rollback-indexes"]
         || args == ["rollback-schedule"]
         || args == ["rollback-progress"]
         || args == ["rollback-recovery"]
@@ -98,7 +99,8 @@ async fn main() -> Result<()> {
         || args == ["rollback-refresh"]
         || args == ["rollback-imports"]
     {
-        if args != ["rollback-indexes"]
+        if args != ["rollback-lookup"]
+            && args != ["rollback-indexes"]
             && args != ["rollback-schedule"]
             && args != ["rollback-progress"]
             && args != ["rollback-recovery"]
@@ -107,7 +109,9 @@ async fn main() -> Result<()> {
         {
             managed::storage::offline(&url).await?;
         }
-        let target = if args == ["rollback-indexes"] {
+        let target = if args == ["rollback-lookup"] {
+            63
+        } else if args == ["rollback-indexes"] {
             62
         } else if args == ["rollback-schedule"] {
             61

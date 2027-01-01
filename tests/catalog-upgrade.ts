@@ -88,7 +88,7 @@ try {
   try {
     const after = await sizeBytes();
     console.log(JSON.stringify({ after, growth: after - before }));
-    assert.equal(await version(), 63);
+    assert.equal(await version(), 64);
     const headers = {
       cookie: `nuvora=${cookie}`,
       "x-nuvora": "1",
@@ -126,6 +126,8 @@ try {
   ]);
   const pending = async () =>
     (await db.query("SELECT body FROM upload_frames WHERE upload='pending'")).rows[0].body;
+  execFileSync(serverBinary(), ["rollback-lookup"]);
+  assert.equal(await version(), 63);
   execFileSync(serverBinary(), ["rollback-indexes"]);
   assert.equal(await version(), 62);
   execFileSync(serverBinary(), ["rollback-schedule"]);
@@ -164,7 +166,7 @@ try {
     [{ uses_media_text: false }],
   );
   await (await start()).close();
-  assert.equal(await version(), 63);
+  assert.equal(await version(), 64);
   await db.query(
     "UPDATE playlists SET catalog_digest=ARRAY['live','movies','series'],refresh_revision=1 WHERE id=1",
   );
@@ -176,7 +178,7 @@ try {
     null,
   );
   await (await start()).close();
-  assert.equal(await version(), 63);
+  assert.equal(await version(), 64);
   execFileSync(serverBinary(), ["rollback-refresh"]);
   assert.equal(await version(), 52);
   await measure(
