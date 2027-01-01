@@ -880,6 +880,28 @@
       {
         "type": "object",
         "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "rules": {
+            "minItems": 2,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        },
+        "required": ["zone", "rules"],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
           "intervalMinutes": {
             "type": "integer",
             "minimum": 15,

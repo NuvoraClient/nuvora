@@ -503,6 +503,7 @@ export function ConnectionEditor({
                       : "Library"
                 }
                 name="hours"
+                isNew={!service}
                 interval={service?.hours ?? 24}
                 plan={service?.schedule}
               />
@@ -510,6 +511,7 @@ export function ConnectionEditor({
                 <ScheduleEditor
                   title="Programme guide"
                   name="guideHours"
+                  isNew={!service || (replace && !service.guideHours)}
                   interval={service && (!replace || service.guideHours) ? service.guideHours : 24}
                   plan={service?.guideSchedule}
                 />

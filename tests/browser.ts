@@ -4,11 +4,28 @@ import { cp, mkdtemp, rm, stat, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import jsQR from "jsqr";
-import { chromium, type Page } from "playwright";
+import { chromium, type Locator, type Page } from "playwright";
 import { build } from "vite";
 import { connect } from "../packages/database/index.ts";
 import { token } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
+
+async function field(rule: Locator, index: number) {
+  const button = rule.locator(".cron-fields button").nth(index);
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  return rule.locator(".cron-panel");
+}
+async function pickValue(rule: Locator, index: number, value: number) {
+  const panel = await field(rule, index);
+  await panel.getByRole("button", { name: "One value" }).click();
+  await panel.getByRole("combobox").selectOption(String(value));
+  await panel.getByRole("button", { name: "Done" }).click();
+}
+async function pickDays(rule: Locator, days: "Weekdays" | "Weekends") {
+  const panel = await field(rule, 4);
+  await panel.getByRole("button", { name: days }).click();
+  await panel.getByRole("button", { name: "Done" }).click();
+}
 
 const root = await mkdtemp(join(tmpdir(), "nuvora-web-"));
 const web = join(root, "dist/web");
@@ -284,22 +301,19 @@ try {
   await backups.getByRole("button", { name: "Set schedule" }).click();
   await passphrase.fill(archivePass);
   await admin.getByLabel("Keep copies").fill("3");
-  await admin.getByRole("combobox", { name: "Repeat" }).selectOption("time");
-  await admin.getByRole("combobox", { name: "Hour", exact: true }).selectOption("4");
-  await admin.getByRole("combobox", { name: "Minute", exact: true }).selectOption("45");
-  await admin.getByRole("button", { name: "Weekdays" }).click();
+  const backupRule = admin.locator(".cron-rule").first();
+  await pickValue(backupRule, 1, 4);
+  await pickValue(backupRule, 0, 45);
+  await pickDays(backupRule, "Weekdays");
   await admin.getByRole("button", { name: "Save schedule" }).click();
-  await backups.getByText(/Mon, Tue, Wed, Thu, Fri at 04:45 .*Keep 3/).waitFor();
+  await backups.getByText(/At 04:45 on weekdays .*Keep 3/).waitFor();
   await capture(admin, "backups");
   await backups.getByRole("button", { name: "Edit schedule" }).click();
   assert.equal(await admin.getByLabel("Keep copies").inputValue(), "3");
-  assert.equal(await admin.getByRole("combobox", { name: "Hour", exact: true }).inputValue(), "4");
+  assert.equal(await backupRule.locator("code").innerText(), "45 4 * * 1,2,3,4,5");
+  await field(backupRule, 4);
   assert.equal(
-    await admin.getByRole("combobox", { name: "Minute", exact: true }).inputValue(),
-    "45",
-  );
-  assert.equal(
-    await admin.getByRole("button", { name: "Sun", exact: true }).getAttribute("aria-pressed"),
+    await backupRule.getByRole("button", { name: "Sun", exact: true }).getAttribute("aria-pressed"),
     "false",
   );
   admin.once("dialog", (d) => d.accept());
@@ -1091,30 +1105,28 @@ try {
   const provider = services.getByLabel("Provider");
   await services.getByText("Import content").waitFor();
   await services.getByText("Refresh schedule", { exact: true }).click();
-  await services.getByLabel("Repeat").selectOption("interval");
-  await services.getByRole("combobox", { name: "Unit", exact: true }).selectOption("1");
-  await services.getByLabel("Every", { exact: true }).fill("35");
-  assert.deepEqual(JSON.parse(await services.locator("[name=schedule]").inputValue()), {
-    intervalMinutes: 35,
-  });
-  await services.getByLabel("Repeat").selectOption("time");
-  await services.getByRole("combobox", { name: "AM/PM", exact: true }).selectOption("PM");
-  await services.getByRole("combobox", { name: "Hour", exact: true }).selectOption("4");
-  await services.getByRole("combobox", { name: "Minute", exact: true }).selectOption("15");
-  await services.getByRole("button", { name: "Weekdays" }).click();
-  await services
-    .getByText(/Next run/)
-    .first()
-    .waitFor();
-  await services.getByRole("button", { name: "Add time" }).click();
-  const additional = services.locator(".schedule-slot").last();
-  await additional.getByRole("combobox", { name: "Hour", exact: true }).selectOption("4");
-  await services.getByText(/Leave at least 15 minutes/).waitFor();
-  await additional.getByRole("button", { name: "Weekends" }).click();
-  await services.getByText(/Leave at least 15 minutes/).waitFor({ state: "detached" });
-  await additional.getByRole("combobox", { name: "Hour", exact: true }).selectOption("9");
-  await additional.getByRole("combobox", { name: "AM/PM", exact: true }).selectOption("AM");
-  assert.equal(await services.locator(".schedule-editor").first().locator("small span").count(), 3);
+  const scheduleEditor = services.locator(".schedule-editor").first();
+  const mainRule = scheduleEditor.locator(".cron-rule").first();
+  assert.equal(await scheduleEditor.getByLabel("Repeat").count(), 0);
+  const enabled = scheduleEditor.getByRole("checkbox", { name: "Automatic refresh" });
+  await enabled.uncheck();
+  assert.equal(await services.locator("[name=hours]").inputValue(), "0");
+  assert.equal(await services.locator("[name=schedule]").inputValue(), "");
+  await enabled.check();
+  await pickValue(mainRule, 1, 16);
+  await pickValue(mainRule, 0, 15);
+  await pickDays(mainRule, "Weekdays");
+  await scheduleEditor.getByRole("button", { name: "Add rule" }).click();
+  const additional = scheduleEditor.locator(".cron-rule").last();
+  await pickValue(additional, 1, 9);
+  await pickValue(additional, 0, 30);
+  await pickDays(additional, "Weekends");
+  assert.deepEqual(JSON.parse(await services.locator("[name=schedule]").inputValue()).rules, [
+    "15 16 * * 1,2,3,4,5",
+    "30 9 * * 0,6",
+  ]);
+  assert.equal(await scheduleEditor.locator(".cron-preview span").count(), 3);
+  await scheduleEditor.getByText("At 4:15 PM on weekdays", { exact: false }).waitFor();
   const editorViewport = admin.viewportSize()!;
   await admin.setViewportSize({ width: editorViewport.width, height: 1180 });
   await services
@@ -1230,26 +1242,67 @@ try {
     .fill("https://tv.invalid/guide.xml");
   await services.getByText("Refresh schedule", { exact: true }).click();
   const librarySchedule = services.locator(".schedule-editor").first();
-  await librarySchedule.getByLabel("Repeat").selectOption("cron");
-  const expression = librarySchedule.getByRole("textbox", { name: "Cron expression" });
-  await expression.fill("0 8 31 FEB *");
-  await librarySchedule.getByText(/day does not exist/).waitFor();
+  const libraryRule = librarySchedule.locator(".cron-rule").first();
+  await pickValue(libraryRule, 2, 31);
+  await pickValue(libraryRule, 3, 2);
+  await librarySchedule
+    .locator("small[role=alert]")
+    .filter({ hasText: /day does not exist/ })
+    .waitFor();
   assert.equal(
     await librarySchedule
-      .getByLabel("Repeat")
+      .getByLabel("Time zone")
       .evaluate((e) => (e as HTMLSelectElement).checkValidity()),
     false,
   );
-  await expression.fill("*/20 7-18 * * MON-FRI");
+  await (await field(libraryRule, 2)).getByRole("button", { name: "Any", exact: true }).click();
+  await (await field(libraryRule, 3)).getByRole("button", { name: "Any", exact: true }).click();
+  const minuteField = await field(libraryRule, 0);
+  await minuteField.getByRole("button", { name: "Range or step" }).click();
+  await minuteField.getByRole("combobox", { name: "Step", exact: true }).selectOption("20");
+  const hourField = await field(libraryRule, 1);
+  await hourField.getByRole("button", { name: "Range or step" }).click();
+  await hourField.getByRole("combobox", { name: "From", exact: true }).selectOption("7");
+  await hourField.getByRole("combobox", { name: "Through", exact: true }).selectOption("18");
+  await pickDays(libraryRule, "Weekdays");
+  assert.equal(await libraryRule.locator("code").innerText(), "*/20 7-18 * * 1,2,3,4,5");
+  await field(libraryRule, 0);
+  await librarySchedule.getByText("Every 20 minutes from 7:00 AM to 6:40 PM on weekdays").waitFor();
   await librarySchedule.getByText(/Next runs/).waitFor();
   await librarySchedule.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await capture(admin, "cron-editor");
+  await admin.setViewportSize({ width: 375, height: 812 });
+  await librarySchedule.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture(admin, "cron-mobile");
+  assert.ok(await services.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await admin.setViewportSize(editorViewport);
+  await libraryRule.getByRole("button", { name: "Edit cron expression" }).click();
+  const expression = libraryRule.getByRole("textbox", { name: "Cron expression" });
+  await expression.fill("0 8 31 FEB *");
+  await librarySchedule.locator("small[role=alert]").waitFor();
+  await expression.fill("*/");
+  await librarySchedule.getByRole("checkbox", { name: "Automatic refresh" }).uncheck();
+  await librarySchedule.getByRole("checkbox", { name: "Automatic refresh" }).check();
+  assert.equal(await expression.inputValue(), "*/");
+  const zone = librarySchedule.getByRole("combobox", { name: "Time zone" });
+  const local = await zone.inputValue();
+  await zone.selectOption("America/New_York");
+  await expression.fill("0 2 8-14 MAR */7");
+  await librarySchedule.getByText(/No runs in this time zone/).waitFor();
+  await zone.selectOption(local);
+  await expression.fill("*/20 7-18 * * MON-FRI");
+  await libraryRule.getByRole("button", { name: "Done" }).click();
   const guideSchedule = services.getByRole("group", { name: "Programme guide" });
-  await guideSchedule.getByLabel("Repeat").selectOption("time");
-  await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).selectOption("5");
-  await guideSchedule.getByRole("combobox", { name: "Minute", exact: true }).selectOption("5");
-  await guideSchedule.getByRole("button", { name: "Add time" }).click();
-  await guideSchedule.getByRole("button", { name: "Weekends" }).last().click();
+  const guideRule = guideSchedule.locator(".cron-rule").first();
+  await pickValue(guideRule, 0, 5);
+  const hours = await field(guideRule, 1);
+  await hours.getByRole("button", { name: "Pick several" }).click();
+  await hours.getByRole("button", { name: "5 AM", exact: true }).click();
+  await hours.getByRole("button", { name: "3 AM", exact: true }).click();
+  await hours.getByRole("button", { name: "6 AM", exact: true }).click();
+  await pickDays(guideRule, "Weekdays");
+  await guideSchedule.getByRole("button", { name: "Add rule" }).click();
+  await pickDays(guideSchedule.locator(".cron-rule").last(), "Weekends");
   await services.getByRole("button", { name: "Save connection" }).click();
   await services.getByText("Connection saved").waitFor();
   assert.equal(await firstSource.count(), 0);
@@ -1262,20 +1315,11 @@ try {
   await services.getByRole("button", { name: "Edit connection" }).click();
   assert.equal(await services.locator("[name=mac]").count(), 0);
   await services.getByText("Refresh schedule", { exact: true }).click();
-  assert.equal(await expression.inputValue(), "*/20 7-18 * * MON-FRI");
-  assert.equal(await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).count(), 2);
-  assert.equal(
-    await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).last().inputValue(),
-    "6",
-  );
-  assert.equal(
-    await guideSchedule.getByRole("combobox", { name: "Hour", exact: true }).first().inputValue(),
-    "5",
-  );
-  assert.equal(
-    await guideSchedule.getByRole("combobox", { name: "Minute", exact: true }).first().inputValue(),
-    "5",
-  );
+  assert.equal(await libraryRule.locator("code").innerText(), "*/20 7-18 * * MON-FRI");
+  assert.deepEqual(await guideSchedule.locator(".cron-rule code").allInnerTexts(), [
+    "5 5,6 * * 1,2,3,4,5",
+    "0 18 * * 0,6",
+  ]);
   await services.getByLabel("Replace address and credentials", { exact: true }).check();
   assert.equal(
     await services.getByLabel("Registered MAC address", { exact: true }).inputValue(),

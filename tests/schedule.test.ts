@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { jobTime, twelveHour } from "../core/clock.ts";
+import { describeCron, expressions, selected, spanPart } from "../core/cron-builder.ts";
 import { nextRun, scheduleRule } from "../core/schedule.ts";
 
 test("clock schedules follow local weekdays and skip a missing daylight-saving hour", () => {
@@ -154,4 +155,46 @@ test("five-field cron matches calendar dates, lists, steps, aliases and clock tr
     "1,,2 * * * *",
   ])
     assert.equal(scheduleRule.safeParse({ cron, zone: "UTC" }).success, false, cron);
+});
+
+test("visual fields describe calendar rules and keep the original weekday pairings", () => {
+  assert.equal(
+    describeCron("*/20 7-18 * * MON-FRI", true),
+    "Every 20 minutes from 7:00 AM to 6:40 PM on weekdays",
+  );
+  assert.equal(describeCron("*/35 * * * *", false), "At minutes 00, 35 of every hour");
+  assert.throws(
+    () =>
+      nextRun(
+        { cron: "0 2 8-14 MAR */7", zone: "America/New_York" },
+        Date.parse("2027-01-01T00:00:00Z"),
+      ),
+    /No matching local time/,
+  );
+  assert.equal(describeCron("@daily", true), "At 12:00 AM every day");
+  assert.equal(describeCron("15 7 * * MON-FRI", true), "At 7:15 AM on weekdays");
+  assert.equal(describeCron("30 9 * * SAT,SUN", false), "At 09:30 on weekends");
+  assert.equal(
+    describeCron("30 9 1,15 JAN,MAR 1", false),
+    "At 09:30 on day 1, 15 or Mon in Jan, Mar",
+  );
+  assert.equal(spanPart(0, 0, 59, 10), "*/10");
+  assert.equal(spanPart(1, 7, 19, 2), "7-19/2");
+  assert.deepEqual(selected(1, "7-19/2"), [7, 9, 11, 13, 15, 17, 19]);
+  assert.deepEqual(selected(4, "SUN,7"), [0]);
+  const zone = "UTC";
+  const rules = expressions({
+    zone,
+    slots: [
+      { minute: 435, days: [1, 2, 3, 4, 5] },
+      { minute: 570, days: [0, 6] },
+    ],
+  });
+  assert.deepEqual(rules, ["15 7 * * 1,2,3,4,5", "30 9 * * 0,6"]);
+  const plan = scheduleRule.parse({ zone, rules: [...rules, "15 7 * * FRI"] });
+  const friday = nextRun(plan, Date.parse("2027-01-01T07:14:00Z"));
+  assert.equal(friday.toISOString(), "2027-01-01T07:15:00.000Z");
+  assert.equal(nextRun(plan, friday.getTime()).toISOString(), "2027-01-02T09:30:00.000Z");
+  for (const invalid of [[], ["@daily"], ["@daily", "@daily"], ["@daily", "0 0 31 FEB *"]])
+    assert.equal(scheduleRule.safeParse({ zone, rules: invalid }).success, false);
 });

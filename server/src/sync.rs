@@ -131,7 +131,7 @@ async fn read(
     }
     let mut records=sqlx::query_scalar::<_,Value>("SELECT row_to_json(r) FROM (SELECT name,data AS value,revision FROM sync_records WHERE owner=$1 AND revision>$2 ORDER BY revision LIMIT 51) r").bind(s.owner).bind(q.after as i32).fetch_all(&mut *s.tx).await?;
     let version = crate::connections::schedule_version(&h);
-    if version < 3 {
+    if version < 4 {
         for row in &mut records {
             if row["name"]
                 .as_str()
@@ -151,7 +151,7 @@ async fn read(
         .execute(&mut *s.tx)
         .await?;
     let (defaults, locks) = effective(&mut s.tx, s.owner).await?;
-    s.finish(json!({"epoch":epoch.to_string(),"syncVersion":8,"cursor":cursor,"records":records,"more":more,"defaults":defaults,"locks":locks})).await
+    s.finish(json!({"epoch":epoch.to_string(),"syncVersion":9,"cursor":cursor,"records":records,"more":more,"defaults":defaults,"locks":locks})).await
 }
 
 #[derive(Deserialize)]
@@ -364,7 +364,7 @@ impl Session {
                 .fetch_optional(&mut *self.tx)
                 .await?
                 .is_none();
-            if version < 3 && !locked && old.is_some() {
+            if version < 4 && !locked && old.is_some() {
                 let previous:Value=sqlx::query_scalar("SELECT coalesce(data,'null'::jsonb) FROM sync_records WHERE owner=$1 AND name=$2")
                     .bind(owner).bind(name).fetch_one(&mut *self.tx).await?;
                 locked = crate::connections::unsupported(&previous, version);

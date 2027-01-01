@@ -3,7 +3,7 @@ import { configurable, customization } from "./customization.ts";
 import { scheduleRule } from "./schedule.ts";
 import { themes } from "./settings.ts";
 
-export const syncVersion = 8;
+export const syncVersion = 9;
 export const releaseTypes = [
   "Remux",
   "Blu-ray",

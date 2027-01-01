@@ -368,7 +368,9 @@ async fn due(app: &Shared) -> ApiResult<()> {
     let last = p["last"].as_i64().ok_or(INTERNAL)?;
     if last > 0 {
         let next = if let Some(plan) = p.get("schedule") {
-            if !plan["cron"].is_string() || !nuvora_core::sync::schedule(plan) {
+            if !(plan["cron"].is_string() || plan["rules"].is_array())
+                || !nuvora_core::sync::schedule(plan)
+            {
                 return Err(INTERNAL);
             }
             crate::connections::after(
@@ -427,8 +429,11 @@ async fn change(State(app): State<Shared>, h: HeaderMap, Body(mut v): Body<Value
             || !keys(&v, "days keep schedule password sections secrets")
             || !matches!(v["days"].as_i64(), Some(1..=30))
             || !matches!(v["keep"].as_i64(), Some(1..=90))
-            || v.get("schedule")
-                .is_some_and(|s| !s["cron"].is_string() || !nuvora_core::sync::schedule(s))
+            || v.get("schedule").is_some_and(|s| {
+                !(s["cron"].is_string() || s["rules"].is_array())
+                    || !nuvora_core::sync::schedule(s)
+                    || crate::connections::due(Some(s)).is_err()
+            })
         {
             return Err(Error(400, "Check backup schedule and password"));
         }

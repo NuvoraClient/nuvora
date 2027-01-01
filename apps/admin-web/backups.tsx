@@ -476,6 +476,7 @@ function BackupEditor({
               </p>
               <ScheduleEditor
                 name="days"
+                isNew={!plan}
                 title="Backup schedule"
                 interval={plan?.days ?? 1}
                 plan={plan?.schedule}

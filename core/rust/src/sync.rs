@@ -46,6 +46,15 @@ pub fn schedule(value: &Value) -> bool {
     if value.get("intervalMinutes").is_some() {
         return true;
     }
+    if let Some(rules) = value["rules"].as_array() {
+        return value["zone"]
+            .as_str()
+            .is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok())
+            && unique(rules.iter().filter_map(Value::as_str))
+            && rules
+                .iter()
+                .all(|s| s.as_str().and_then(crate::cron::Cron::parse).is_some());
+    }
     if let Some(times) = week_minutes(value) {
         return value["zone"]
             .as_str()

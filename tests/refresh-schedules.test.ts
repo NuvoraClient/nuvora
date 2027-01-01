@@ -163,4 +163,35 @@ test("advanced refresh schedules survive legacy reads, conflicting writes and co
     (await api(first, "sync/lease", { ...lease, ...current }, 200, "POST", v3)).granted,
     true,
   );
+  const latest = { "x-nuvora-schedules": "4" };
+  const multi = { zone: cron.zone, rules: [cron.cron, "30 9 * * SUN"] };
+  const change = { ...update, revision: (await connection(v3)).revision };
+  for (const rules of [[cron.cron], [cron.cron, cron.cron], [cron.cron, "0 0 31 FEB *"]]) {
+    await api(first, mine, { ...change, schedule: { zone: cron.zone, rules } }, 400, "PUT", latest);
+  }
+  await api(first, mine, { ...change, schedule: multi }, 200, "PUT", latest);
+  const older = await connection(v3);
+  assert.equal(older.hours, 0);
+  assert.equal(older.schedule, null);
+  await api(first, mine, { ...update, revision: older.revision }, 409, "PUT", v3);
+  assert.deepEqual((await connection(latest)).schedule, multi);
+  const rulesEdit = { id: randomUUID(), name, value: { ...plan, schedule: multi }, base: 0 };
+  assert.equal(
+    (await api(first, "sync/push", { epoch, edits: [rulesEdit] }, 200, "POST", latest)).results[0]
+      .status,
+    "ok",
+  );
+  assert.equal(
+    (
+      await api(
+        first,
+        "sync/push",
+        { epoch, edits: [{ ...rulesEdit, id: randomUUID(), value: plan }] },
+        200,
+        "POST",
+        v3,
+      )
+    ).results[0].status,
+    "locked",
+  );
 });

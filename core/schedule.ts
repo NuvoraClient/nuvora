@@ -41,6 +41,14 @@ export function spaced(slots: Slot[]) {
 }
 export const scheduleRule = z.union([
   clockRule,
+  z.strictObject({
+    zone: clockRule.shape.zone,
+    rules: z
+      .array(clockRule.shape.cron)
+      .min(2)
+      .max(64)
+      .refine((rules) => new Set(rules).size === rules.length),
+  }),
   z.strictObject({ intervalMinutes: intervalRule }),
   z.strictObject({
     zone: clockRule.shape.zone,
@@ -53,6 +61,10 @@ export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function nextRun(plan: Schedule, after = Date.now()) {
   if ("intervalMinutes" in plan) return new Date(after + plan.intervalMinutes * 60000);
   if ("cron" in plan) return nextCron(plan.cron, plan.zone, after);
+  if ("rules" in plan)
+    return new Date(
+      Math.min(...plan.rules.map((rule) => nextCron(rule, plan.zone, after).getTime())),
+    );
   const weekly = weekMinutes(plan.slots);
   const clock = new Intl.DateTimeFormat("en-US", {
     timeZone: plan.zone,

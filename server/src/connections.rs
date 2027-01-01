@@ -50,13 +50,16 @@ pub(crate) fn schedule_version(headers: &HeaderMap) -> u8 {
         .get("X-Nuvora-Schedules")
         .and_then(|v| v.to_str().ok())
     {
+        Some("4") => 4,
         Some("3") => 3,
         Some("2") => 2,
         _ => 1,
     }
 }
 pub(crate) fn required(plan: &Value) -> u8 {
-    if plan["cron"]
+    if plan.get("rules").is_some() {
+        4
+    } else if plan["cron"]
         .as_str()
         .is_some_and(|s| !nuvora_core::cron::simple(s))
     {
@@ -71,7 +74,7 @@ pub(crate) fn unsupported(row: &Value, version: u8) -> bool {
     required(&row["schedule"]) > version || required(&row["guideSchedule"]) > version
 }
 async fn guard_schedule(tx: &mut PgConnection, id: i32, version: u8) -> ApiResult<()> {
-    if version < 3 {
+    if version < 4 {
         let old:Value=sqlx::query_scalar("SELECT jsonb_build_object('schedule',refresh_schedule,'guideSchedule',guide_schedule) FROM connections WHERE id=$1").bind(id).fetch_one(tx).await?;
         if unsupported(&old, version) {
             return Err(Error(
@@ -110,7 +113,7 @@ async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> Api
         ))
         .fetch_all(&app.db)
         .await?;
-        if version < 3 {
+        if version < 4 {
             for row in &mut rows {
                 legacy(row, false, version);
             }
@@ -126,7 +129,7 @@ async fn list(State(app): State<Shared>, h: HeaderMap, path: MatchedPath) -> Api
     .bind(owner)
     .fetch_all(&app.db)
     .await?;
-    if version < 3 {
+    if version < 4 {
         for row in &mut rows {
             if version < 2 {
                 for key in ["libraryDue", "guideDue", "finishedAt"] {
@@ -312,11 +315,31 @@ pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateT
         }
         return Err(CHECK);
     }
-    let rule = nuvora_core::cron::Cron::parse(plan["cron"].as_str().ok_or(CHECK)?).ok_or(CHECK)?;
+    if let Some(rules) = plan["rules"].as_array() {
+        // Select the earliest instant. Overlapping rules produce one job.
+        let mut earliest = None;
+        for expression in rules {
+            let next = next_cron(expression, zone, now)?;
+            if earliest.is_none_or(|old| next < old) {
+                earliest = Some(next);
+            }
+        }
+        return earliest.map(Some).ok_or(CHECK);
+    }
+    next_cron(&plan["cron"], zone, now).map(Some)
+}
+
+fn next_cron(
+    expression: &Value,
+    zone: chrono_tz::Tz,
+    now: DateTime<Utc>,
+) -> ApiResult<DateTime<Utc>> {
+    let rule = nuvora_core::cron::Cron::parse(expression.as_str().ok_or(CHECK)?).ok_or(CHECK)?;
     let first = DateTime::from_timestamp(now.timestamp() / 60 * 60 + 60, 0).ok_or(CHECK)?;
     let mut day = first.with_timezone(&zone).date_naive();
-    // Include the last day of a full 400-year Gregorian cycle.
-    for _ in 0..=146_097 {
+    // Two 28-year calendar cycles cover the longest leap-day/weekday gap
+    // (40 years at a century). Do not search centuries beyond zone transitions.
+    for _ in 0..=56 * 366 {
         if rule.date(day.month(), day.day(), day.weekday().num_days_from_sunday()) {
             // Compare absolute instants from both sides of a repeated hour.
             let midnight = day.and_hms_opt(0, 0, 0).ok_or(CHECK)?.and_utc();
@@ -328,7 +351,7 @@ pub fn after(plan: Option<&Value>, now: DateTime<Utc>) -> ApiResult<Option<DateT
                 if at.date_naive() == day {
                     for i in 0..step {
                         if rule.time(at.hour(), at.minute() + i) {
-                            return Ok(Some(time + chrono::Duration::minutes(i.into())));
+                            return Ok(time + chrono::Duration::minutes(i.into()));
                         }
                     }
                 }
@@ -803,4 +826,21 @@ fn cron_handles_calendar_steps_names_and_folds() {
             Some(to.parse().unwrap())
         );
     }
+}
+
+#[test]
+fn overlapping_rules_fire_once_and_keep_weekend_times_separate() {
+    let plan = json!({"zone":"UTC","rules":["15 7 * * MON-FRI","15 7 * * FRI","30 9 * * SAT,SUN"]});
+    assert!(nuvora_core::sync::schedule(&plan));
+    let friday = after(Some(&plan), "2027-01-01T07:14:00Z".parse().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        friday,
+        "2027-01-01T07:15:00Z".parse::<DateTime<Utc>>().unwrap()
+    );
+    assert_eq!(
+        after(Some(&plan), friday).unwrap(),
+        Some("2027-01-02T09:30:00Z".parse().unwrap())
+    );
 }

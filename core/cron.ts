@@ -10,11 +10,16 @@ const aliases: Record<string, string> = {
 };
 const monthNames = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 const dayNames = "SUN MON TUE WED THU FRI SAT".split(" ");
-// Only these expressions can be safely edited with the old hour and weekday pickers.
-export const simpleCron =
-  /^([0-9]|[1-5][0-9]) (\*|[0-9]|1[0-9]|2[0-3]) \* \* (\*|[0-6](?:,[0-6]){0,6})$/;
+export const cronFields = [
+  { label: "Minutes", low: 0, high: 59, names: [] },
+  { label: "Hours", low: 0, high: 23, names: [] },
+  { label: "Day of month", low: 1, high: 31, names: [] },
+  { label: "Month", low: 1, high: 12, names: monthNames },
+  { label: "Weekday", low: 0, high: 7, names: dayNames },
+];
 
-function field(text: string, low: number, high: number, label: string, names: string[] = []) {
+export function cronValues(index: number, text: string) {
+  const { low, high, label, names } = cronFields[index]!;
   const values = new Set<number>();
   const error = new Error("Check " + label + " (" + low + "–" + high + ").");
   function number(value: string) {
@@ -42,7 +47,7 @@ function field(text: string, low: number, high: number, label: string, names: st
   return values;
 }
 
-export function parseCron(expression: string) {
+export function cronParts(expression: string) {
   if (expression.length > 512 || /[^a-zA-Z0-9@*,/ \t-]/.test(expression))
     throw Error("Use a five-field schedule without a command.");
   const text = expression.trim().toLowerCase();
@@ -50,11 +55,16 @@ export function parseCron(expression: string) {
     .toUpperCase()
     .split(/[ \t]+/);
   if (fields.length !== 5) throw Error("Enter minute, hour, day of month, month and weekday.");
-  const minutes = field(fields[0]!, 0, 59, "minutes");
-  const hours = field(fields[1]!, 0, 23, "hours");
-  const days = field(fields[2]!, 1, 31, "day of month");
-  const months = field(fields[3]!, 1, 12, "month", monthNames);
-  const week = field(fields[4]!, 0, 7, "weekday", dayNames);
+  return fields;
+}
+
+export function parseCron(expression: string) {
+  const fields = cronParts(expression);
+  const minutes = cronValues(0, fields[0]!);
+  const hours = cronValues(1, fields[1]!);
+  const days = cronValues(2, fields[2]!);
+  const months = cronValues(3, fields[3]!);
+  const week = cronValues(4, fields[4]!);
   if (week.has(7)) week.add(0);
   const either = !fields[2]!.startsWith("*") && !fields[4]!.startsWith("*");
   const lengths = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -103,8 +113,8 @@ export function nextCron(expression: string, zone: string, after: number) {
   }
   const first = (Math.floor(after / minuteMs) + 1) * minuteMs;
   const start = local(first).day;
-  // A full Gregorian cycle also covers rare leap day and weekday combinations.
-  for (let day = start; day <= start + 146097 * dayMs; day += dayMs) {
+  // Match the server's two 28-year cycles, including century leap-year exceptions.
+  for (let day = start; day <= start + 56 * 366 * dayMs; day += dayMs) {
     if (!rule.matches(new Date(day))) continue;
     // All modern IANA zones fit within 14 hours either side of UTC.
     let time = Math.max(first, day - 14 * 3600000);

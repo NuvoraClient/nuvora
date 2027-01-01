@@ -1,153 +1,47 @@
+import { Check, ChevronDown, CodeXml, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { clockTime, jobTime, localZone } from "../../core/clock.ts";
-import { cronError, simpleCron } from "../../core/cron.ts";
-import { nextRun, type Schedule, type Slot, spaced, weekdays } from "../../core/schedule.ts";
+import { jobTime, localZone } from "../../core/clock.ts";
+import { cronError, cronFields, cronParts } from "../../core/cron.ts";
+import {
+  choices,
+  describeCron,
+  expressions,
+  fieldLabel,
+  selected,
+  spanPart,
+  valueName,
+} from "../../core/cron-builder.ts";
+import { nextRun, type Schedule } from "../../core/schedule.ts";
 import { usesAmPm } from "./clock.tsx";
 
-const week = [1, 2, 3, 4, 5, 6, 0];
-const digits = (n: number) => String(n).padStart(2, "0");
 export function readSchedule(data: FormData, name: string): Schedule | null {
   const value = data.get(name);
   return value ? JSON.parse(String(value)) : null;
 }
 
-function initialSlot(plan?: Schedule | null): Slot {
-  const [m, h, , , d] =
-    plan && "cron" in plan && simpleCron.test(plan.cron) ? plan.cron.split(" ") : [];
-  return {
-    minute: 60 * (h && h !== "*" ? Number(h) : 3) + Number(m ?? 0),
-    days: d && d !== "*" ? d.split(",").map(Number) : week,
-  };
-}
-const hourly = (plan?: Schedule | null) =>
-  plan && "cron" in plan && plan.cron.split(" ")[1] === "*";
-const unitFor = (minutes: number) => (minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1);
-
-export function scheduleLabel(plan: Schedule) {
-  if ("cron" in plan && !simpleCron.test(plan.cron)) return plan.cron + " · " + plan.zone;
-  if ("intervalMinutes" in plan) {
-    const unit = unitFor(plan.intervalMinutes),
-      n = plan.intervalMinutes / unit;
-    return (
-      "Every " +
-      n +
-      " " +
-      (unit === 1440 ? "day" : unit === 60 ? "hour" : "minute") +
-      (n === 1 ? "" : "s")
-    );
-  }
+function intervalLabel(minutes: number) {
+  const unit = minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1;
+  const n = minutes / unit;
   return (
-    ("slots" in plan ? plan.slots : [initialSlot(plan)])
-      .map(({ minute, days }) => {
-        const when = days.length === 7 ? "Daily" : days.map((d) => weekdays[d]).join(", ");
-        return hourly(plan)
-          ? (days.length === 7 ? "Hourly" : when + " hourly") + " at :" + digits(minute % 60)
-          : when + " at " + clockTime(Math.floor(minute / 60), minute % 60, usesAmPm());
-      })
+    "Every " +
+    n +
+    " " +
+    (unit === 1440 ? "day" : unit === 60 ? "hour" : "minute") +
+    (n === 1 ? "" : "s")
+  );
+}
+export function scheduleLabel(plan: Schedule) {
+  if ("intervalMinutes" in plan) return intervalLabel(plan.intervalMinutes);
+  return (
+    expressions(plan)
+      .map((rule) => describeCron(rule, usesAmPm()))
       .join(" · ") +
     " · " +
     plan.zone
   );
 }
 
-function TimeRow({
-  slot,
-  eachHour,
-  change,
-  remove,
-}: {
-  slot: Slot;
-  eachHour: boolean;
-  change: (value: Slot) => void;
-  remove?: (() => void) | undefined;
-}) {
-  const { minute, days } = slot;
-  const h = Math.floor(minute / 60),
-    pm = h >= 12,
-    twelve = usesAmPm();
-  const select = (days: number[]) => change({ ...slot, days });
-  const time = (minute: number) => change({ ...slot, minute });
-  return (
-    <div className="schedule-slot">
-      <div className="schedule-fields">
-        {!eachHour && (
-          <label>
-            Hour
-            <select
-              value={twelve ? h % 12 || 12 : h}
-              onChange={(e) => {
-                const selected = Number(e.target.value);
-                time((twelve ? (selected % 12) + (pm ? 12 : 0) : selected) * 60 + (minute % 60));
-              }}
-            >
-              {Array.from({ length: twelve ? 12 : 24 }, (_, i) => (twelve ? i + 1 : i)).map((n) => (
-                <option key={n} value={n}>
-                  {twelve ? n : digits(n)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          {eachHour ? "Minute of the hour" : "Minute"}
-          <select value={minute % 60} onChange={(e) => time(h * 60 + Number(e.target.value))}>
-            {Array.from({ length: 60 }, (_, i) => i).map((i) => (
-              <option key={i} value={i}>
-                {digits(i)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!eachHour && twelve && (
-          <label>
-            AM/PM
-            <select
-              value={pm ? "PM" : "AM"}
-              onChange={(e) => time((minute % 720) + (e.target.value === "PM" ? 720 : 0))}
-            >
-              <option>AM</option>
-              <option>PM</option>
-            </select>
-          </label>
-        )}
-      </div>
-      <div className="week-controls">
-        <span>Run on</span>
-        <button type="button" onClick={() => select(week)}>
-          Every day
-        </button>
-        <button type="button" onClick={() => select(week.slice(0, 5))}>
-          Weekdays
-        </button>
-        <button type="button" onClick={() => select(week.slice(5))}>
-          Weekends
-        </button>
-      </div>
-      <div className="schedule-week">
-        {week.map((day) => (
-          <button
-            type="button"
-            key={day}
-            aria-pressed={days.includes(day)}
-            disabled={days.length === 1 && days.includes(day)}
-            onClick={() =>
-              select(week.filter((d) => (d === day ? !days.includes(d) : days.includes(d))))
-            }
-          >
-            {weekdays[day]}
-          </button>
-        ))}
-      </div>
-      {remove && (
-        <button type="button" className="schedule-action" onClick={remove}>
-          Remove time
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Preview({ plan }: { plan: Schedule }) {
+function preview(plan: Schedule) {
   const zone = "zone" in plan ? plan.zone : localZone();
   const now = new Date();
   let from = now.getTime();
@@ -157,15 +51,310 @@ function Preview({ plan }: { plan: Schedule }) {
     return { instant: from, label: jobTime(date, usesAmPm(), now, zone) };
   });
   return (
-    <small aria-live="polite">
+    <small className="cron-preview" aria-live="polite">
       Next runs
-      {" · "}
-      {zone}
-      {"intervalMinutes" in plan ? " · Estimated from now" : ""}
       {dates.map(({ instant, label }) => (
         <span key={instant}>{label}</span>
       ))}
     </small>
+  );
+}
+
+type FieldProps = {
+  index: number;
+  part: string;
+  change: (value: string) => void;
+  close: () => void;
+};
+function Field({ index, part, change, close }: FieldProps) {
+  const values = choices(index);
+  const first = values[0]!,
+    last = values.at(-1)!;
+  const existing = selected(index, part);
+  const [kind, setKind] = useState(
+    part === "*"
+      ? "any"
+      : part.includes(",")
+        ? "several"
+        : part.includes("/") || part.includes("-")
+          ? "span"
+          : "one",
+  );
+  const [start, setStart] = useState(existing.length > 1 ? existing[0]! : first);
+  const endPart = part.split("/")[0]!.split("-")[1];
+  const [end, setEnd] = useState(
+    endPart && !part.includes(",") ? Math.max(start, selected(index, endPart)[0]!) : last,
+  );
+  const [step, setStep] = useState(Math.min(values.length, Number(part.split("/")[1]) || 1));
+  const name = (n: number) => valueName(index, n, usesAmPm());
+  const options = (numbers: number[]) =>
+    numbers.map((n) => (
+      <option key={n} value={n}>
+        {name(n)}
+      </option>
+    ));
+  const choose = (next: string) => {
+    setKind(next);
+    if (next === "any") change("*");
+    if (next === "one") change(String(existing[0]));
+    if (next === "several" && part !== "*") change(existing.join(","));
+    if (next === "span") change(spanPart(index, start, end, step));
+  };
+  function toggle(n: number) {
+    const picks =
+      part === "*"
+        ? [n]
+        : values.filter((v) => (v === n ? !existing.includes(v) : existing.includes(v)));
+    if (picks.length) change(picks.join(","));
+  }
+  return (
+    <div className="cron-panel">
+      <div className="cron-actions">
+        {Object.entries({
+          any: "Any",
+          one: "One value",
+          several: "Pick several",
+          span: "Range or step",
+        }).map(([key, text]) => (
+          <button type="button" key={key} aria-pressed={kind === key} onClick={() => choose(key)}>
+            {text}
+          </button>
+        ))}
+        <button type="button" className="cron-done" onClick={close}>
+          <Check size={15} />
+          Done
+        </button>
+      </div>
+      {index === 4 && (
+        <div className="cron-shortcuts">
+          <button
+            type="button"
+            onClick={() => {
+              setKind("several");
+              change("1,2,3,4,5");
+            }}
+          >
+            Weekdays
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setKind("several");
+              change("0,6");
+            }}
+          >
+            Weekends
+          </button>
+        </div>
+      )}
+      {kind === "one" && (
+        <div className="schedule-fields">
+          <label>
+            {cronFields[index]!.label}
+            <select value={existing[0]} onChange={(e) => change(e.target.value)}>
+              {options(values)}
+            </select>
+          </label>
+        </div>
+      )}
+      {kind === "several" && (
+        <div className={"cron-grid field-" + index}>
+          {values.map((n) => (
+            <button
+              type="button"
+              key={n}
+              aria-pressed={part !== "*" && existing.includes(n)}
+              disabled={existing.length === 1 && existing[0] === n}
+              onClick={() => toggle(n)}
+            >
+              {name(n)}
+            </button>
+          ))}
+        </div>
+      )}
+      {kind === "span" && (
+        <>
+          <div className="schedule-fields">
+            <label>
+              From
+              <select
+                value={start}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  const until = n > end ? last : end;
+                  setStart(n);
+                  setEnd(until);
+                  change(spanPart(index, n, until, step));
+                }}
+              >
+                {options(values)}
+              </select>
+            </label>
+            <label>
+              Through
+              <select
+                value={end}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setEnd(n);
+                  change(spanPart(index, start, n, step));
+                }}
+              >
+                {options(values.filter((n) => n >= start))}
+              </select>
+            </label>
+            <label>
+              Step
+              <select
+                value={step}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setStep(n);
+                  change(spanPart(index, start, end, n));
+                }}
+              >
+                {values.map((value, i) => (
+                  <option key={value} value={i + 1}>
+                    {i === 0 ? "Every value" : "Every " + (i + 1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <small>{existing.map(name).join(", ")}</small>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Rule({
+  rule,
+  change,
+  remove,
+  number,
+}: {
+  rule: string;
+  change: (s: string) => void;
+  remove?: (() => void) | undefined;
+  number: number;
+}) {
+  const [open, setOpen] = useState(-1);
+  const [before, setBefore] = useState<string>();
+  const editing = before !== undefined;
+  const error = cronError(rule);
+  // A raw expression can be temporarily incomplete. Keep its last valid controls available on cancel.
+  const parts = cronParts(editing ? before : rule);
+  const controls = useRef<(HTMLButtonElement | null)[]>([]);
+  const close = () => {
+    controls.current[open]?.focus();
+    setOpen(-1);
+  };
+  return (
+    <div className="cron-rule">
+      <div className="cron-summary">
+        <strong>
+          {remove ? "Rule " + number + " · " : ""}
+          {error || describeCron(rule, usesAmPm())}
+        </strong>
+        {remove && (
+          <button type="button" aria-label={"Remove rule " + number} onClick={remove}>
+            <Trash2 size={16} />
+          </button>
+        )}
+      </div>
+      {!editing && (
+        <>
+          <div className="cron-fields">
+            {parts.map((part, i) => {
+              const label = cronFields[i]!.label;
+              const selectedLabel = fieldLabel(i, part, usesAmPm());
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-label={label + ", " + selectedLabel}
+                  ref={(el) => {
+                    controls.current[i] = el;
+                  }}
+                  aria-expanded={open === i}
+                  onClick={() => setOpen(open === i ? -1 : i)}
+                >
+                  <span>{label}</span>
+                  <b>{selectedLabel}</b>
+                  <ChevronDown size={14} />
+                </button>
+              );
+            })}
+          </div>
+          {open >= 0 && (
+            <Field
+              key={open}
+              index={open}
+              part={parts[open]!}
+              close={close}
+              change={(value) =>
+                change(parts.map((old, i) => (i === open ? value : old)).join(" "))
+              }
+            />
+          )}
+          <button
+            className="cron-code"
+            type="button"
+            aria-label="Edit cron expression"
+            onClick={() => {
+              setOpen(-1);
+              setBefore(rule);
+            }}
+          >
+            <CodeXml size={16} />
+            <code>{rule}</code>
+          </button>
+        </>
+      )}
+      {editing && (
+        <div className="cron-raw">
+          <div className="schedule-fields">
+            <label>
+              Cron expression
+              <input
+                type="text"
+                autoCapitalize="off"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                maxLength={512}
+                aria-invalid={!!error}
+                value={rule}
+                onChange={(e) => change(e.target.value)}
+              />
+            </label>
+          </div>
+          <small>Minute · Hour (0–23) · Day of month · Month · Weekday</small>
+          <div className="cron-shortcuts">
+            <button
+              type="button"
+              disabled={!!error}
+              onClick={() => {
+                change(rule.trim());
+                setBefore(undefined);
+              }}
+            >
+              Done
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                change(before);
+                setBefore(undefined);
+              }}
+            >
+              Cancel edit
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -174,150 +363,77 @@ export function ScheduleEditor({
   name,
   interval,
   plan,
+  isNew = false,
 }: {
   title: string;
   name: "hours" | "guideHours" | "days";
   interval: number;
-  plan?: Schedule | null;
+  plan?: Schedule | null | undefined;
+  isNew?: boolean;
 }) {
   const backup = name === "days";
   const local = localZone();
-  const elapsed = plan && "intervalMinutes" in plan ? plan.intervalMinutes : 0;
-  const [expression, setExpression] = useState(plan && "cron" in plan ? plan.cron : "0 3 * * *");
-  const [mode, setMode] = useState(
-    plan && "cron" in plan && !simpleCron.test(plan.cron)
-      ? "cron"
-      : elapsed
-        ? "interval"
-        : plan
-          ? hourly(plan)
-            ? "hourly"
-            : "time"
-          : interval
-            ? "interval"
-            : "off",
-  );
-  const [slots, setSlots] = useState(() =>
-    (plan && "slots" in plan ? plan.slots : [initialSlot(plan)]).map((slot, id) => ({
-      ...slot,
-      id,
-    })),
-  );
-  const nextId = useRef(slots.length);
+  const [enabled, enable] = useState(backup || interval > 0);
+  const [keep, setKeep] = useState(!isNew && interval > 0 && (!plan || "intervalMinutes" in plan));
+  const [rows, setRows] = useState(() => expressions(plan).map((rule, id) => ({ rule, id })));
+  const nextId = useRef(rows.length);
   const [zone, setZone] = useState(plan && "zone" in plan ? plan.zone : local);
-  const [unit, setUnit] = useState<number>(elapsed ? unitFor(elapsed) : 60);
-  const [amount, setAmount] = useState(
-    String(elapsed ? elapsed / unit : interval || (backup ? 1 : 24)),
-  );
-  const minutes = Number(amount) * unit;
-  const cron = mode === "cron";
-  const timed = mode === "time" || mode === "hourly";
-  const first = slots[0]!;
-  const rows = mode === "hourly" ? [first] : slots;
-  const error = cron
-    ? cronError(expression)
-    : timed && !spaced(rows)
-      ? "Leave at least 15 minutes between runs, including overnight."
-      : mode === "interval" &&
-          !backup &&
-          (!Number.isInteger(Number(amount)) || minutes < 15 || minutes > 43200)
-        ? "Choose a whole number from 15 minutes to 30 days."
-        : "";
-  const extended = !backup && mode === "interval" && (minutes % 60 !== 0 || minutes > 1440);
-  const schedule: Schedule | null = cron
-    ? { cron: expression.trim(), zone }
-    : timed
-      ? rows.length > 1
-        ? { zone, slots: rows.map(({ minute, days }) => ({ minute, days })) }
-        : {
-            zone,
-            cron: [
-              first.minute % 60,
-              mode === "hourly" ? "*" : Math.floor(first.minute / 60),
-              "*",
-              "*",
-              first.days.length === 7 ? "*" : first.days.join(","),
-            ].join(" "),
-          }
-      : extended
-        ? { intervalMinutes: minutes }
-        : null;
-  const period =
-    mode === "off"
-      ? 0
-      : mode === "time" && !backup
-        ? 24
-        : timed || cron || extended
-          ? 1
-          : backup
-            ? Number(amount)
-            : minutes / 60;
+  const rules = rows.map((r) => r.rule.trim());
+  const same =
+    plan &&
+    "zone" in plan &&
+    zone === plan.zone &&
+    expressions(plan).join("\n") === rules.join("\n");
+  const unchanged = keep || same;
+  const schedule: Schedule | null = !enabled
+    ? null
+    : unchanged
+      ? (plan ?? null)
+      : rules.length === 1
+        ? { zone, cron: rules[0]! }
+        : { zone, rules };
+  let error =
+    !enabled || keep
+      ? ""
+      : rules.map(cronError).find(Boolean) ||
+        (new Set(rules).size !== rules.length
+          ? "Two rules are identical. Change or remove one."
+          : "");
+  let upcoming = null;
+  if (!error && !keep && schedule) {
+    // A valid calendar pattern can land entirely inside a recurring daylight saving gap.
+    try {
+      upcoming = preview(schedule);
+    } catch {
+      error = "No runs in this time zone. Choose a different time or date.";
+    }
+  }
   return (
     <fieldset className="schedule-editor">
       <legend>{title}</legend>
-      <input type="hidden" name={name} value={period} />
+      <input type="hidden" name={name} value={!enabled ? 0 : unchanged ? interval : 1} />
       <input
         type="hidden"
         name={name === "guideHours" ? "guideSchedule" : "schedule"}
         value={schedule ? JSON.stringify(schedule) : ""}
       />
-      <div className="schedule-fields">
-        <label>
-          Repeat
-          <select
-            value={mode}
-            ref={(element) => {
-              element?.setCustomValidity(error);
-            }}
-            onChange={(e) => setMode(e.target.value)}
-          >
-            {!backup && <option value="off">Manual only</option>}
-            <option value="interval">Regular interval</option>
-            <option value="time">{backup ? "At a set time" : "Times by weekday"}</option>
-            <option value="hourly">Hourly</option>
-            <option value="cron">Cron expression</option>
-          </select>
-        </label>
-        {mode === "interval" &&
-          (backup ? (
-            <label>
-              Interval
-              <select value={amount} onChange={(e) => setAmount(e.target.value)}>
-                {Array.from({ length: 30 }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>
-                    Every {n} day{n === 1 ? "" : "s"}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <>
-              <label>
-                Every
-                <input
-                  type="number"
-                  required
-                  min={Math.ceil(15 / unit)}
-                  max={43200 / unit}
-                  step={1}
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-              </label>
-              <label>
-                Unit
-                <select value={unit} onChange={(e) => setUnit(Number(e.target.value))}>
-                  <option value={1}>Minutes</option>
-                  <option value={60}>Hours</option>
-                  <option value={1440}>Days</option>
-                </select>
-              </label>
-            </>
-          ))}
-        {(timed || cron) && (
+      <div className="cron-bar">
+        {!backup && (
+          <label>
+            <input type="checkbox" checked={enabled} onChange={(e) => enable(e.target.checked)} />
+            Automatic refresh
+          </label>
+        )}
+        {enabled && !keep && (
           <label>
             Time zone
-            <select value={zone} onChange={(e) => setZone(e.target.value)}>
+            <select
+              value={zone}
+              ref={(element) => {
+                element?.setCustomValidity(error);
+              }}
+              onChange={(e) => setZone(e.target.value)}
+            >
               {[
                 ...new Set([local, "UTC", zone, ...(Intl.supportedValuesOf?.("timeZone") ?? [])]),
               ].map((z) => (
@@ -327,72 +443,47 @@ export function ScheduleEditor({
           </label>
         )}
       </div>
-      {cron && (
-        <div className="cron-fields">
-          <label>
-            Cron expression
-            <input
-              type="text"
-              autoCapitalize="off"
-              autoComplete="off"
-              spellCheck={false}
-              required
-              maxLength={512}
-              aria-invalid={!!error}
-              value={expression}
-              onChange={(e) => setExpression(e.target.value)}
-            />
-          </label>
-          <small>Minute · Hour (0–23) · Day of month · Month · Weekday (0 or 7 = Sun)</small>
-          <div className="week-controls">
-            <button type="button" onClick={() => setExpression("*/15 * * * *")}>
-              Every 15 minutes
-            </button>
-            <button type="button" onClick={() => setExpression("0 8,18 * * MON-FRI")}>
-              Weekdays at {clockTime(8, 0, usesAmPm())} and {clockTime(18, 0, usesAmPm())}
-            </button>
-            <button type="button" onClick={() => setExpression("0 3 1 * *")}>
-              First of the month
-            </button>
-          </div>
+      {enabled && keep && (
+        <>
           <small>
-            Use * for all values, commas for lists, a hyphen for ranges and / for steps. When both
-            day fields are restricted, either can match.
+            {intervalLabel(
+              plan && "intervalMinutes" in plan
+                ? plan.intervalMinutes
+                : interval * (backup ? 1440 : 60),
+            )}{" "}
+            after the last successful run.
           </small>
-        </div>
+          <button type="button" className="schedule-action" onClick={() => setKeep(false)}>
+            Build a calendar schedule
+          </button>
+        </>
       )}
-      {timed &&
-        rows.map((slot, i) => (
-          <TimeRow
-            key={slot.id}
-            slot={slot}
-            eachHour={mode === "hourly"}
-            change={(value) =>
-              setSlots(slots.map((s, j) => (i === j ? { ...value, id: s.id } : s)))
-            }
-            remove={rows.length > 1 ? () => setSlots(rows.filter((_, j) => i !== j)) : undefined}
-          />
-        ))}
-      {!backup && mode === "time" && rows.length < 64 && (
-        <button
-          type="button"
-          className="schedule-action"
-          onClick={() => {
-            const last = slots.at(-1)!;
-            setSlots([
-              ...slots,
-              { ...last, id: nextId.current++, minute: (last.minute + 60) % 1440 },
-            ]);
-          }}
-        >
-          Add time
-        </button>
-      )}
-      {error ? (
-        <small role="alert">{error}</small>
-      ) : (
-        mode !== "off" &&
-        (timed || cron || !backup) && <Preview plan={schedule ?? { intervalMinutes: minutes }} />
+      {!keep && (
+        <fieldset disabled={!enabled} hidden={!enabled} className="cron-rules">
+          {rows.map(({ rule, id }, i) => (
+            <Rule
+              key={id}
+              rule={rule}
+              number={i + 1}
+              change={(rule) => setRows(rows.map((row) => (row.id === id ? { id, rule } : row)))}
+              remove={rows.length > 1 ? () => setRows(rows.filter((r) => r.id !== id)) : undefined}
+            />
+          ))}
+          {rows.length < 64 && (
+            <button
+              type="button"
+              className="schedule-action"
+              onClick={() => {
+                const hour =
+                  [18, 9, 3, ...choices(1)].find((h) => !rules.includes("0 " + h + " * * *")) ?? 3;
+                setRows([...rows, { id: nextId.current++, rule: "0 " + hour + " * * *" }]);
+              }}
+            >
+              <Plus size={16} /> Add rule
+            </button>
+          )}
+          {error ? <small role="alert">{error}</small> : upcoming}
+        </fieldset>
       )}
     </fieldset>
   );

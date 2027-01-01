@@ -76,7 +76,7 @@ export async function api<T>(
         (method === "DELETE" && path.startsWith("playback/")),
       headers: {
         "X-Nuvora": "1",
-        "X-Nuvora-Schedules": "3",
+        "X-Nuvora-Schedules": "4",
         ...(path === "login" || path === "pairing/redeem"
           ? { "X-Nuvora-Installation": installation() }
           : {}),

@@ -96,8 +96,8 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     endpoint,
   });
   const registration = { url: "https://tv.invalid/server/load.php", mac: "02:00:00:00:01:02" };
-  const v3 = { "x-nuvora-schedules": "3" };
-  const refresh = { cron: "*/10 8-18/2 * JAN,MAR MON-FRI", zone: "UTC" };
+  const latest = { "x-nuvora-schedules": "4" };
+  const refresh = { rules: ["*/10 8-18/2 * JAN,MAR MON-FRI", "0 11 * * SUN"], zone: "UTC" };
   const portal = await api(
     owner,
     "admin/connections",
@@ -111,7 +111,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
     },
     200,
     "POST",
-    v3,
+    latest,
   );
   const handheld = await api(owner, "admin/connections", {
     label: "Handheld",
@@ -219,7 +219,7 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const result = await api(owner, "backups/restore", restore);
   assert.deepEqual(await db.query("SELECT 1 FROM sync_writers"), []);
   await api(guest, "sync/push", batch, 409);
-  const links = (await api(guest, "connections", undefined, 200, "GET", v3)).items;
+  const links = (await api(guest, "connections", undefined, 200, "GET", latest)).items;
   assert.equal(links.length, 3);
   const handset = "connections/" + links.find((row: { kind: string }) => row.kind === "m3u").id;
   assert.deepEqual((await api(guest, handset + "/direct", {})).layout, { selected: { vod: [] } });
@@ -268,15 +268,31 @@ test("owner backups exclude secrets by default, restore encrypted sources and ro
   const rotated = await api(owner, "backups");
   assert.equal(rotated.files.filter((f: string) => f.startsWith("auto-")).length, 1);
   assert.ok(rotated.files.includes(name) && rotated.files.includes(result.recovery));
-  const schedule = { cron: "0 4 1,15 * *", zone: "Europe/Oslo" };
-  await api(owner, "backups/schedule", { ...config, days: 1, keep: 1, schedule }, 200, "PUT", v3);
+  const skipped = { cron: "0 2 8-14 MAR */7", zone: "America/New_York" };
+  await api(
+    owner,
+    "backups/schedule",
+    { ...config, days: 1, keep: 1, schedule: skipped },
+    400,
+    "PUT",
+    latest,
+  );
+  const schedule = { rules: ["0 4 1,15 * *", "0 3 * * SUN"], zone: "Europe/Oslo" };
+  await api(
+    owner,
+    "backups/schedule",
+    { ...config, days: 1, keep: 1, schedule },
+    200,
+    "PUT",
+    latest,
+  );
   assert.equal((await api(owner, "backups")).schedule, null);
   await api(owner, "backups/schedule", { enabled: false }, 409, "PUT");
   assert.deepEqual(
-    (await api(owner, "backups", undefined, 200, "GET", v3)).schedule.schedule,
+    (await api(owner, "backups", undefined, 200, "GET", latest)).schedule.schedule,
     schedule,
   );
-  await api(owner, "backups/schedule", { enabled: false }, 200, "PUT", v3);
+  await api(owner, "backups/schedule", { enabled: false }, 200, "PUT", latest);
   assert.equal((await api(owner, "backups")).schedule, null);
   await api(guest, "backups/" + name, undefined, 403, "DELETE");
   await api(owner, "backups/schedule.json", undefined, 404, "DELETE");
