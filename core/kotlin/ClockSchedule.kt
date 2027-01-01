@@ -15,16 +15,20 @@ data class ClockSchedule(
     val cron: String = "",
     val zone: String = "UTC",
     val slots: List<ClockSlot> = emptyList(),
-    val intervalMinutes: Int? = null
+    val intervalMinutes: Int? = null,
+    val rules: List<String> = emptyList()
 ) {
     val expression = cron.isNotEmpty() && !Cron.simple.matches(cron)
     private val calendar = if(expression) Cron(cron) else null
+    private val calendars: List<Cron>
     val hourly: Boolean
     val rows: List<ClockSlot>
     private val times: List<Int>
 
     init {
-        require(listOf(cron.isNotEmpty(), slots.isNotEmpty(), intervalMinutes != null).count { it } == 1)
+        require(listOf(cron.isNotEmpty(), slots.isNotEmpty(), intervalMinutes != null, rules.isNotEmpty()).count { it } == 1)
+        require(rules.isEmpty() || (rules.size in 2..64 && rules.distinct() == rules))
+        calendars = rules.map(::Cron)
         require(intervalMinutes == null || intervalMinutes in 15..43200)
         require(TimeZone.getTimeZone(zone).id != "GMT" || zone == "GMT")
         if (cron.isNotEmpty() && !expression) {
@@ -53,6 +57,10 @@ data class ClockSchedule(
 
     fun next(afterMillis: Long): Long {
         intervalMinutes?.let { return afterMillis + it * 60000L }
+        if (calendars.isNotEmpty()) {
+            val timeZone = TimeZone.getTimeZone(zone)
+            return calendars.minOf { it.next(afterMillis, timeZone) }
+        }
         calendar?.let { return it.next(afterMillis,TimeZone.getTimeZone(zone)) }
         val clock = Calendar.getInstance(TimeZone.getTimeZone(zone))
         clock.timeInMillis = (afterMillis / 60000 + 1) * 60000

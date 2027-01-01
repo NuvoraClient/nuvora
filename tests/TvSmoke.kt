@@ -4019,10 +4019,10 @@ class TvSmoke : Instrumentation() {
                 }
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
             }
-            pressSetting("Repeat · Manual only")
-            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            pressSetting("Automatic refresh · Off")
+            pressSetting("Minutes · 00")
+            await("single value highlighted") { panel()?.descendants?.filterIsInstance<TextView>()?.any { it.text=="One value" }==true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            pressSetting("Minute · 00")
             repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("next local refresh preview") {

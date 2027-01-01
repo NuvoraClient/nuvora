@@ -58,7 +58,7 @@ internal fun backupDialogs(context:Context,model:LibraryModel,present:(AlertDial
         fun option(title:String,selected:Boolean)=CheckBox(activity).apply { text=title;isChecked=selected;body.addView(this) }
         info(if(name==null)"Playlists and libraries are excluded. Save your passphrase separately." else name)
         val secret=input("Passphrase · at least 12 characters")
-        val timing=if(automatic)ScheduleEditor(Design(activity,options=model.style),"Backup schedule",backups.days,backups.clock,true)
+        val timing=if(automatic)ScheduleEditor(Design(activity,options=model.style),"Backup schedule",backups.days,backups.clock,true,newSchedule=!backups.automatic)
             .also { body.addView(it.button) } else null
         val keep=if(automatic){info("Keep 1–90 automatic copies");input("Copies",backups.keep.toString())}else null
         val sections=if(name==null)backupParts.associateWith { option(it,true) } else emptyMap()

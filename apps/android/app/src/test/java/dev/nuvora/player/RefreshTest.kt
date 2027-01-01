@@ -27,6 +27,23 @@ class RefreshTest {
     private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",Station\nhttps://media.invalid/channel"
     private fun library() = LocalLibrary(app) { key }
 
+    @Test fun visualRulesSurviveRestoreAndCoalesceOverlappingRuns() {
+        val rules=listOf("15 7 * * MON-FRI","15 7 * * FRI","30 9 * * SAT,SUN")
+        val saved=ClockSchedule(zone="UTC",rules=rules)
+        val restored=org.json.JSONObject().put("schedule",saved.json()).clockSchedule("schedule")!!
+        assertEquals(saved,restored)
+        fun instant(s:String)=java.time.Instant.parse(s).toEpochMilli()
+        val first=restored.next(instant("2027-01-01T07:14:00Z"))
+        assertEquals(instant("2027-01-01T07:15:00Z"),first)
+        assertEquals(instant("2027-01-02T09:30:00Z"),restored.next(first))
+        assertEquals("Every 20 minutes from 7:00 AM to 6:40 PM on weekdays",CronBuilder.describe("*/20 7-18 * * MON-FRI",true))
+        assertEquals("At 7:15 AM on weekdays",CronBuilder.describe(rules.first(),true))
+        assertEquals("At 09:30 on weekends",CronBuilder.describe(rules.last(),false))
+        assertEquals("*/10",CronBuilder.span(0,0,59,10))
+        assertEquals("7-19/2",CronBuilder.span(1,7,19,2))
+        assertThrows(IllegalArgumentException::class.java){ClockSchedule(rules=listOf("@daily","@daily"))}
+    }
+
     @Test fun cronExpressionsUseCalendarDaysAndTheChosenZone() {
         fun instant(s:String)=java.time.Instant.parse(s).toEpochMilli()
         fun check(cron:String,zone:String,start:String,end:String) {
@@ -44,6 +61,9 @@ class RefreshTest {
         check("@monthly","Asia/Kathmandu","2027-01-14T00:00:00Z","2027-01-31T18:15:00Z")
         check("30 2 * * SUN","Europe/Oslo","2026-10-25T00:30:00Z","2026-10-25T01:30:00Z")
         check("30 2 * * Sun","Europe/Oslo","2026-03-28T00:00:00Z","2026-04-05T00:30:00Z")
+        assertThrows(IllegalArgumentException::class.java) {
+            ClockSchedule("0 2 8-14 MAR */7","America/New_York").next(instant("2027-01-01T00:00:00Z"))
+        }
         for(bad in listOf("*/0 * * * *","0 0 31 FEB *","@reboot","* * * * * ls","* * * * * *","0 0 * 13 *","0 0 * * 1,1"))
             assertThrows(IllegalArgumentException::class.java){ClockSchedule(bad,"UTC")}
     }

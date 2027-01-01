@@ -362,7 +362,11 @@ class Connect(initial: Session, private val persist: (Session) -> Unit = {}) : L
         session = next
     }
 
-    internal val scheduleVersion get() = if ((profile?.optInt("syncVersion") ?: 0) >= 8) 3 else 2
+    internal val scheduleVersion get() = when (profile?.optInt("syncVersion") ?: 0) {
+        in 9..Int.MAX_VALUE -> 4
+        8 -> 3
+        else -> 2
+    }
 
     private fun exchange(path: String, method: String = "GET", data: JSONObject? = null, caption: ((InputStream) -> Unit)? = null): Response {
         val current = session
