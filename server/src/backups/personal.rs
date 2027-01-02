@@ -117,7 +117,9 @@ pub async fn stage(
     batch: Vec<Value>,
     selection: &Value,
 ) -> ApiResult<()> {
-    let mut entries = vec![];
+    let mut keys = Vec::with_capacity(batch.len());
+    let mut sections = Vec::with_capacity(batch.len());
+    let mut entries = Vec::with_capacity(batch.len());
     for mut row in batch {
         let item = row["item"].take();
         let section = match text(&item["type"]) {
@@ -136,13 +138,26 @@ pub async fn stage(
         } else {
             crate::security::digest(&item.to_string())
         };
-        entries.push(json!({"key":key,"section":section,"data":item}));
+        keys.push(key);
+        sections.push(section);
+        entries.push(item);
     }
     if !entries.is_empty() {
-        sqlx::query("INSERT INTO restore_queue(owner,section,key,data)
-            SELECT DISTINCT ON(section,key) $1,section,key,data FROM jsonb_to_recordset($2) AS x(section text,key text,data jsonb)
-            ON CONFLICT(owner,section,key) DO UPDATE SET data=excluded.data")
-            .bind(owner).bind(Value::Array(entries)).execute(db).await?;
+        // Send each record once, without a second JSON envelope for the
+        // section and key. A later record supersedes a pending copy.
+        sqlx::query(
+            "INSERT INTO restore_queue(owner,section,key,data)
+             SELECT DISTINCT ON(section,key) $1,section,key,data
+             FROM unnest($2::text[],$3::text[],$4::jsonb[]) WITH ORDINALITY AS x(section,key,data,seq)
+             ORDER BY section,key,seq DESC
+             ON CONFLICT(owner,section,key) DO UPDATE SET data=excluded.data",
+        )
+        .bind(owner)
+        .bind(sections)
+        .bind(keys)
+        .bind(entries)
+        .execute(db)
+        .await?;
     }
     Ok(())
 }

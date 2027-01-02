@@ -449,23 +449,63 @@ pub async fn restore(
         } else {
             personal::legacy(db, owner, &mut a.store, i, member, v).await?;
         }
-        let bindings=sqlx::query_as::<_,(i32,i32)>(
-            "SELECT (r.data->>'id')::int,p.id FROM restore_queue r JOIN playlists p ON p.owner=r.owner
-             LEFT JOIN connections c ON c.id=p.connection WHERE r.owner=$1 AND r.data->>'type'='binding'
-             AND (c.identity::text=r.data->>'service' OR p.handle::text=r.data->>'handle' OR p.quick AND r.data->>'quick'='true')")
-            .bind(owner).fetch_all(&mut *db).await?;
-        lib.maps.lists.extend(bindings);
-        let references=sqlx::query_as::<_,(i32,i32)>(
-            "SELECT (r.data->>'id')::int,m.id FROM restore_queue r JOIN media m
-             ON m.owner=r.owner AND m.fingerprint=r.data->>'fingerprint'
-             WHERE r.owner=$1 AND r.data->>'type' IN ('activity','reference') AND r.data->>'id' IS NOT NULL")
-            .bind(owner).fetch_all(&mut *db).await?;
-        lib.maps.media.extend(references);
+        // Only settings and sync records can refer to the old local IDs.
+        if has(v, "settings") || a.store.count(i, "records") > 0 {
+            let bindings=sqlx::query_as::<_,(i32,i32)>(
+                "SELECT (r.data->>'id')::int,p.id FROM restore_queue r JOIN playlists p ON p.owner=r.owner
+                 LEFT JOIN connections c ON c.id=p.connection WHERE r.owner=$1 AND r.data->>'type'='binding'
+                 AND (c.identity::text=r.data->>'service' OR p.handle::text=r.data->>'handle' OR p.quick AND r.data->>'quick'='true')")
+                .bind(owner).fetch_all(&mut *db).await?;
+            lib.maps.lists.extend(bindings);
+            let references=sqlx::query_as::<_,(i32,i32)>(
+                "SELECT (r.data->>'id')::int,m.id FROM restore_queue r JOIN media m
+                 ON m.owner=r.owner AND m.fingerprint=r.data->>'fingerprint'
+                 WHERE r.owner=$1 AND r.data->>'type' IN ('activity','reference') AND r.data->>'id' IS NOT NULL")
+                .bind(owner).fetch_all(&mut *db).await?;
+            lib.maps.media.extend(references);
+        }
         lib.sync(db, &mut a.store, i, member, &selection).await?;
+        if replace && has(v, "activity") && restore_existing_activity(db, owner).await? {
+            continue;
+        }
         personal::resolve(db, owner, "restore_queue").await?;
         sqlx::query("WITH remaining AS (DELETE FROM restore_queue WHERE owner=$1 RETURNING owner,section,key,data)
             INSERT INTO recovery_pending(owner,section,key,data) SELECT * FROM remaining")
             .bind(owner).execute(&mut *db).await?;
     }
     Ok(())
+}
+
+// When restoring activity to the same library, avoid pinning, remapping,
+// sorting and copying every entry to another temporary table. Fall back
+// for missing items and other record types. Replace has already cleared
+// this profile's live history, so the restored ranks are free to use.
+async fn restore_existing_activity(db: &mut PgConnection, owner: i32) -> ApiResult<bool> {
+    let needs_resolution = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+           SELECT FROM restore_queue r LEFT JOIN media m
+             ON m.owner=r.owner AND m.fingerprint=r.data->>'fingerprint'
+           WHERE r.owner=$1 AND (r.section<>'activity' OR r.data->>'type' IS DISTINCT FROM 'activity'
+                OR m.id IS NULL
+                OR m.content_ref IS DISTINCT FROM r.data->>'content_ref'))"
+    ).bind(owner).fetch_one(&mut *db).await?;
+    if needs_resolution {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE media m SET favorite=(r.data->>'favorite')::bool,
+           seconds=(r.data->>'seconds')::float8, completed=(r.data->>'completed')::bool,
+           progress_updated=(r.data->>'progress_updated')::timestamptz,
+           live_watched=(r.data->>'live_watched')::int,revision=m.revision+1
+         FROM restore_queue r WHERE r.owner=$1 AND m.owner=r.owner
+           AND m.fingerprint=r.data->>'fingerprint'",
+    )
+    .bind(owner)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("DELETE FROM restore_queue WHERE owner=$1")
+        .bind(owner)
+        .execute(db)
+        .await?;
+    Ok(true)
 }

@@ -684,6 +684,42 @@ test("only Replace clears newer activity omitted from a profile's sparse backup"
   }
 });
 
+test("Replace preserves unmatched activity when an old media ID now belongs to another title", async (t) => {
+  const { api, db } = await installation(t);
+  const login = { username: "Owner", password: token() };
+  await api("", "setup", login, 201);
+  const session = await api("", "login", login);
+  const profile = (await api(session, "me")).profileId;
+  await db.query(
+    `INSERT INTO media(owner,fingerprint,address,title,kind,category,provider,seconds)
+       SELECT $1,'saved-'||n,'private','Movie '||n,'vod','','',n*60 FROM generate_series(1,2)n`,
+    [profile],
+  );
+  const config = { password: token(), sections: ["activity"], secrets: false };
+  const { name } = await api(session, "backups", config);
+  const source = { name, password: config.password };
+  await db.query("UPDATE media SET seconds=0");
+  await db.query("UPDATE media SET fingerprint='unrelated' WHERE fingerprint='saved-2'");
+  const { review } = await api(session, "backups/preview", source);
+  await api(session, "backups/restore", {
+    ...source,
+    review,
+    sections: config.sections,
+    replace: true,
+  });
+  assert.deepEqual(await db.query("SELECT fingerprint,seconds FROM media ORDER BY id"), [
+    { fingerprint: "saved-1", seconds: 60 },
+    { fingerprint: "unrelated", seconds: 0 },
+  ]);
+  assert.deepEqual(
+    await db.query(
+      "SELECT data->>'fingerprint' AS pending FROM recovery_pending WHERE owner=$1 AND section='activity'",
+      [profile],
+    ),
+    [{ pending: "saved-2" }],
+  );
+});
+
 test("activity restore swaps existing Live TV history positions across batches", async (t) => {
   const { api, db } = await installation(t);
   const login = { username: "Owner", password: token() };
