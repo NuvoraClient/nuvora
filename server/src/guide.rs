@@ -86,9 +86,24 @@ impl Stage<'_> {
         if self.batch.is_empty() {
             return Ok(());
         }
-        sqlx::query(include_str!("sql/guide-stage.sql"))
+        // These rows are already validated and typed. Avoid serializing
+        // each batch back to JSON for PostgreSQL to parse a second time.
+        let rows = &self.batch;
+        sqlx::query(
+            "INSERT INTO guide_stage(upload,channel,starts,ends,title,description,artwork,art_key)
+             SELECT $1,channel,starts,ends,title,description,artwork,decode(art_key,'hex')
+             FROM unnest($2::text[],$3::bigint[],$4::bigint[],$5::text[],$6::text[],$7::text[],$8::text[])
+               AS x(channel,starts,ends,title,description,artwork,art_key)
+             ON CONFLICT DO NOTHING",
+        )
             .bind(&self.upload)
-            .bind(sqlx::types::Json(&self.batch))
+            .bind(rows.iter().map(|r| r.channel.as_str()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|r| r.start).collect::<Vec<_>>())
+            .bind(rows.iter().map(|r| r.stop).collect::<Vec<_>>())
+            .bind(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|r| r.description.as_str()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|r| r.artwork.as_deref()).collect::<Vec<_>>())
+            .bind(rows.iter().map(|r| r.art_key.as_deref()).collect::<Vec<_>>())
             .execute(&self.app.db)
             .await?;
         self.batch.clear();
@@ -183,12 +198,7 @@ impl Stage<'_> {
         lock(&mut tx, self.owner, h).await?;
         sqlx::query("UPDATE playlists SET revision=revision+1,guide_digest=NULL WHERE id=$1 AND owner=$2 AND revision=$3 RETURNING id")
             .bind(self.id).bind(self.owner).bind(q.revision).fetch_optional(&mut *tx).await?.ok_or(STALE)?;
-        let processed: i32 = sqlx::query_scalar(include_str!("sql/guide-publish.sql"))
-            .bind(self.id)
-            .bind(&self.upload)
-            .bind(q.keep_unmatched)
-            .fetch_one(&mut *tx)
-            .await?;
+        let processed = publish_guide(&mut tx, self.id, &self.upload, q.keep_unmatched).await?;
         if processed == 0 {
             return Err(Error(422, "No matching guide entries"));
         }
@@ -196,6 +206,45 @@ impl Stage<'_> {
         Ok(json!({"processed":processed,"skipped":self.count-processed}))
     }
 }
+
+// Both writers already hold the playlist revision lock. For a new guide
+// the staging primary key and distinct eligible channels guarantee unique
+// rows, so the initial insert needs neither a diff nor conflict probes.
+async fn publish_guide(
+    db: &mut sqlx::PgConnection,
+    list: i32,
+    upload: &str,
+    keep_unmatched: bool,
+) -> ApiResult<i32> {
+    let existing =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM programmes WHERE playlist=$1)")
+            .bind(list)
+            .fetch_one(&mut *db)
+            .await?;
+    if !existing {
+        let rows = sqlx::query(concat!(
+            include_str!("sql/guide-accepted.sql"),
+            "INSERT INTO programmes(playlist,channel,starts,ends,title,description,artwork,art_key)
+             SELECT $1,a.* FROM accepted a"
+        ))
+        .bind(list)
+        .bind(upload)
+        .bind(keep_unmatched)
+        .execute(db)
+        .await?;
+        return i32::try_from(rows.rows_affected()).map_err(|_| INTERNAL);
+    }
+    Ok(sqlx::query_scalar(concat!(
+        include_str!("sql/guide-accepted.sql"),
+        include_str!("sql/guide-publish.sql")
+    ))
+    .bind(list)
+    .bind(upload)
+    .bind(keep_unmatched)
+    .fetch_one(db)
+    .await?)
+}
+
 async fn import(
     State(app): State<Shared>,
     h: HeaderMap,
@@ -658,7 +707,7 @@ pub async fn managed(
             sqlx::query("UPDATE playlists SET guide_digest=$2,guide_lineup=sha256(convert_to(catalog_digest[1],'UTF8')) WHERE id=$1")
                 .bind(list).bind(&digest).execute(&mut *tx).await?;
             guide_timeout(&mut tx, deadline).await?;
-            let count:i32=sqlx::query_scalar(include_str!("sql/guide-publish.sql")).bind(list).bind(&stage.upload).bind(false).fetch_one(&mut *tx).await?;
+            let count=publish_guide(&mut tx, list, &stage.upload, false).await?;
             if count==0{return Err(Error(422,"No matching guide entries"))}
         }
         tx.commit().await?;
