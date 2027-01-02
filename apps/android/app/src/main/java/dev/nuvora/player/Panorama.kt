@@ -8,19 +8,30 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.util.LruCache
 import android.widget.FrameLayout
 import androidx.core.graphics.ColorUtils
 import kotlin.math.min
 import kotlin.random.Random
 
-/** Original landscape for titles without a supplied backdrop. Geometry is built once per size. */
+/** Original landscape for titles without a supplied backdrop. */
 internal class Panorama(context: Context) : FrameLayout(context) {
     init { setWillNotDraw(false) }
-    private val layers = mutableListOf<Pair<Path, Paint>>()
+    private var layers: List<Pair<Path, Paint>> = emptyList()
+
+    // The palette and seed are fixed. Share read-only drawing commands for
+    // common sizes so Skia can reuse paths when a screen is recreated.
+    private companion object {
+        val scenes = LruCache<Pair<Int, Int>, List<Pair<Path, Paint>>>(4)
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        layers.clear()
-        if (w == 0 || h == 0) return
+        layers = if (w == 0 || h == 0) emptyList() else scenes[w to h]
+            ?: landscape(w, h).also { scenes.put(w to h, it) }
+    }
+
+    private fun landscape(w: Int, h: Int): List<Pair<Path, Paint>> {
+        val layers = mutableListOf<Pair<Path, Paint>>()
         val width = w.toFloat()
         val height = h.toFloat()
         val wide = width > height * 1.5f
@@ -116,6 +127,7 @@ internal class Panorama(context: Context) : FrameLayout(context) {
         cover(LinearGradient(0f, if (wide) height * .48f else horizon * .52f, 0f, height,
             intArrayOf(clear, ColorUtils.setAlphaComponent(shade, if (wide) 86 else 214), shade),
             floatArrayOf(0f, .52f, 1f), clamp))
+        return layers
     }
 
     override fun onDraw(canvas: Canvas) {

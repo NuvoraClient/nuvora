@@ -33,6 +33,56 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk=[34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CinemaTest {
+    @Test fun headingWeightsReuseTheBundledFontAndKeepTheOriginalGlyphs() {
+        val context = app
+        val words = "Three harbours 0123"
+        for ((size, weight) in listOf(18 to 700, 24 to 800)) {
+            val original = TextView(context).apply {
+                typeface = resources.getFont(R.font.manrope)
+                fontVariationSettings = "'wght' $weight"
+            }
+            val heading = Design(context).text(words, size, true)
+            fun render(view: TextView): Bitmap {
+                val image = Bitmap.createBitmap(640,80, Bitmap.Config.ARGB_8888)
+                val ink = android.graphics.Paint(view.paint).apply {
+                    color = android.graphics.Color.WHITE
+                    textSize = 40f
+                    letterSpacing = 0f
+                }
+                Canvas(image).drawText(words, 0f, 60f, ink)
+                return image
+            }
+            assertTrue(render(original).sameAs(render(heading)))
+            assertSame(heading.typeface, Design(context).text("Next", size, true).typeface)
+            val custom = Design(context, options = JSONObject().put("font","monospace"))
+            assertNotSame(heading.typeface, custom.text(words, size, true).typeface)
+        }
+    }
+
+    @Test fun panoramaReusesGeometryAcrossScreensAndRebuildsAfterEviction() {
+        val context = app
+        val image = Bitmap.createBitmap(640,360, Bitmap.Config.ARGB_8888)
+        val shapes = mutableListOf<android.graphics.Path>()
+        val canvas = object : Canvas(image) {
+            override fun drawPath(path: android.graphics.Path, paint: android.graphics.Paint) {
+                shapes.add(path)
+                super.drawPath(path, paint)
+            }
+        }
+        fun draw(width: Int): android.graphics.Path {
+            shapes.clear()
+            image.eraseColor(0)
+            Panorama(context).apply { layout(0, 0, width, 360); draw(canvas) }
+            return shapes.first()
+        }
+        val first = draw(640)
+        val expected = image.copy(Bitmap.Config.ARGB_8888, false)
+        assertSame(first, draw(640))
+        for (width in 630..633) assertNotSame(first, draw(width))
+        assertNotSame(first, draw(640))
+        assertTrue(image.sameAs(expected))
+    }
+
     @Test fun idleSyncReconcilesHomeButPermissionsAndEventsAreImmediate() {
         val reads = HomeReads()
         assertTrue(reads.due(0, false))

@@ -2,12 +2,14 @@ package dev.nuvora.player
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +19,10 @@ import android.widget.TextView
 
 internal const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+// Setting the variable font axis on each TextView makes a new native
+// typeface for every heading. Keep only the two bundled Manrope weights.
+private val headings = LruCache<Pair<Typeface, Int>, Typeface>(2)
 
 internal class Design(val context: Context, theme: String = "dark", val options:org.json.JSONObject=org.json.JSONObject()) {
     private val config = context.resources.configuration
@@ -86,10 +92,10 @@ internal class Design(val context: Context, theme: String = "dark", val options:
             if (size >= 18 && android.os.Build.VERSION.SDK_INT >= 28) {
                 val weight = if (size >= 24) 800 else 700
                 if (displayFont === font) typeface = Typeface.create(font, weight, false)
-                else {
+                else typeface = headings[displayFont to weight] ?: Paint().apply {
                     typeface = displayFont
                     fontVariationSettings = "'wght' $weight"
-                }
+                }.typeface.also { headings.put(displayFont to weight, it) }
             } else setTypeface(if (size >= 18) displayFont else font, Typeface.BOLD)
             if(size>=20)letterSpacing=-.025f
         }
