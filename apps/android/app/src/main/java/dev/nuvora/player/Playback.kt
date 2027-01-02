@@ -2,6 +2,9 @@ package dev.nuvora.player
 
 import android.app.Activity
 import android.content.Context
+import android.os.Build
+import android.os.HandlerThread
+import android.os.Process
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -25,12 +28,30 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+// SHIELD's Android 11 MediaCodec leaves display listeners registered after
+// release. Each retains its playback looper and the thread-local Choreographer
+// with its native display handles. Keep one audio-priority thread per video
+// pane for this process. Players, surfaces and codecs still release normally.
+internal fun needsShieldPlaybackThread(sdk: Int, manufacturer: String, model: String) =
+    sdk == 30 && manufacturer.equals("NVIDIA", ignoreCase = true) &&
+        model.startsWith("SHIELD", ignoreCase = true)
+
+private object ShieldPlayback {
+    private fun thread(name: String) = lazy {
+        HandlerThread(name, Process.THREAD_PRIORITY_AUDIO).apply { start() }.looper
+    }
+    val primary by thread("Nuvora:Playback")
+    val secondary by thread("Nuvora:Multiview")
+}
+
 // Use the same increments for PlayerView buttons and remote media keys.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults,
                             timing: VideoTiming = VideoTiming(defaults.video),
-                            liveChannel: Boolean = title?.kind == "live"): ExoPlayer =
+                            liveChannel: Boolean = title?.kind == "live", secondary: Boolean = false): ExoPlayer =
     ExoPlayer.Builder(context, timing.factory(context, defaults.output)).apply {
+        if (needsShieldPlaybackThread(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL))
+            setPlaybackLooper(if (secondary) ShieldPlayback.secondary else ShieldPlayback.primary)
         setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaData(context)))
         setVideoChangeFrameRateStrategy(if (defaults.output.match == DisplayMatch.OFF)
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)

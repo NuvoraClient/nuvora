@@ -24,6 +24,14 @@ import org.robolectric.annotation.Config
 class VideoSettingsTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
+    @Test fun playbackThreadReuseIsLimitedToAndroid11Shield() {
+        assertTrue(needsShieldPlaybackThread(30, "NVIDIA", "SHIELD Android TV"))
+        assertTrue(needsShieldPlaybackThread(30, "nvidia", "Shield TV Pro"))
+        assertFalse(needsShieldPlaybackThread(31, "NVIDIA", "SHIELD Android TV"))
+        assertFalse(needsShieldPlaybackThread(30, "NVIDIA", "Tablet"))
+        assertFalse(needsShieldPlaybackThread(30, "Other", "SHIELD"))
+    }
+
     @Test fun xtreamTrackValuesUseOnlyTechnicalFields() {
         val info = org.json.JSONObject("""{"video":{"codec_name":"hevc","avg_frame_rate":"24000/1001","height":2160,"color_transfer":"smpte2084"},
             "audio":{"codec_name":"dts","profile":"DTS-HD MA","channels":8,"tags":{"language":"eng"}}}""")

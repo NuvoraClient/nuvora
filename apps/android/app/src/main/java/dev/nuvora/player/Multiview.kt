@@ -76,7 +76,7 @@ internal class Multiview(
         try {
             val defaults = model.trackDefaults()
             val player = playbackEngine(design.context, item, defaults.copy(
-                output = defaults.output.copy(match = DisplayMatch.OFF)))
+                output = defaults.output.copy(match = DisplayMatch.OFF)), secondary = true)
             extra = player
             player.setAudioAttributes(AudioAttributes.DEFAULT, false)
             video.player = player

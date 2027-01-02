@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -3063,6 +3064,10 @@ class TvSmoke : Instrumentation() {
         val list = (model.screen.value as Screen.Playlists).rows.single { it.name == "Stability" }
         val start = SystemClock.elapsedRealtime()
         val duration = if (args.getString("phase")=="local-mixed") 1800000L else 7200000L
+        // This instrumentation also compiles against the previous APK's sources.
+        val shield = Build.VERSION.SDK_INT == 30 && Build.MANUFACTURER.equals("NVIDIA", true) &&
+            Build.MODEL.startsWith("SHIELD", true)
+        var playbackLooper: android.os.Looper? = null
         var cycles = 0
         do {
             val live = cycles % 2 == 0
@@ -3079,6 +3084,11 @@ class TvSmoke : Instrumentation() {
                 }
             }
             frames("Rendered $cycles")
+            if (shield) {
+                val current = ui { requireNotNull(engine).playbackLooper }
+                check(current.thread.isAlive && (playbackLooper == null || playbackLooper === current))
+                playbackLooper = current
+            }
             if (!live) ui { requireNotNull(engine).seekTo(0) }
             repeat(3) {
                 val count = ui { requireNotNull(engine?.videoDecoderCounters).renderedOutputBufferCount }
@@ -3096,7 +3106,8 @@ class TvSmoke : Instrumentation() {
             await("Playlist picker") { model.screen.value is Screen.Playlists }
             cycles++
             if (cycles % 5 == 0) {
-                val sample = "Cycles $cycles PSS KiB ${android.os.Debug.getPss()}"
+                val handles = java.io.File("/proc/self/fd").list()?.size
+                val sample = "Cycles $cycles PSS KiB ${android.os.Debug.getPss()} FDs $handles"
                 results.appendLine(sample)
                 sendStatus(0, Bundle().apply { putString("sample", sample) })
             }
