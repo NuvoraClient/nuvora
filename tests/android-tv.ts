@@ -170,6 +170,12 @@ async function test(port: number, issueCode: () => Promise<string>) {
         if (phase === "local-upgrade-restore") {
           assert.match(await adb("install", "-r", "-t", join(dir, apk)), /Success/);
         }
+        // The restart test intentionally saves a library and caches the
+        // empty catalog response. Guide refresh needs a fresh Offline profile
+        // with the populated catalog. Clear only this run's random test app.
+        if (phase === "local-guide-refresh" && phases.includes("local-restore")) {
+          assert.equal(await adb("shell", "pm", "clear", pkg), "Success");
+        }
         artworkRequests.length = 0;
         cancelledArt = 0;
         replays = 0;

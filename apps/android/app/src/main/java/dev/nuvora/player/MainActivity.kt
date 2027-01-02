@@ -930,14 +930,20 @@ class MainActivity : ComponentActivity() {
             }
             val strip=row().apply { addView(pause); flex(label,gap=12) }
             header.stack(strip,6)
+            // The header has already lost its View handler when the parent
+            // detaches. Use the same queue to post and cancel the timer so
+            // a previous channel cannot steal focus from the next one.
+            val controls = android.os.Handler(mainLooper)
             val hide=Runnable {
                 header.isVisible=false
-                if(!isInPictureInPictureMode && tv && multi?.showing!=true && miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true) broadcastTap?.requestFocus()
+                if(header.isAttachedToWindow && !isInPictureInPictureMode && tv && multi?.showing!=true &&
+                    miniGuide?.isVisible!=true && channelPad?.isVisible!=true && channelInfo?.isVisible!=true)
+                    broadcastTap?.requestFocus()
             }
             fun reveal() {
-                header.removeCallbacks(hide)
+                controls.removeCallbacks(hide)
                 header.isVisible=true
-                if(video.engine.playWhenReady) header.postDelayed(hide,4200)
+                if(video.engine.playWhenReady) controls.postDelayed(hide,4200)
             }
             dismissControls={
                 val visible=header.isVisible
@@ -989,7 +995,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            player.doOnAttach { player.doOnDetach { header.removeCallbacks(hide); update.cancel(); video.engine.removeListener(listener) } }
+            player.doOnAttach { player.doOnDetach { controls.removeCallbacks(hide); update.cancel(); video.engine.removeListener(listener) } }
             val focus=android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _,_ ->
                 if(header.hasFocus() && !isInPictureInPictureMode) reveal()
             }

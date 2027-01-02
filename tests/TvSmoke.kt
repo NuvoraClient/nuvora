@@ -89,8 +89,18 @@ class TvSmoke : Instrumentation() {
         it is android.widget.ProgressBar && it.isShown && it.contentDescription == activity.getString(R.string.working)
     }
 
+    private fun awaitTestWindow() {
+        // On the TV emulator accessibility focus can trail window focus.
+        // Never send keys while another package owns the active window.
+        val deadline = SystemClock.elapsedRealtime() + 2000
+        while (uiAutomation.rootInActiveWindow?.packageName != targetContext.packageName) {
+            check(SystemClock.elapsedRealtime() < deadline) { "Test window did not become active" }
+            SystemClock.sleep(50)
+        }
+    }
+
     private fun holdSelect(vararg actions: String, dismiss: Boolean = true) {
-        check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+        awaitTestWindow()
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) = sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(),
             action, KeyEvent.KEYCODE_DPAD_CENTER, 0).apply { source = android.view.InputDevice.SOURCE_DPAD })
@@ -110,7 +120,7 @@ class TvSmoke : Instrumentation() {
         check(targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive) {
             "The TV is asleep. Stop sending D-pad events."
         }
-        check(uiAutomation.rootInActiveWindow?.packageName == targetContext.packageName)
+        awaitTestWindow()
         val events = uiAutomation.executeShellCommand("input dpad keyevent $code")
         android.os.ParcelFileDescriptor.AutoCloseInputStream(events).use { it.readBytes() }
         waitForIdleSync()
@@ -242,9 +252,13 @@ class TvSmoke : Instrumentation() {
             val row = rows.list(scope).single()
             check(row.title == "Bulletin")
             results.appendLine("After restart: ${row.status}")
-            await("scheduled recording finished") { rows.get(row.id)?.pending == false }
+            // The fixture schedules a future programme. Give the finite
+            // recording its usual completion window after its start time.
+            val untilStart = (row.start * 1000 - System.currentTimeMillis()).coerceIn(0L, 12000L)
+            await("scheduled recording finished", untilStart + 15000L) { rows.get(row.id)?.pending == false }
             val saved = requireNotNull(rows.get(row.id))
-            results.appendLine("Scheduled ${saved.status} ${saved.bytes} bytes")
+            val elapsed = System.currentTimeMillis() - row.start * 1000
+            results.appendLine("Scheduled ${saved.status} ${saved.bytes} bytes after $elapsed ms")
             check(saved.status == RecordingStatus.COMPLETE)
             val home = model.screen.value as Screen.Home
             await("Home menu ready") {
@@ -508,10 +522,12 @@ class TvSmoke : Instrumentation() {
             "servers" -> servers(origin)
             "devices" -> signOutOthers(origin)
             "track-defaults" -> {
+                if (connected) await("profile preferences loaded") { model.syncStatus.value.startsWith("Connected") }
                 val home = model.screen.value as Screen.Home
                 check(model.trackDefaults() == TrackDefaults())
-                // Seed two distant entries without scrolling the whole language list.
-                model.trackPreferences.save(model.scope(home.member), TrackDefaults("de", "en"))
+                // Seed distant language entries through the normal preference
+                // path so connected synchronization includes them too.
+                ui { model.saveTracks(model.scope(home.member), TrackDefaults("de", "en")) }
                 editDefaults(reset = false)
             }
             "controls", "controls-restore" -> {
@@ -660,13 +676,21 @@ class TvSmoke : Instrumentation() {
                 repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
                 select(R.string.folder_relink)
                 await("update password") { view()?.user == "viewer" && activity.currentFocus is EditText }
-                enter("fixture9")
-                key(KeyEvent.KEYCODE_DPAD_DOWN)
-                select(R.string.folder_scan)
+                // The password field opens the TV keyboard. Its Done action
+                // submits the form while the D-pad navigates keyboard keys.
+                enter("fixture9", EditorInfo.IME_ACTION_DONE)
                 await("one saved connection after linking again") {
                     view()?.roots?.singleOrNull { it.kind == kind } == root && focused("Browse files")
                 }
+                // The IME may consume Back until it finishes closing. A
+                // successful Back in the app replaces this screen synchronously.
+                val linked = model.screen.value
                 key(KeyEvent.KEYCODE_BACK)
+                if (model.screen.value === linked) {
+                    waitForIdleSync()
+                    if (model.screen.value === linked) key(KeyEvent.KEYCODE_BACK)
+                }
+                await("returned to saved folders") { view()?.root == null && view()?.roots?.contains(root) == true }
             }
         }
         key(KeyEvent.KEYCODE_BACK)
@@ -985,10 +1009,16 @@ class TvSmoke : Instrumentation() {
 
     private fun editDefaults(reset: Boolean, forced: Boolean = false, seek: Boolean = false) {
         val home = model.screen.value as Screen.Home
-        ui {
-            root.descendants.filterIsInstance<Button>().single {
-                it.text == activity.getString(R.string.settings)
-            }.requestFocus()
+        await("Home settings button focused") {
+            if (loadingHome()) return@await false
+            val settings = root.descendants.filterIsInstance<Button>().singleOrNull {
+                it.isShown && it.text == activity.getString(R.string.settings)
+            } ?: return@await false
+            if (!settings.hasFocus()) {
+                settings.requestFocus()
+                return@await false
+            }
+            activity.hasWindowFocus()
         }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         chooseSetting("Playback",R.string.track_defaults)
@@ -1005,9 +1035,22 @@ class TvSmoke : Instrumentation() {
             repeat(steps) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
         }
+        fun moveTo(field: Int) {
+            val prefix = activity.getString(field) + " · "
+            repeat(8) {
+                val reached = ui {
+                    android.view.inspector.WindowInspector.getGlobalWindowViews().any {
+                        it.hasWindowFocus() && (it.findFocus() as? Button)?.text?.startsWith(prefix) == true
+                    }
+                }
+                if (reached) return
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            error("Playback setting was unreachable")
+        }
         if (reset) press(R.string.guide_reset)
         if (seek) {
-            repeat(4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            moveTo(R.string.seek_rewind)
             choose(1)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             choose(2)
@@ -1018,7 +1061,7 @@ class TvSmoke : Instrumentation() {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
         } else if (!reset) {
             choose(0)
-            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            moveTo(R.string.caption_size)
             choose(SubtitleSize.LARGER.ordinal)
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             choose(SubtitleStyle.YELLOW_ON_BLACK.ordinal)
@@ -1438,8 +1481,14 @@ class TvSmoke : Instrumentation() {
             fun warning(label: Int) = root.descendants.filterIsInstance<TextView>().any {
                 it.isShown && it.text == activity.getString(label)
             }
-            await("video or unsupported format") {
+            await("video or unsupported format for $fileName") {
                 val player = engine ?: return@await false
+                // A decoder can accept a track and still fail before the
+                // first frame. Keep that distinct from an unsupported track.
+                if (warning(R.string.decoder_failed) && player.playerError != null) {
+                    results.appendLine("Decoder failure code ${player.playerError?.errorCode}")
+                    error("Decoder failed during output check")
+                }
                 val counters = player.videoDecoderCounters
                 counters?.ensureUpdated()
                 warning(R.string.video_unsupported) && !player.isPlaying ||
@@ -2508,14 +2557,37 @@ class TvSmoke : Instrumentation() {
             key(code)
             await("Tracks focus restored") { activity.hasWindowFocus() && button().hasFocus() }
         }
+        fun subtitles(language: String? = null, file: String? = null) {
+            val tag = if (language == null) "off" else "lang-$language"
+            await("subtitle group $tag") {
+                android.view.inspector.WindowInspector.getGlobalWindowViews().any { window ->
+                    window.hasWindowFocus() && window.findViewWithTag<Button>(tag)?.requestFocus() == true
+                }
+            }
+            if (language != null) {
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("subtitle choice for $language") {
+                    android.view.inspector.WindowInspector.getGlobalWindowViews().any { window ->
+                        val list = window.findFocus() as? ListView
+                        val row = list?.selectedView as? TextView
+                        window.hasWindowFocus() && list?.count == 1 && row != null &&
+                            (file == null || row.text.contains("$file file"))
+                    }
+                }
+            }
+            close()
+        }
         fun caption() = engine?.currentCues?.cues?.any { it.text.toString().startsWith("Test caption ") } == true
         await("movie list focused") { model.screen.value is Screen.Library && activity.currentFocus is ListView }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("movie details opened") { !activity.hasWindowFocus() }
-        repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        step = "subtitle file action focused"
-        check(requireNotNull(uiAutomation.rootInActiveWindow)
-            .findAccessibilityNodeInfosByText(activity.getString(R.string.play_with_subtitles)).any { it.isFocused })
+        // Favorite shares the Play row. Subtitles are directly below it.
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("subtitle file action focused") {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().any {
+                it.hasWindowFocus() && (it.findFocus() as? Button)?.text == activity.getString(R.string.play_with_subtitles)
+            }
+        }
         key(KeyEvent.KEYCODE_BACK)
         await("back from subtitle file action") { activity.hasWindowFocus() && activity.currentFocus is ListView }
 
@@ -2550,19 +2622,13 @@ class TvSmoke : Instrumentation() {
             await("$format retained after resume") { external() && engine === original }
             checkCaptionRendering()
             open()
-            check(requireNotNull(uiAutomation.rootInActiveWindow)
-                .findAccessibilityNodeInfosByText("$format file").isNotEmpty())
-            // German stereo, Off, embedded English, external file.
-            repeat(2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-            close()
+            subtitles("en")
             await("embedded text replaces file") { caption() }
             open()
-            repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-            close()
+            subtitles("und", format)
             await("file reselected") { external() }
             open()
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            close()
+            subtitles()
             await("external subtitles off") { engine?.currentTracks?.isTypeSelected(C.TRACK_TYPE_TEXT) == false }
             exitPlayback()
         }
@@ -2587,9 +2653,7 @@ class TvSmoke : Instrumentation() {
                 player.currentPosition > before && model.screen.value === state
         }
         open()
-        // Focus starts on the active audio track. Subtitles follow the two audio rows.
-        repeat(4 - alternate) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        close()
+        subtitles("en")
         await("timed text received during playback") {
             caption() && engine === player && player.isPlaying && model.screen.value === state
         }
@@ -2603,8 +2667,7 @@ class TvSmoke : Instrumentation() {
         }
         checkCaptionRendering()
         open()
-        repeat(3 - alternate) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        close()
+        subtitles()
         await("subtitles off without changing audio") {
             val current = engine ?: return@await false
             !current.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT) && current.currentCues.cues.isEmpty() &&
@@ -2613,7 +2676,12 @@ class TvSmoke : Instrumentation() {
         exitPlayback()
         play("Languages")
         await("manual choices stay with the previous player") {
-            engine?.audioFormat?.channelCount == 2 && caption() && engine?.trackSelectionParameters?.overrides?.isEmpty() == true
+            val current = engine ?: return@await false
+            // The caption preference automatically selects a matching native
+            // text track. No manual audio choice or disabled text can persist.
+            current.audioFormat?.channelCount == 2 && caption() &&
+                current.trackSelectionParameters.overrides.values.all { it.type == C.TRACK_TYPE_TEXT } &&
+                C.TRACK_TYPE_TEXT !in current.trackSelectionParameters.disabledTrackTypes
         }
         exitPlayback()
         model.trackPreferences.save(scope, TrackDefaults("ja", "ja"))
@@ -3107,7 +3175,8 @@ class TvSmoke : Instrumentation() {
             cycles++
             if (cycles % 5 == 0) {
                 val handles = java.io.File("/proc/self/fd").list()?.size
-                val sample = "Cycles $cycles PSS KiB ${android.os.Debug.getPss()} FDs $handles"
+                val nativeKiB = android.os.Debug.getNativeHeapAllocatedSize() / 1024
+                val sample = "Cycles $cycles PSS KiB ${android.os.Debug.getPss()} FDs $handles Native KiB $nativeKiB"
                 results.appendLine(sample)
                 sendStatus(0, Bundle().apply { putString("sample", sample) })
             }
@@ -3306,7 +3375,9 @@ class TvSmoke : Instrumentation() {
         val info=targetContext.packageManager.getActivityInfo(activity.componentName,0)
         val banner = requireNotNull(info.loadBanner(targetContext.packageManager))
         val launcher = info.loadIcon(targetContext.packageManager)
-        check(banner.intrinsicWidth * 9 == banner.intrinsicHeight * 16)
+        // At tvdpi Android scales the 16:9 resource to 213 by 120 pixels.
+        check(banner.intrinsicWidth > 0 &&
+            kotlin.math.abs(banner.intrinsicWidth * 9 - banner.intrinsicHeight * 16) <= 8)
         check(launcher.intrinsicWidth == launcher.intrinsicHeight)
         check(launcher is android.graphics.drawable.AdaptiveIconDrawable)
         results.appendLine("TV launcher resolved a separate 16:9 banner and adaptive icon")
@@ -3753,10 +3824,15 @@ class TvSmoke : Instrumentation() {
         fun ordered() = (model.screen.value as? Screen.Timeline)?.page?.items?.map { it.title } == expected
         await("manual channel order and focus restored") {
             val page = (model.screen.value as? Screen.Timeline)?.page
-            page?.preceding == 1 && page.items.map { it.title } == expected.drop(1) &&
+            page?.items?.map { it.title } == expected.drop(1) &&
                 activity.currentFocus is GuideGrid &&
                 activity.currentFocus?.contentDescription.toString().startsWith("Station 1,")
         }
+        // Connected guides can defer the count until after the page is visible.
+        val visible = model.screen.value as Screen.Timeline
+        val counts = visible.page.total?.let { GuideCounts(it, visible.page.preceding) }
+            ?: kotlinx.coroutines.runBlocking { model.guideCounts(visible) }
+        check(counts == GuideCounts(3, 1))
         key(KeyEvent.KEYCODE_BACK)
         await("station source retained") { fixture() != null }
         publish(playlist)
@@ -3918,6 +3994,11 @@ class TvSmoke : Instrumentation() {
             engine === beforeNumber && beforeNumber.isPlaying && model.screen.value === beforeState &&
                 activity.currentFocus?.contentDescription == activity.getString(R.string.tune_open)
         }
+        // The last channel's auto-hide deadline can fall after Back. Stay
+        // inside the current controls' 4.2 s timeout and check focus again.
+        step = "previous channel timer cannot move keypad focus"
+        SystemClock.sleep(3000)
+        check(ui { activity.currentFocus?.contentDescription == activity.getString(R.string.tune_open) })
         channelKey(KeyEvent.KEYCODE_4)
         select(R.string.tune_confirm)
         await("unknown number preserves video") {
@@ -4946,6 +5027,12 @@ class TvSmoke : Instrumentation() {
                 results.appendLine(current.javaClass.simpleName)
                 // Report indices only. Avoid URLs, account text and private fields.
                 if (current is Screen.Timeline) results.appendLine("Guide offset ${current.page.preceding}, rows ${current.page.items.size}, row ${current.position.row}")
+                if (current is Screen.Home) results.appendLine(ui {
+                    val labels = root.descendants.filterIsInstance<TextView>().filter { it.text == "Popular series" }
+                    val images = root.descendants.filterIsInstance<android.widget.ImageView>()
+                        .filter { it.drawable is android.graphics.drawable.BitmapDrawable }
+                    "Home loading ${loadingHome()} rows ${labels.count { it.isShown }}/${labels.count()} images ${images.count { it.isShown }}/${images.count()}"
+                })
                 results.appendLine("Focus ${ui { activity.currentFocus?.javaClass?.simpleName }}")
             }
         }
