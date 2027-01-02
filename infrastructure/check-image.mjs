@@ -36,6 +36,23 @@ for (let n = 0; n < 60; n++) {
 }
 assert.equal((await fetch(`${base}/health`)).status, 200);
 const phase = process.env.PHASE;
+// The containers have independent filesystems. Carry only the public API's
+// encrypted export and preview token across installs, as an operator would.
+const sections = ["library", "settings", "lists", "activity", "providers"];
+async function exportBackup(label) {
+  const { name } = await api("backups", { password: code, sections, secrets: true });
+  const { file } = await api(`backups/${name}`);
+  const { review } = await api("backups/preview", { password: code, file });
+  assert.ok(review);
+  writeFileSync(`/fixture/${label}.json`, JSON.stringify({ file, review }), { mode: 0o600 });
+}
+async function verifyBackup(label) {
+  const { file, review } = JSON.parse(readFileSync(`/fixture/${label}.json`, "utf8"));
+  const preview = await api("backups/preview", { password: code, file });
+  assert.equal(preview.review, review);
+  assert.equal(preview.secrets, true);
+  assert.equal(preview.accounts.length, 1);
+}
 assert.equal((await fetch(base)).status, 200);
 if (phase !== "setup") {
   cookie = readFileSync("/fixture/session", "utf8");
@@ -43,9 +60,15 @@ if (phase !== "setup") {
   const { items } = await api("library?kind=live");
   assert.equal(items.length, 1);
   const favorites = (await api("library?kind=favorites")).items;
-  if (phase === "rollback") assert.equal(favorites[0]?.id, items[0].id);
+  if (phase === "rollback" || phase === "reupgrade") assert.equal(favorites[0]?.id, items[0].id);
   else assert.equal(favorites.length, 0);
-  if (phase === "upgrade") await api(`media/${items[0].id}/favorite`, { favorite: true }, "PUT");
+  await verifyBackup("original");
+  if (phase === "upgrade") {
+    await api(`media/${items[0].id}/favorite`, { favorite: true }, "PUT");
+    await exportBackup("candidate");
+  }
+  // Schema 51 servers cannot import the candidate's version 3 backups.
+  if (phase === "reupgrade") await verifyBackup("candidate");
   const connections = await api("admin/connections");
   assert.equal(connections.length, 1);
   const endpoint = await api(`admin/connections/${connections[0].id}/reveal`, {
@@ -91,6 +114,7 @@ if (phase !== "setup") {
     writeFileSync("/fixture/received.ts", received);
     await api(`playback/${play.playbackId}`, undefined, "DELETE");
     assert.equal((await fetch(play.url)).status, 404);
+    await exportBackup("original");
     console.log(`Image proxy and revocation verified on ${process.arch}`);
   } finally {
     provider.close();

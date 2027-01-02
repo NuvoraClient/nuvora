@@ -16,14 +16,20 @@ runs:
         sudo apt-get update && sudo apt-get install -y ffmpeg podman
         NUVORA_RUST_IMAGE="nuvora-server:$ARCH" bash infrastructure/rust-image.sh
         test "$(docker image inspect nuvora-server:$ARCH --format '{{.Architecture}}')" = "$ARCH"
-        docker run --rm --network none nuvora-server:$ARCH cat dist/web/THIRD_PARTY.txt > "notices-$ARCH.txt"
+        cp "dist/notices-$ARCH.txt" "notices-$ARCH.txt"
         cp dist/rust-sbom.cdx.json "server-$ARCH.cdx.json"
-    - name: Verify fresh install, beta 4 upgrade, rollback and dump recovery
+    - name: Verify fresh install, beta 4 and beta 5 upgrades, rollback and dump recovery
       shell: bash
       env:
         ARCH: ${{ inputs.arch }}
-        PREVIOUS_IMAGE: ghcr.io/nuvoraclient/nuvora-server@sha256:e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3
-      run: bash infrastructure/check-image.sh "nuvora-server:$ARCH"
+      run: |
+        # Published multi-architecture manifests, in release order.
+        for digest in \
+          e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3 \
+          bb60baca17511da3d63eb5dde8b3527b23cc8805942b04d02964259df3d2de20; do
+          PREVIOUS_IMAGE="ghcr.io/nuvoraclient/nuvora-server@sha256:$digest" \
+            bash infrastructure/check-image.sh "nuvora-server:$ARCH"
+        done
     - name: Verify signed SMB, private providers and scheduled recovery
       shell: bash
       env:

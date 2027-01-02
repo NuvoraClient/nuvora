@@ -25,6 +25,8 @@ grep -q 'srv/dist/web/THIRD_PARTY.txt$' "$contents"
 if grep -Eq '(^|/)(node|npm|java|javac|sqlite3|libsqlite3[^/]*|node_modules|NuvoraShare.class)$' "$contents"; then exit 1; fi
 test "$("$engine" inspect --format '{{.Config.User}}' "$container")" = "1000:1000"
 mkdir -p dist
+"$engine" cp "$container:/srv/dist/web/THIRD_PARTY.txt" "dist/notices-$arch.txt"
+grep -Fq 'LibreSSL libcrypto' "dist/notices-$arch.txt"
 "$engine" cp "$container:/srv/rust-sbom.cdx.json" dist/rust-sbom.cdx.json
 test -s dist/rust-sbom.cdx.json
 echo "Verified Linux $arch server runtime, user and inventory"

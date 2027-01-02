@@ -64,9 +64,10 @@ ffmpeg -xerror -v error -i "$tmp/received.ts" -f null -
 "$engine" exec "$db" pg_dump -U postgres -Fc test >"$tmp/test.dump"
 exercise test "$image" upgrade
 if [[ "$previous" != "$image" ]]; then
-  "$engine" run --rm --network "$prefix" -e NUVORA_DATABASE_URL "$image" /srv/server rollback-catalog
+  "$engine" run --rm --network "$prefix" -e NUVORA_DATABASE_URL -e NUVORA_MEDIA_KEY "$image" /srv/server rollback-catalog
 fi
 exercise test "$previous" rollback
+exercise test "$image" reupgrade
 "$engine" exec "$db" createdb -U postgres restored
 "$engine" exec -i "$db" pg_restore -U postgres -d restored --exit-on-error --single-transaction <"$tmp/test.dump"
 exercise restored "$previous" restore

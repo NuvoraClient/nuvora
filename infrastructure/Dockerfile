@@ -13,7 +13,9 @@ COPY packages packages
 RUN npm run build:web
 
 FROM docker.io/library/alpine:3.24.4 AS server
-RUN apk add --no-cache rustup build-base pkgconf openssl-dev
+# The openssl crate supports LibreSSL for the streaming backup envelope.
+# Use the same Alpine branch and ABI in both stages. HTTP clients use rustls.
+RUN apk add --no-cache rustup build-base pkgconf libressl-dev
 WORKDIR /src
 COPY rust-toolchain.toml .
 ENV PATH="/root/.cargo/bin:$PATH"
@@ -28,7 +30,8 @@ COPY packages/providers/rust packages/providers/rust
 COPY server/Cargo.toml server/
 COPY server/src server/src
 RUN cargo build -j 6 --release --locked -p nuvora-server && \
-    readelf -l target/release/nuvora-server | grep -F 'ld-musl'
+    readelf -l target/release/nuvora-server | grep -F 'ld-musl' && \
+    readelf -d target/release/nuvora-server | grep -F '[libcrypto.so.57]'
 
 FROM server AS notices
 RUN apk add --no-cache nodejs && cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
@@ -43,7 +46,7 @@ FROM docker.io/library/alpine:3.24.4 AS runtime
 RUN mkdir -p /runtime/etc/apk /runtime/data/backups /runtime/tmp && \
     cp -r /etc/apk/keys /etc/apk/repositories /runtime/etc/apk/ && \
     apk add --no-cache --root /runtime --initdb --no-scripts \
-      alpine-release ca-certificates-bundle libgcc libssl3 libcrypto3 && \
+      alpine-release ca-certificates-bundle libgcc libressl4.3-libcrypto && \
     chown -R 1000:1000 /runtime/data && chmod 700 /runtime/data/backups && chmod 1777 /runtime/tmp
 
 FROM scratch

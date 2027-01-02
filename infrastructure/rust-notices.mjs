@@ -14,7 +14,10 @@ const { packages } = JSON.parse(
 );
 const folder = (name) => dirname(packages.find((p) => p.name === name).manifest_path);
 const read = (path) => readFileSync(path, "utf8").trim();
-const notices = [];
+// COPYING from the LibreSSL 4.3.5 distribution used by Alpine 3.24.
+const notices = [
+  `LibreSSL libcrypto · https://www.libressl.org/\n\n${read("infrastructure/licenses/libressl.txt")}`,
+];
 for (const pkg of packages) {
   if (!pkg.source) continue;
   const dir = dirname(pkg.manifest_path);
@@ -54,7 +57,7 @@ const components = packages
     version,
     purl: `pkg:cargo/${name}@${encodeURIComponent(version)}`,
   }));
-// Alpine records dynamic libcrypto, libssl and musl separately in the image.
+// Alpine records dynamic libcrypto and musl separately in the image.
 writeFileSync(
   process.argv[4],
   JSON.stringify({ bomFormat: "CycloneDX", specVersion: "1.5", version: 1, components }),
