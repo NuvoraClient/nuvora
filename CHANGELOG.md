@@ -2,10 +2,20 @@
 
 ## Unreleased · Nuvora Server 0.2.0-beta.5 candidate
 
-[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 9. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 62. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
+[Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 9. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 65. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
+- Register shutdown handlers before announcing server readiness so immediate restarts stop cleanly.
+- Keep new sign-ins available while a managed guide publishes. PostgreSQL observes the remaining refresh timeout.
+- Load new guides without comparing every programme against an empty schedule.
+- Replacing activity clears favorites, progress and recent channels created after the backup. Merging preserves entries absent from the archive. Only unresolved records remain in the recovery queue.
+- Reduce disk use for new libraries and skip unused catalog checks in global search. Keep episode indexes smaller and avoid scanning entire shared libraries when saving a title. Allow maintenance time for three index rebuilds during the [database upgrade](docs/rust-migration.md#rollout-and-rollback).
+- Closing the Dashboard credential panel now cancels pending requests and clears its reveal timer.
+- Limit playback thread growth on Android 11 SHIELD devices during repeated channel and movie switches.
+- Keep D-pad focus on the keypad button after canceling channel entry, even when the previous channel's controls would have timed out.
+- Reuse the bundled heading weights and fallback landscape artwork to reduce native memory growth when reopening screens.
+- Recover promptly when an established party connection closes during session renewal.
 - Start a private [watch party](docs/watch-party.md) on Android. Up to eight profiles on the same server can watch a movie or episode together, pick different sources and follow the host’s controls. The participant list shows who is ready or buffering.
-- Verified [watch party playback with real providers](PROGRESS.md#2027-01-01--watch-parties-with-real-providers) on the NVIDIA SHIELD and a phone emulator. The [paired emulator test](docs/platforms.md#android-studio-virtual-devices) measures synchronization and buffering recovery with generated media.
+- The [paired emulator test](docs/platforms.md#android-studio-virtual-devices) measures synchronization and buffering recovery with generated media. See the [release audit](docs/release-audit.md) for eight-player results and the outstanding real-provider retest.
 - Multiview starts with the new channel’s audio. **Listen to** switches the active audio track, including during HDMI passthrough. Both videos play without a speaker badge or second-channel caption.
 - Build calendar schedules visually for library, playlist and guide refreshes and automatic backups on Android and the Dashboard. Choose individual values, ranges or steps, combine rules and preview the next three runs. Editing the generated cron expression is optional.
 - Existing elapsed intervals keep their timing. Personal server schedules can be changed on Android without re-entering credentials.

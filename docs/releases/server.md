@@ -1,5 +1,7 @@
 # Nuvora Server 0.2.0-beta.5
 
+**Draft pending qualification.** Check the [current audit](../release-audit.md) for promotion blockers and measurements on schema 65. The historical numbers below describe the earlier build.
+
 **Beta 5 imported 2.6 million entries using less than half the memory beta 4 used sitting idle.**
 
 My goal for the Rust rewrite was to cut server memory use by 25%. In the largest import test, **peak memory fell by 85.3%**, from 347 MiB to just 51 MiB.

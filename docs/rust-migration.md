@@ -125,9 +125,11 @@ The paired measurements, single upload and eight-hour test ran sequentially. Ear
 
 The [combined verification of 45ff907](https://github.com/NuvoraClient/nuvora/actions/runs/52555131480) passed all six jobs, including Chrome, Android HTTPS contracts, PostgreSQL compatibility and native Linux amd64 and arm64 image tests. Both images passed signed SMB, scheduled guide recovery, upgrade, rollback and dependency scans. The [main verification workflow](../.github/workflows/check.yml) and manual release use the same production Dockerfile and image checks.
 
-A local amd64 build passed an upgrade and rollback using the published beta 4 multi-platform image `ghcr.io/nuvoraclient/nuvora-server@sha256:e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3`. The checks preserve an active login, provider credentials, media and a favorite written under Rust. They also restore a PostgreSQL dump into a separate database and decode generated media with FFmpeg. The local image scan reported no matches. The separate locked Cargo inventory reported two Medium records for rsa and no High or Critical findings. Keep the inventory and scan reports with the release review.
+A local amd64 build passed an upgrade and rollback using the published beta 4 multi-platform image `ghcr.io/nuvoraclient/nuvora-server@sha256:e1fe8e15a0081ada779f49a232675bf10b670fb12bd19237d5cec16805c4f0a3`. The checks preserve an active login, provider credentials, media and a favorite written under Rust. They also restore a PostgreSQL dump into a separate database and decode generated media with FFmpeg. That earlier image scan reported no matches. See the [current audit](release-audit.md) for the schema 65 findings. The separate locked Cargo inventory reported two Medium records for rsa and no High or Critical findings. Keep the inventory and scan reports with the release review.
 
 ## Cutover gates
+
+See the [current release audit](release-audit.md) for the latest paired measurements, remaining findings and separate Android decision.
 
 Run five measured repetitions after warm-up on one host, with identical data, 2 CPU cores and 1 GiB per server. Measure PostgreSQL separately. Compare median completion, p95 latency, CPU, idle and peak RSS for 2.6M M3U entries, 100k channels, 500k movies, 100k series, 2M episodes, 2,016,000 programmes, 100k restores and sync edits, and 1/4/8/16 viewers. Require at least 25% lower idle or large-import memory. Reject slowdowns over 10% allowing 2 ms for short requests. Verify sustained operation for eight hours.
 

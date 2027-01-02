@@ -2,6 +2,12 @@
 
 ## Stabilization
 
+- [x] Keep profile sign-in available during managed guide publication and bound database work by the refresh deadline.
+- [x] Restore sparse activity in Replace mode, preserve Merge behavior and verify legacy archives through downgrade and re-upgrade.
+- [x] Check that eight watch party sessions renew during playback and remain synchronized for two hours.
+- [x] Bound SHIELD playback thread and graphics allocations and preserve focus when switching live channels.
+- [ ] Qualify Server and Dashboard on native arm64 and amd64 with clean image scans. Repeat sign-in during a real guide refresh after deployment. See the [release audit](docs/release-audit.md).
+- [ ] Verify Android codec cleanup, repeat the real-provider watch party checks and complete physical input, output and off-network testing.
 - [x] Bound Home lookups and reconcile idle Android shelves periodically.
 - [x] Verify playback cleanup and source check scheduling.
 - [x] Verify Xtream compatibility and visible metadata lifetime.
