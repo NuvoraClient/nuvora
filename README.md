@@ -47,7 +47,7 @@ The catalog shows titles even when no source has them. Select a movie or episode
 
 ## Family profiles and managed services
 
-For a connected library, [upgrade Server first](docs/beta-4.md#upgrade-from-beta-3). Beta 4 applies migration 51 and includes the matching Dashboard. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
+For a connected library, [upgrade Server first](docs/beta-4.md#upgrade-from-beta-3). Watch parties require the beta 6 server and beta 5 Android client. See [Family setup](docs/family.md) for user grants, PINs, server connections, proxy coverage and the searchable Android settings page. Use **Dashboard → Profiles** for support and **Dashboard → Connections** to assign a provider. On Android use **Settings → Profiles** to switch, **Settings → Live TV → Playlists** for imports and **Settings → Sources → Server connections** for managed services.
 
 For Jellyfin or Emby, enter the server address, username and password. Nuvora saves an encrypted access token and discards the password after sign-in. Plex uses a link code and server picker. Existing tokens are available under **Advanced**. For [managed downloads](docs/providers.md#managed-downloads) choose Real-Debrid, AllDebrid, Premiumize, TorBox or a custom feed.
 
@@ -55,7 +55,7 @@ On connected Android devices, **Settings → Metadata → Server metadata** cont
 
 ## Release builds
 
-Nuvora Server, Dashboard and web ship in one image. This checkout builds [Nuvora Server 0.2.0-beta.5](docs/releases/server.md) in Rust. The published [server beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.4) remains available after the [offline schema rollback](docs/rust-migration.md#rollout-and-rollback). [Android 0.2.0-beta.4](docs/releases/android.md) (build 5) remains compatible. Phones, tablets and TV use the same signed APK.
+The [Server beta 6 candidate](docs/releases/server.md) includes the Dashboard and web in one image. The [Android beta 5 candidate](docs/releases/android.md) uses build 6 for phones, tablets and TV. They can ship separately. [Server beta 5](https://github.com/NuvoraClient/nuvora/releases/tag/server-v0.2.0-beta.5) and [Android beta 4](https://github.com/NuvoraClient/nuvora/releases/tag/android-v0.2.0-beta.4) remain available. Returning to an earlier server requires an [offline schema rollback](docs/rust-migration.md#rollout-and-rollback).
 
 Install the first updater APK manually over beta 3. Then use **Settings → System → Updates** for compatible releases. Administrators can [review device versions and send reminders](docs/family.md#client-updates). Self-hosted servers never check for releases. Operators [deploy the image manually](docs/deployment.md#backups-and-upgrades).
 

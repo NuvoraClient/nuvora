@@ -14,8 +14,8 @@ android {
         applicationId = providers.gradleProperty("nuvoraId").orElse("dev.nuvora.player").get()
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.2.0-beta.4"
+        versionCode = 6
+        versionName = "0.2.0-beta.5"
         buildConfigField("int", "CONNECT_PROTOCOL", "4")
         buildConfigField("String", "CATALOG_PUBLIC_KEY", "\"$catalogKey\"")
     }

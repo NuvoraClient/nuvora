@@ -1,6 +1,6 @@
 # Release Nuvora
 
-For Nuvora Server 0.2.0-beta.5, select **server**. Keep [beta 4](beta-4.md) available for rollback and leave Android at 0.2.0-beta.4, build 5. Preserve existing downloads, the APK signing identity, the `updates` branch and the catalog key pair. See [server notes](releases/server.md) for upgrade instructions.
+Qualify [Server beta 6](releases/server.md) with its Dashboard and [Android beta 5](releases/android.md) build 6 independently. Check the [qualification results](release-audit.md) before selecting a target. Preserve published files, the signing identity, the `updates` branch and the catalog key pair. Branch verification runs without signing or publishing. A successful run on the eventual `main` commit is required separately.
 
 ## Publish a beta
 
@@ -13,13 +13,13 @@ Complete [maintainer setup](#maintainer-setup), including the [Android catalog](
 | `combined` | Both components from the same commit, each with its own version and tag | Publish the server first, then Android. Each promotion stands independently. |
 
 1. **Verify Nuvora** must have a successful push run for the exact dispatched commit. Release waits up to 30 minutes for pending verification. Preflight rejects existing component tags. Android additionally verifies the existing catalog, build number and protocol.
-2. Review the versions and commit. Both native server jobs exercise setup, beta 4 upgrade and rollback, proxy playback, revocation, dump restore, private providers, scheduled retry and signed SMB. Grype checks the image and Cargo inventory separately, blocking High and Critical findings. Review both reports on each architecture. Android runs release lint and packaging when selected. The checkout-free `beta-signing` job receives the unsigned APK and produces `beta-apk`. Anyone with access to workflow artifacts may be able to download the signed build.
+2. Review the versions and commit. Both native server jobs exercise setup, beta 4 and beta 5 upgrades, rollback and re-upgrade, proxy playback, revocation, dump restore, private providers, scheduled retry and signed SMB. Grype checks the image and Cargo inventory separately, blocking High and Critical findings. Review both reports on each architecture. Android runs release lint and packaging when selected. The checkout-free `beta-signing` job receives the unsigned APK and produces `beta-apk`. Anyone with access to workflow artifacts may be able to download the signed build.
 3. [Check the signed upgrade](#check-the-signed-upgrade) when publishing Android. Approve **beta-publication** once to publish the selected artifacts or reject to stop before publication. Publication rechecks the selected artifacts and commit.
 4. Verify the run, tags, checksums, public downloads and applicable promotions. Check the signed list from an earlier updater installation. Follow [recovery](#recovery) for partial failures.
 
 ### Check the signed upgrade
 
-For the first updater, install over a test device running beta 3 with a sample library. Check the trusted signing fingerprint and use `adb install -r Nuvora-0.2.0-beta.4.apk`. Verify profiles, preferences and resume positions survive. Earlier APKs cannot discover their replacement. Confirm **Settings → System → Updates** opens. For subsequent builds exercise the in-app flow on a TV and touch device, including Later, a Dashboard reminder, denial and retry of install permission, Android cancellation, successful confirmation and the new build report after relaunch. Also test an incompatible server, unavailable GitHub and Offline mode. Debug APKs have a separate identity.
+For build 6, start with signed beta 4 (build 5) and a sample library. Check the trusted signing fingerprint and use `adb install -r Nuvora-0.2.0-beta.5.apk`. Verify profiles, preferences and resume positions survive. Beta 3 and older require a manual upgrade. Confirm **Settings → System → Updates** opens. After catalog promotion exercise the in-app flow on a TV and touch device, including Later, a Dashboard reminder, denial and retry of install permission, Android cancellation, successful confirmation and the new build report after relaunch. Also test an incompatible server, unavailable GitHub and Offline mode. Debug APKs have a separate identity.
 
 ## During development
 
@@ -31,9 +31,9 @@ For the first updater, install over a test device running beta 3 with a sample l
 
 ### Verify the Rust image
 
-The shared `.github/actions/server-image` action builds the production Dockerfile on native Linux amd64 and arm64. It rejects Node, Java, SQLite and an unexpected runtime user. The upgrade fixture uses the exact published beta 4 manifest digest. The test client runs in its own disposable container. Compare both the SPDX runtime inventory and the CycloneDX target package inventory. The latter can include Rust build dependencies. Publication compares the Cargo inventory and license file with the copies inside each approved image.
+The shared `.github/actions/server-image` action builds the production Dockerfile on native Linux amd64 and arm64. It rejects Node, Java, SQLite and an unexpected runtime user. The upgrade fixture uses the published beta 4 and beta 5 manifest digests. The test client runs in its own disposable container. Compare both the SPDX runtime inventory and the CycloneDX target package inventory. The latter can include Rust build dependencies. Publication compares the Cargo inventory and license file with the copies inside each approved image.
 
-For a local rehearsal, follow the [migration guide](rust-migration.md). Review changes to the release base image, locked crates, Dashboard assets and required notices. Keep the previous release accessible and preserve the same PostgreSQL database, private media key and backup volume for rollback. Returning from schema 59, 58, 57, 56, 55, 54, 53 or 52 to a schema 51 image requires the [offline catalog rollback](rust-migration.md#rollout-and-rollback) first.
+For a local rehearsal, follow the [migration guide](rust-migration.md). Review changes to the release base image, locked crates, Dashboard assets and required notices. Keep the previous release accessible and preserve the same PostgreSQL database, private media key and backup volume for rollback. Returning from schemas 52–65 to a schema 51 image requires the [offline catalog rollback](rust-migration.md#rollout-and-rollback) first.
 
 ## Maintainer setup
 
