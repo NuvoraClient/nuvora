@@ -1130,7 +1130,7 @@ Updated the debug APK in place and verified that it reopened with the original i
 
 ## Resume here
 
-Check the [release audit](docs/release-audit.md) before promotion. The persistent library runs its existing server build. The audit tests schema 65 in disposable databases.
+Check the [release audit](docs/release-audit.md) before promotion. The [development server and SHIELD](#2027-01-02--development-server-and-shield-update) now run the audited checkout. The persistent library uses schema 65.
 
 Choose the [Android test device](docs/platforms.md#choosing-an-android-test-device) for the change. Use Android Studio for mobile layouts and repeatable multi-client checks. Use the SHIELD for physical remote behavior, TV playback, performance and hardware output. See [watch parties with real providers](#2027-01-01--watch-parties-with-real-providers) for LAN results and [paired emulator tests](#2027-01-01--paired-watch-party-tests) for controlled buffering and runtime mismatch checks.
 
@@ -1895,3 +1895,9 @@ Both releases remain on hold. See the [audit report](docs/release-audit.md) and 
 - Eight players on two Android Studio emulators followed 360 seeks in two hours after the session renewal fix. Guest position drift was 64 ms at p95 and 93 ms maximum. The slowest seek took 296 ms. The two-hour SHIELD playback repeat completed 223 switches and ended with 189 open descriptors, down from 1,073 before the fixes.
 - The persistent server still runs the earlier build. Four expired guide statements were individually canceled to release locks. Both existing profiles regained catalog access, but the blockage recurred. The LAN movie guest did not become ready and later provider attempts could not complete. The earlier successful LAN checks predate this audit.
 - Before promotion, fix the High advisory affecting two runtime packages, scan both native images and verify arm64. After backing up and upgrading the test server, check real guide publication, profile sign-in, playlist updates and watch parties with the existing accounts. Verify codec retention, signed upgrades, physical input, output and off-network playback. No publication, production signing or persistent database migration ran.
+
+## 2027-01-02 · Development server and SHIELD update
+
+- Deployed the Rust server, Dashboard and SHIELD development APK from `5ebd91f`. Verified the private PostgreSQL backup and matching keys before upgrading the existing database from schema 62 to 65. During shutdown the previous service needed one more expired guide statement canceled after 113 minutes. The new process matched the built binary. The library identity, keys, two accounts, two profiles and ten connections were preserved.
+- The Dashboard assets loaded. Both existing logins, profile PIN, movie and episode search and source selection passed, including a live check with guide work active before and after it. Three connections recorded fresh guide updates and all four catalog jobs completed. The check found zero blocked database requests.
+- The SHIELD update preserved the existing development installation and left the separate signed app unchanged. Verified the installed APK against the build and launched it in 716 ms. Movie and episode playback authorizations succeeded and released both slots without starting streams. Real video, cross-provider watch party and off-network playback still need retesting on this deployment.

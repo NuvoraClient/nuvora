@@ -5,7 +5,7 @@
 [Nuvora Server](docs/rust-migration.md) now runs in Rust and uses PostgreSQL 18 in all environments. The server keeps Connect protocol 4 and the existing beta 4 operations. It adds sync version 9. This checkout adds catalog version 4 for Android and advances PostgreSQL to schema 65. Reverting to beta 4 requires the [offline catalog rollback](docs/rust-migration.md#rollout-and-rollback).
 
 - Register shutdown handlers before announcing server readiness so immediate restarts stop cleanly.
-- Keep new sign-ins available while a managed guide publishes. PostgreSQL observes the remaining refresh timeout.
+- Keep new sign-ins available while a managed guide publishes. PostgreSQL observes the remaining refresh timeout. Both test accounts signed in during a [scheduled refresh after the upgrade](PROGRESS.md#2027-01-02--development-server-and-shield-update).
 - Load new guides without comparing every programme against an empty schedule.
 - Replacing activity clears favorites, progress and recent channels created after the backup. Merging preserves entries absent from the archive. Only unresolved records remain in the recovery queue.
 - Reduce disk use for new libraries and skip unused catalog checks in global search. Keep episode indexes smaller and avoid scanning entire shared libraries when saving a title. Allow maintenance time for three index rebuilds during the [database upgrade](docs/rust-migration.md#rollout-and-rollback).

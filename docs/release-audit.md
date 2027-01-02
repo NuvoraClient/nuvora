@@ -6,7 +6,7 @@ This review covers Nuvora Server beta 5 with the Dashboard and the Android clien
 
 **Server and Dashboard — hold.** The amd64 image passed the local upgrade, rollback, restore, relay and revocation tests. Grype found one High advisory in two shipped packages. The release rules require zero. This workstation also lacks a native arm64 runner. Rebuild with fixed packages, scan both platforms without exclusions and run the arm64 image checks before promotion.
 
-**Android — hold.** The eight-player endurance test passed. SHIELD file descriptor use stabilized, but Android still retained released codec wrappers. Repeat the real-provider test after updating the server and complete the hardware and off-network checks below.
+**Android — hold.** The eight-player endurance test passed. SHIELD file descriptor use stabilized, but Android still retained released codec wrappers. Repeat the real-provider test on the updated server and complete the hardware and off-network checks below.
 
 ## Confirmed issues
 
@@ -136,4 +136,6 @@ The workstation has one physical Android TV device. D-pad events are injected du
 
 The existing service repeatedly blocked work during guide publication. Four times, canceling only the expired publication statement after more than 30 minutes interrupted that refresh and freed its lock. Both existing profiles passed the catalog check again. The service stayed online on the earlier binary and the blockage recurred. The schedule, firewall, access rules and installed household apps stayed unchanged.
 
-The LAN rerun used the existing accounts on the phone emulator and SHIELD. The movie invitation reached the guest but the guest never became ready. The cause remains unresolved. Later episode and different-addon attempts timed out while new logins were blocked. The [previous successful tests](../PROGRESS.md#2027-01-01--watch-parties-with-real-providers) predate these changes. After a backed-up server upgrade, verify sign-in during guide publication, then repeat the movie, episode and cross-addon tests and inspect saved positions on each profile.
+The LAN rerun used the existing accounts on the phone emulator and SHIELD. The movie invitation reached the guest but the guest never became ready. The cause remains unresolved. Later episode and different-addon attempts timed out while new logins were blocked. The [previous successful tests](../PROGRESS.md#2027-01-01--watch-parties-with-real-providers) predate these changes.
+
+After the audit, the [development server and SHIELD update](../PROGRESS.md#2027-01-02--development-server-and-shield-update) passed both account checks during scheduled guide processing. Playback authorization and release passed for a movie and an episode. Repeat the movie, episode and cross-addon watch parties with rendered video and inspect saved positions on each profile before promotion.
