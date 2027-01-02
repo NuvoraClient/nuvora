@@ -31,27 +31,36 @@ import kotlinx.coroutines.withContext
 // SHIELD's Android 11 MediaCodec leaves display listeners registered after
 // release. Each retains its playback looper and the thread-local Choreographer
 // with its native display handles. Keep one audio-priority thread per video
-// pane for this process. Players, surfaces and codecs still release normally.
+// pane for this process. ShieldDecoders also limits listener creation while switching.
 internal fun needsShieldPlaybackThread(sdk: Int, manufacturer: String, model: String) =
     sdk == 30 && manufacturer.equals("NVIDIA", ignoreCase = true) &&
         model.startsWith("SHIELD", ignoreCase = true)
 
-private object ShieldPlayback {
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal object ShieldPlayback {
     private fun thread(name: String) = lazy {
-        HandlerThread(name, Process.THREAD_PRIORITY_AUDIO).apply { start() }.looper
+        ShieldDecoders(HandlerThread(name, Process.THREAD_PRIORITY_AUDIO).apply { start() }.looper)
     }
-    val primary by thread("Nuvora:Playback")
-    val secondary by thread("Nuvora:Multiview")
+    private val primary = thread("Nuvora:Playback")
+    private val secondary = thread("Nuvora:Multiview")
+
+    fun decoders(second: Boolean) = if (needsShieldPlaybackThread(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL))
+        (if (second) secondary else primary).value else null
+
+    fun clearIdle() {
+        if (primary.isInitialized()) primary.value.clearIdle()
+        if (secondary.isInitialized()) secondary.value.clearIdle()
+    }
 }
 
 // Use the same increments for PlayerView buttons and remote media keys.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefaults,
                             timing: VideoTiming = VideoTiming(defaults.video),
-                            liveChannel: Boolean = title?.kind == "live", secondary: Boolean = false): ExoPlayer =
-    ExoPlayer.Builder(context, timing.factory(context, defaults.output)).apply {
-        if (needsShieldPlaybackThread(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL))
-            setPlaybackLooper(if (secondary) ShieldPlayback.secondary else ShieldPlayback.primary)
+                            liveChannel: Boolean = title?.kind == "live", secondary: Boolean = false): ExoPlayer {
+    val decoders = ShieldPlayback.decoders(secondary)
+    return ExoPlayer.Builder(context, timing.factory(context, defaults.output, decoders)).apply {
+        if (decoders != null) setPlaybackLooper(decoders.looper)
         setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaData(context)))
         setVideoChangeFrameRateStrategy(if (defaults.output.match == DisplayMatch.OFF)
             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
@@ -71,6 +80,7 @@ internal fun playbackEngine(context: Context, title: Title?, defaults: TrackDefa
             setSeekForwardIncrementMs(defaults.forwardSeconds * 1000L)
         }
     }.build()
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class Playback(

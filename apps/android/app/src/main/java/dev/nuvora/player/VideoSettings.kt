@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 
 internal enum class VideoRatio(val label: Int, val aspect: Float) {
     SOURCE(R.string.track_auto, 0f),
@@ -52,8 +53,8 @@ internal class VideoTiming(initial: VideoSettings) {
         }
     }
 
-    fun factory(context: Context, output: OutputSettings): RenderersFactory {
-        val base = OutputRenderers(context, output) { decodeForSpeed }
+    fun factory(context: Context, output: OutputSettings, codecs: MediaCodecAdapter.Factory? = null): RenderersFactory {
+        val base = OutputRenderers(context, output, codecs) { decodeForSpeed }
         return RenderersFactory { handler, video, audio, text, metadata ->
             base.createRenderers(handler, video, audio, text, metadata).map { renderer ->
                 when (renderer.trackType) {

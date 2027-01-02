@@ -1249,12 +1249,16 @@ class MainActivity : ComponentActivity() {
             release()
             model.stopPlayer()
         }
+        ShieldPlayback.clearIdle()
         super.onStop()
     }
 
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) CinemaNetwork.clear()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            CinemaNetwork.clear()
+            ShieldPlayback.clearIdle()
+        }
     }
 
     override fun onDestroy() {
@@ -1263,6 +1267,7 @@ class MainActivity : ComponentActivity() {
             release()
             model.stopPlayer()
         }
+        ShieldPlayback.clearIdle()
         super.onDestroy()
     }
 }

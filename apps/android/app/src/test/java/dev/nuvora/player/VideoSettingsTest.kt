@@ -32,6 +32,35 @@ class VideoSettingsTest {
         assertFalse(needsShieldPlaybackThread(30, "Other", "SHIELD"))
     }
 
+    @Test fun idleDecoderExpiresWithoutReleasingAnActiveDecoder() {
+        val looper = android.os.Looper.getMainLooper()
+        val released = mutableListOf<Int>()
+        val slot = IdleDecoder<Int>(android.os.Handler(looper)) { released.add(it) }
+        slot.save("avc", 1)
+        assertEquals(1, slot.take("avc"))
+        assertNull(slot.take("avc"))
+        org.robolectric.Shadows.shadowOf(looper).idleFor(8, java.util.concurrent.TimeUnit.SECONDS)
+        slot.save("avc", 2)
+        org.robolectric.Shadows.shadowOf(looper).idleFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        assertTrue(released.isEmpty())
+        org.robolectric.Shadows.shadowOf(looper).idleFor(7, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(listOf(2), released)
+        assertNull(slot.take("avc"))
+    }
+
+    @Test fun incompatibleReplacedAndTrimmedDecodersAreReleasedOnce() {
+        val released = mutableListOf<Int>()
+        val slot = IdleDecoder<Int>(android.os.Handler(android.os.Looper.getMainLooper())) { released.add(it) }
+        slot.save("aac", 1)
+        assertNull(slot.take("ac3"))
+        slot.save("ac3", 2)
+        slot.save("ac3", 3)
+        slot.clear()
+        slot.clear()
+        assertNull(slot.take("ac3"))
+        assertEquals(listOf(1, 2, 3), released)
+    }
+
     @Test fun xtreamTrackValuesUseOnlyTechnicalFields() {
         val info = org.json.JSONObject("""{"video":{"codec_name":"hevc","avg_frame_rate":"24000/1001","height":2160,"color_transfer":"smpte2084"},
             "audio":{"codec_name":"dts","profile":"DTS-HD MA","channels":8,"tags":{"language":"eng"}}}""")

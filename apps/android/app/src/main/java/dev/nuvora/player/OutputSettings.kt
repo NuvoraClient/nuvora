@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 
 internal enum class DisplayMatch(val label: Int) {
     SEAMLESS(R.string.seamless), RATE(R.string.match_rate), SOURCE(R.string.match_source), OFF(R.string.auto_off)
@@ -47,12 +48,15 @@ internal class PcmSink(sink: AudioSink, private val decode:()->Boolean={true}) :
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class OutputRenderers(context: Context, private val output: OutputSettings,
+    private val codecs: MediaCodecAdapter.Factory? = null,
     private val speedRequiresPcm:()->Boolean={false}) :
     DefaultRenderersFactory(context) {
     init {
         setEnableDecoderFallback(true)
         setMediaCodecSelector(output.decoder.selector())
     }
+
+    override fun getCodecAdapterFactory() = codecs ?: super.getCodecAdapterFactory()
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
                                 enableAudioTrackPlaybackParams: Boolean): AudioSink? {
