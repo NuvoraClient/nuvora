@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.TextureView
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
@@ -15,7 +16,9 @@ import android.widget.EditText
 import android.widget.ListView
 import androidx.core.view.descendants
 import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -84,13 +87,15 @@ class PartySmoke : Instrumentation() {
         }
     }
 
-    private fun panel() = WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
-        .lastOrNull { it !== root && it.isShown && it.hasWindowFocus() }
+    private fun panels() = WindowInspector.getGlobalWindowViews().filterIsInstance<ViewGroup>()
+        .filter { it !== root && it.isShown }
+
+    private fun panel() = panels().lastOrNull { it.hasWindowFocus() }
 
     private fun click(label: Int, main: Boolean = false) {
         await(activity.getString(label)) {
-            val views = if (main) root else panel() ?: return@await false
-            views.descendants.filterIsInstance<Button>().firstOrNull {
+            val views = if (main) listOf(root) else panels().asReversed()
+            views.asSequence().flatMap { it.descendants }.filterIsInstance<Button>().firstOrNull {
                 it.isShown && it.isEnabled && (it.text == activity.getString(label) ||
                     it.contentDescription == activity.getString(label))
             }?.performClick() == true
@@ -161,7 +166,9 @@ class PartySmoke : Instrumentation() {
         val code = receive("invite")
         click(R.string.party_join_title, main = true)
         await("enter invitation") {
-            val field = panel()?.descendants?.filterIsInstance<EditText>()?.firstOrNull() ?: return@await false
+            // The soft keyboard may temporarily own focus on a touch AVD.
+            val field = panels().asSequence().flatMap { it.descendants }
+                .filterIsInstance<EditText>().singleOrNull { it.isShown && it.isEnabled } ?: return@await false
             field.setText(code)
             true
         }
@@ -178,16 +185,20 @@ class PartySmoke : Instrumentation() {
         source("Standard")
     }
 
-    private fun measure() {
-        step = "clock samples"
+    private fun clockOffset(): Long {
         // Match both players to a third monotonic clock, independently of the
         // production synchronization algorithm. Discard high-latency samples.
-        val offset = List(8) {
+        return List(8) {
             val before = SystemClock.elapsedRealtime()
             val remote = signal("time").toLong()
             val after = SystemClock.elapsedRealtime()
             (after - before) to (remote - (after + before) / 2)
         }.minBy { it.first }.second
+    }
+
+    private fun measure() {
+        step = "clock samples"
+        val offset = clockOffset()
         if (!host) signal("ready", "1") else {
             receive("ready")
             signal("sample", (SystemClock.elapsedRealtime() + offset + 500).toString())
@@ -234,12 +245,127 @@ class PartySmoke : Instrumentation() {
         }
     }
 
+    // Three additional decoders on each AVD. Every viewer has a distinct
+    // session, reservation, party controller, socket and playback clock.
+    private class Guest(val api: Connect, val slot: Int, val ticket: PartyTicket) {
+        lateinit var engine: ExoPlayer
+        lateinit var controller: PartyPlayer
+        var active = true
+
+        fun start(activity: MainActivity, url: String) {
+            val surface = TextureView(activity)
+            activity.addContentView(surface, ViewGroup.LayoutParams(96, 54))
+            engine = ExoPlayer.Builder(activity).build().apply {
+                volume = 0f
+                setVideoTextureView(surface)
+                setMediaItem(MediaItem.fromUri(url))
+                prepare()
+            }
+            controller = PartyPlayer(Design(activity), slot, { active }, ticket, engine,
+                surface, {}, {}, { active = false }, { active = false })
+            controller.start()
+        }
+
+        fun stop() {
+            active = false
+            if (::controller.isInitialized) controller.release()
+            if (::engine.isInitialized) engine.release()
+        }
+    }
+
+    private fun endurance(seconds: Int) {
+        step = "extra viewers"
+        val guests = mutableListOf<Guest>()
+        val role = if (host) "host" else "guest"
+        val origin = "http://10.0.2.2:${args.getString("server")}"
+        val invite = receive("invite")
+        try {
+            for (code in requireNotNull(args.getString("extras")).split(",")) {
+                step = "extra guest ${guests.size + 1}"
+                val api = Connect.pair(origin, code)
+                api.me()
+                val snapshot = PartySnapshot(api.party("/join", JSONObject().put("code", invite)))
+                val guest = Guest(api, api.reserveFolder(), PartyTicket(api, "generated", snapshot.work, snapshot))
+                guests.add(guest)
+                ui { guest.start(activity, "$fixture/series/guest.mp4") }
+            }
+            await("eight active players") {
+                room?.members?.count { it.state == "ready" } == 8 &&
+                    guests.all { it.active && it.engine.isPlaying }
+            }
+            if (host) {
+                receive("extra-ready")
+                signal("epoch", (signal("time").toLong() + if (seconds == 60) 700 else 1500).toString())
+            } else signal("extra-ready", "1")
+            val epoch = receive("epoch").toLong()
+            val samples = mutableListOf<Long>()
+            repeat(seconds / 20) { round ->
+                val offset = clockOffset()
+                val target = epoch + 20000L * round
+                fun now() = SystemClock.elapsedRealtime() + offset
+                fun waitUntil(time: Long) = SystemClock.sleep((time - now()).coerceAtLeast(0L))
+                val revision = ui { requireNotNull(room).revision }
+                waitUntil(target)
+                samples += ui {
+                    val sent = now()
+                    if (host) requireNotNull(player).seekTo(2000)
+                    sent
+                }
+                await("command $round") {
+                    requireNotNull(room).revision > revision &&
+                        guests.all { requireNotNull(it.ticket.snapshot).revision > revision }
+                }
+                samples += now()
+                step = "positions $round"
+                for (i in 1..9) {
+                    val at = target + 2000L * i
+                    waitUntil(at)
+                    samples += ui {
+                        val late = now() - at
+                        step = "round $round sample $i late ${late}ms"
+                        check(late in 0..200)
+                        step = "round $round sample $i members ${room?.members?.size} local active ${guests.count { it.active }}"
+                        check(room?.members?.size == 8)
+                        check(guests.all { it.active })
+                        (listOf(requireNotNull(player)) + guests.map { it.engine }).map {
+                            check(it.isPlaying)
+                            it.currentPosition - late
+                        }
+                    }
+                    if (i == 4 || i == 8) guests.forEach { it.api.renewPlayback(it.slot) }
+                }
+                if ((round + 1) % 15 == 0) signal("round-$role", (round + 1).toString())
+            }
+            waitForEnd(epoch + seconds * 1000)
+            signal(role, samples.joinToString(","))
+            receive(if (host) "guest" else "host")
+        } finally {
+            ui { guests.forEach { it.stop() } }
+            guests.forEach { it.api.releasePlayback(it.slot) }
+        }
+        if (host) {
+            ui { requireNotNull(video).showController() }
+            click(R.string.party_title, main = true)
+            click(R.string.party_end)
+        }
+        await("closed room") { model.screen.value is Screen.Home && video == null }
+    }
+
+    private fun waitForEnd(time: Long) {
+        SystemClock.sleep((time - signal("time").toLong()).coerceAtLeast(0L))
+    }
+
     private fun runParty() {
         await("welcome") { model.screen.value is Screen.Welcome }
         ui { model.previewPair("http://10.0.2.2:${args.getString("server")}", requireNotNull(args.getString("pair"))) }
         await("review") { model.screen.value is Screen.ConfirmPair }
         ui { model.confirmPair(model.screen.value as Screen.ConfirmPair) }
-        await("connected") { model.screen.value is Screen.Home && model.partyApi != null }
+        // Initial synchronization can replace Home (and dismiss dialogs owned
+        // by the previous view). Wait for that pass before opening an invite.
+        await("connected") {
+            model.screen.value is Screen.Home && model.partyApi != null &&
+                model.syncStatus.value.startsWith("Connected")
+        }
         val role = if (host) "host" else "guest"
         val addon = Addon("$fixture/$role/manifest.json", JSONObject("""
             {"id":"test.$role","name":"Test $role","version":"1.0.0",
@@ -248,6 +374,7 @@ class PartySmoke : Instrumentation() {
         AddonStore(targetContext).save(requireNotNull(model.recordingScope()), listOf(Installation(addon)))
         if (host) create() else join()
         await("video advancing") { player?.isPlaying == true && (player?.currentPosition ?: 0) > 1200 }
+        args.getString("duration")?.let { return endurance(it.toInt()) }
         if (!host) ui {
             val p = requireNotNull(player)
             check(!p.isCommandAvailable(Player.COMMAND_PLAY_PAUSE))

@@ -137,10 +137,12 @@ internal class PartyPlayer(
     }
 
     private fun exchange(presence: String) {
+        // A socket change during the exchange must trigger a follow-up.
+        wake.set(false)
         val action = pending
         pending = null
         val create = ticket.snapshot == null
-        val status = action == null && !create && (presence != lastStatus ||
+        val status = action == null && !create && (!socket.live || presence != lastStatus ||
             SystemClock.elapsedRealtime() >= nextReport)
         val path = action?.first ?: if (create) "" else if (status) "/current/status" else "/current"
         val payload = when {
@@ -158,7 +160,6 @@ internal class PartyPlayer(
         }
         val method = if (status) "PUT" else if (payload == null) "GET" else "POST"
         sending = true
-        wake.set(false)
         scope.launch {
             try {
                 val sent = SystemClock.elapsedRealtime()
@@ -174,10 +175,9 @@ internal class PartyPlayer(
                     force = true
                     message(d.context.getString(R.string.party_reconnected))
                 }
-                if (socket.live || received >= nextSocket) {
-                    socket.connect(api.session)
-                    nextSocket = received + 15_000
-                }
+                val retry = received >= nextSocket
+                socket.connect(api.session, retry)
+                if (retry) nextSocket = received + 15_000
                 if (room.generation != generation) return@launch advance(room)
                 val first = latest == null
                 val previous = latest
@@ -186,7 +186,9 @@ internal class PartyPlayer(
                 if (status || create) {
                     accepted = true
                     lastStatus = presence
-                    nextReport = received + if (socket.live) 3000 else 650
+                    // Leave room for the host and guest round trips and
+                    // session renewal within the one-second control budget.
+                    nextReport = received + if (socket.live) 3000 else 400
                 }
                 if (previous != null) announce(previous, room)
                 if (room.ended && previous?.ended != true) {

@@ -4,20 +4,31 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import pg from "pg";
 import { token } from "./fixture-crypto.ts";
 import { disposable, rustProcess } from "./rust-process.ts";
 
 disposable();
 const run = promisify(execFile);
+const polling = process.argv.includes("--polling");
+const endurance = process.argv.includes("--soak")
+  ? 7200
+  : process.argv.includes("--probe")
+    ? 60
+    : 0;
 const pkg = `dev.nuvora.partytest.t${token().slice(0, 12)}`;
 async function adb(device: string, ...args: string[]) {
   try {
-    return (await run("adb", ["-s", device, ...args], { timeout: 165000 })).stdout.trim();
+    return (
+      await run("adb", ["-s", device, ...args], {
+        timeout: 165000 + endurance * 1000,
+      })
+    ).stdout.trim();
   } catch {
     throw Error("Emulator command failed or timed out");
   }
@@ -142,11 +153,12 @@ async function listen(server: ReturnType<typeof createServer>) {
 
 async function exercise() {
   const [standard, alternate, long] = await Promise.all([
-    clip("standard", 40, 480),
-    clip("alternate", 40, 320),
+    clip("standard", endurance ? 90 : 40, endurance ? 192 : 480),
+    clip("alternate", endurance ? 90 : 40, endurance ? 192 : 320),
     clip("long", 48, 320),
   ]);
   const shared = new Map<string, string>();
+  let rotating = 0;
   let releasedAt = 0;
   let catchUpMs = 0;
   const fixture = createServer(async (req, res) => {
@@ -165,6 +177,27 @@ async function exercise() {
         let value = "";
         for await (const chunk of req) value += chunk;
         shared.set(path, value);
+        if (path.startsWith("/sync/series/round-") && /^\d+$/.test(value))
+          console.log(path.endsWith("host") ? "Host" : "Guest", "completed rounds", value);
+        // Expire access just before the second seek, while the guests
+        // are listening for a change on the original authenticated sockets.
+        // The two-hour run uses the normal access and refresh lifetimes.
+        if (endurance === 60 && path === "/sync/series/epoch") {
+          const db = new pg.Client({ connectionString: disposable() });
+          try {
+            await db.connect();
+            const { rowCount } = await db.query(
+              "UPDATE sessions SET access_expires=now()+$1 * interval '1 millisecond' WHERE id IN (SELECT device FROM playbacks)",
+              [Math.round(Number(value) - performance.now()) + 19750],
+            );
+            rotating = rowCount ?? 0;
+          } catch {
+            // Report after instrumentation has exited so cleanup still runs.
+            rotating = -1;
+          } finally {
+            await db.end();
+          }
+        }
         if (path === "/sync/movie/release") releasedAt = performance.now();
         if (path === "/sync/movie/caught-up")
           catchUpMs = Math.round(performance.now() - releasedAt);
@@ -231,16 +264,44 @@ async function exercise() {
   fixture.unref();
   // Advertise the emulator's host alias for WebSocket origin checks. Keep the
   // actual listeners on loopback so no LAN or ADB forwarding is needed.
-  const placeholder = createServer();
-  const apiPort = await listen(placeholder);
-  await new Promise<void>((resolve) => placeholder.close(() => resolve()));
+  const listener = createServer();
+  const apiPort = await listen(listener);
+  listener.unref();
+  if (!polling) await new Promise<void>((resolve) => listener.close(() => resolve()));
   const server = await rustProcess(
     process.cwd(),
-    { NUVORA_PORT: String(apiPort), NUVORA_ORIGIN: `http://10.0.2.2:${apiPort}` },
+    { NUVORA_PORT: polling ? "0" : String(apiPort), NUVORA_ORIGIN: `http://10.0.2.2:${apiPort}` },
     false,
     () => {},
   );
   try {
+    let rejected = 0;
+    if (polling) {
+      // Simulate a reverse proxy without WebSocket support. Leave both the
+      // server and the Android transport unchanged, including retry timing.
+      listener.on("upgrade", (req, socket) => {
+        if (req.url === "/api/watch-parties/events") rejected++;
+        // A room can close while the failed handshake is still in flight.
+        socket.on("error", () => socket.destroy());
+        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      });
+      listener.on("request", (req, res) => {
+        const upstream = request(
+          server.base,
+          {
+            method: req.method,
+            path: req.url,
+            headers: req.headers,
+          },
+          (reply) => {
+            res.writeHead(reply.statusCode ?? 502, reply.headers);
+            reply.pipe(res);
+          },
+        );
+        upstream.on("error", () => res.destroy());
+        req.pipe(upstream);
+      });
+    }
     async function post(path: string, data: object, cookie = "") {
       const res = await fetch(`${server.base}/api/${path}`, {
         method: "POST",
@@ -258,17 +319,20 @@ async function exercise() {
       return cookie;
     }
     const admin = await login(owner);
-    for (const work of ["movie", "series"]) {
+    for (const work of endurance ? ["series"] : ["movie", "series"]) {
+      const before = rejected;
       const results = await Promise.all(
         devices.map(async (device, i) => {
           const isTV = televisions.has(device);
           const role = isTV === (work === "series") ? "host" : "guest";
-          const user = { username: `viewer${work}${i}`, password: token() };
-          await post("users", { ...user, newProfile: {} }, admin);
-          const { code } = (await (await post("pairing", {}, await login(user))).json()) as {
-            code: string;
-          };
-          assert.match(code, /^[A-F0-9]{12}$/);
+          const codes: string[] = [];
+          for (let n = 0; n < (endurance ? 4 : 1); n++) {
+            const user = { username: `viewer${work}${i}x${n}`, password: token() };
+            await post("users", { ...user, newProfile: {} }, admin);
+            const { code } = await (await post("pairing", {}, await login(user))).json();
+            assert.ok(typeof code === "string" && /^[A-F0-9]{12}$/.test(code));
+            codes.push(code);
+          }
           const out = await adb(
             device,
             "shell",
@@ -284,7 +348,10 @@ async function exercise() {
             work,
             "-e",
             "pair",
-            code,
+            codes[0] as string,
+            ...(endurance
+              ? ["-e", "extras", codes.slice(1).join(","), "-e", "duration", String(endurance)]
+              : []),
             "-e",
             "server",
             String(apiPort),
@@ -295,7 +362,7 @@ async function exercise() {
           );
           const passed = out.includes("INSTRUMENTATION_CODE: -1");
           console.log(
-            isTV ? "TV" : "Phone",
+            isTV ? "TV" : "Touch",
             work,
             role,
             passed
@@ -306,6 +373,8 @@ async function exercise() {
         }),
       );
       assert.ok(results.every(Boolean), "Watch party test failed");
+      if (polling)
+        assert.ok(rejected - before >= (endurance ? 8 : 2), "Expected blocked party upgrades");
       function read(name: string) {
         const value = shared.get(`/sync/${work}/${name}`);
         assert.ok(value);
@@ -313,6 +382,54 @@ async function exercise() {
       }
       const host = read("host"),
         guest = read("guest");
+      if (endurance) {
+        if (endurance === 60) {
+          assert.equal(rotating, 8, "Expected eight playback sessions at rollover");
+          const db = new pg.Client({ connectionString: disposable() });
+          await db.connect();
+          try {
+            const renewed = await db.query(
+              "SELECT count(DISTINCT device)::int AS n FROM used_refresh",
+            );
+            assert.equal(renewed.rows[0].n, 8, "All eight players must renew access");
+          } finally {
+            await db.end();
+          }
+        }
+        const drift: number[] = [];
+        const delivery: number[] = [];
+        const rounds = endurance / 20;
+        // Per round: command time, last local acknowledgement, 9 sets of 4 positions.
+        const stride = 2 + 9 * 4;
+        assert.equal(host.length, rounds * stride);
+        assert.equal(guest.length, host.length);
+        for (let r = 0; r < host.length; r += stride) {
+          const sent = Number(host[r]);
+          delivery.push(Math.max(Number(host[r + 1]), Number(guest[r + 1])) - sent);
+          for (let j = r + 2; j < r + stride; j += 4) {
+            const reference = Number(host[j]);
+            const others = [...host.slice(j + 1, j + 4), ...guest.slice(j, j + 4)];
+            for (const p of others) drift.push(Math.abs(p - reference));
+          }
+        }
+        drift.sort((a, b) => a - b);
+        const p95 = Number(drift[Math.ceil(drift.length * 0.95) - 1]);
+        const maxDelivery = Math.max(...delivery);
+        console.log({
+          seconds: endurance,
+          players: 8,
+          emulators: 2,
+          samples: drift.length,
+          p95Ms: p95,
+          maxDriftMs: drift.at(-1),
+          seeks: rounds,
+          maxDeliveryMs: maxDelivery,
+          slowestSeek: delivery.indexOf(maxDelivery) + 1,
+          lateSeeks: delivery.filter((ms) => ms > 1000).length,
+        });
+        assert.ok(p95 <= 500 && maxDelivery <= 1000);
+        continue;
+      }
       assert.equal(host.length, 40);
       assert.equal(guest.length, 40);
       const drift = host.map((pos, i) => Math.abs(pos - Number(guest[i]))).sort((a, b) => a - b);
@@ -333,6 +450,7 @@ async function exercise() {
           assert.equal(await adb(device, "shell", "pm", "clear", pkg), "Success");
     }
   } finally {
+    if (polling) listener.close();
     fixture.close();
     await server.close();
   }

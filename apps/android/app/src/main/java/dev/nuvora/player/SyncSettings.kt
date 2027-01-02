@@ -69,8 +69,10 @@ internal class SyncEvents(private val party: Boolean = false, private val wake:(
     private var current:Session?=null
     @Volatile var live=false
         private set
-    @Synchronized fun connect(session:Session?) {
-        if(session===current && socket!=null)return
+    @Synchronized fun connect(session:Session?, retry: Boolean = true) {
+        // Backoff applies to a failed attempt with the same credentials.
+        // A newly renewed session can replace an expired socket immediately.
+        if (session === current && (socket != null || !retry)) return
         socket?.cancel()
         live=false
         socket=null
@@ -93,7 +95,13 @@ internal class SyncEvents(private val party: Boolean = false, private val wake:(
         })
     }
     @Synchronized private fun closed(connection:WebSocket) {
-        if(socket===connection) { socket=null;live=false }
+        if (socket !== connection) return
+        val missedChange = party && live
+        socket = null
+        live = false
+        // A party event can close an expired socket before it delivers
+        // the hint. Reconcile immediately, but never loop on failed opens.
+        if (missedChange) wake()
     }
 }
 
