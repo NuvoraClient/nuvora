@@ -1,0 +1,441 @@
+{
+  "date": "2027-01-02",
+  "schema": 65,
+  "baseline": "d10573c91050700dc68e54d297a0f299f5eea07f",
+  "platform": "x86_64-unknown-linux-gnu",
+  "referenceRuntime": "v24.22.1",
+  "postgres": 18,
+  "cpuLimit": 2,
+  "memoryLimitBytes": 1073741824,
+  "channels": {
+    "startedUtc": "2027-01-01T23:08:02Z",
+    "build": "65",
+    "count": 100000,
+    "batch": 100000,
+    "repetitions": 5,
+    "suite": false,
+    "medians": {
+      "databaseBytes": {
+        "node": 101234367,
+        "rust": 111179455,
+        "deltaPercent": 9.82,
+        "nodeSamples": [101234367, 101229071, 101332671, 101332671, 99975695],
+        "rustSamples": [111171263, 111179455, 111179455, 111264271, 111253183]
+      },
+      "idleKiB": {
+        "node": 131216,
+        "rust": 20992,
+        "deltaPercent": -84,
+        "nodeSamples": [131044, 131648, 131476, 131072, 131216],
+        "rustSamples": [21076, 21320, 20928, 20792, 20992]
+      },
+      "peakKiB": {
+        "node": 264296,
+        "rust": 52876,
+        "deltaPercent": -79.99,
+        "nodeSamples": [243600, 273360, 258112, 264296, 273476],
+        "rustSamples": [52876, 53264, 53028, 52816, 52672]
+      },
+      "importMs": {
+        "node": 6665,
+        "rust": 5480,
+        "deltaPercent": -17.78,
+        "nodeSamples": [6584, 6685, 6567, 6665, 7317],
+        "rustSamples": [5591, 5336, 5427, 5480, 5492]
+      },
+      "cpuMs": {
+        "node": 1712,
+        "rust": 584,
+        "deltaPercent": -65.89,
+        "nodeSamples": [1702, 1683, 1748, 1779, 1712],
+        "rustSamples": [584, 566, 594, 581, 609]
+      },
+      "searchP95Ms": {
+        "node": 4.87,
+        "rust": 2.23,
+        "deltaPercent": -54.21,
+        "nodeSamples": [5.2, 4.02, 5.05, 4.27, 4.87],
+        "rustSamples": [2.23, 2.28, 2.16, 2.28, 2.19]
+      },
+      "broadSearchP95Ms": {
+        "node": 3.57,
+        "rust": 2.25,
+        "deltaPercent": -36.97,
+        "nodeSamples": [4.01, 3.57, 3.8, 3.19, 2.88],
+        "rustSamples": [2.25, 2.66, 2.15, 2.41, 2.19]
+      }
+    },
+    "failures": []
+  },
+  "mixed": {
+    "startedUtc": "2027-01-01T23:27:50Z",
+    "build": "65",
+    "count": 2600000,
+    "batch": 100000,
+    "repetitions": 5,
+    "suite": false,
+    "medians": {
+      "databaseBytes": {
+        "node": 2399794879,
+        "rust": 2606495423,
+        "deltaPercent": 8.61,
+        "nodeSamples": [2399811263, 2399819455, 2399778495, 2399794879, 2399704767],
+        "rustSamples": [2606503615, 2606536383, 2606339775, 2606249663, 2606495423]
+      },
+      "idleKiB": {
+        "node": 131460,
+        "rust": 19924,
+        "deltaPercent": -84.84,
+        "nodeSamples": [131460, 131280, 131096, 131728, 131776],
+        "rustSamples": [21028, 19924, 20204, 19904, 19676]
+      },
+      "peakKiB": {
+        "node": 351572,
+        "rust": 51820,
+        "deltaPercent": -85.26,
+        "nodeSamples": [345616, 351572, 358372, 344364, 353528],
+        "rustSamples": [53280, 51456, 52196, 51820, 51536]
+      },
+      "importMs": {
+        "node": 210685,
+        "rust": 210437,
+        "deltaPercent": -0.12,
+        "nodeSamples": [212727, 210402, 208549, 210685, 211489],
+        "rustSamples": [230536, 202838, 202488, 210437, 215290]
+      },
+      "cpuMs": {
+        "node": 41734,
+        "rust": 19736,
+        "deltaPercent": -52.71,
+        "nodeSamples": [43059, 41734, 42188, 41091, 41506],
+        "rustSamples": [20621, 19736, 19641, 19862, 19682]
+      },
+      "searchP95Ms": {
+        "node": 1380.26,
+        "rust": 3.11,
+        "deltaPercent": -99.77,
+        "nodeSamples": [1390.91, 1379.26, 1380.26, 1419.64, 1378.72],
+        "rustSamples": [3.29, 3.11, 3.64, 2.34, 2.49]
+      },
+      "broadSearchP95Ms": {
+        "node": 2.83,
+        "rust": 2.68,
+        "deltaPercent": -5.3,
+        "nodeSamples": [2.83, 2.75, 2.83, 3.42, 2.77],
+        "rustSamples": [3.01, 2.96, 2.53, 2.68, 2.64]
+      }
+    },
+    "failures": []
+  },
+  "extended": {
+    "startedUtc": "2027-01-02T00:55:25Z",
+    "build": "65 with guide and restore batching",
+    "count": 100000,
+    "batch": 100000,
+    "repetitions": 5,
+    "suite": true,
+    "medians": {
+      "search1P95Ms": {
+        "node": 4.3,
+        "rust": 3.01,
+        "deltaPercent": -30,
+        "nodeSamples": [4.29, 4.3, 4.99, 2.77, 4.76],
+        "rustSamples": [3.01, 2.83, 3.18, 3.01, 3.95]
+      },
+      "heartbeat1P95Ms": {
+        "node": 4.02,
+        "rust": 3.89,
+        "deltaPercent": -3.23,
+        "nodeSamples": [4.1, 3.92, 4.02, 3.87, 5.09],
+        "rustSamples": [3.78, 3.89, 3.63, 3.91, 3.92]
+      },
+      "viewers1Ms": {
+        "node": 190,
+        "rust": 146,
+        "deltaPercent": -23.16,
+        "nodeSamples": [190, 184, 200, 150, 198],
+        "rustSamples": [142, 146, 141, 149, 151]
+      },
+      "viewers1CpuMs": {
+        "node": 30,
+        "rust": 14,
+        "deltaPercent": -53.33,
+        "nodeSamples": [31, 32, 30, 30, 30],
+        "rustSamples": [13, 14, 13, 14, 14]
+      },
+      "viewers1PeakKiB": {
+        "node": 271756,
+        "rust": 53832,
+        "deltaPercent": -80.19,
+        "nodeSamples": [271756, 272596, 252740, 273416, 259728],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "search4P95Ms": {
+        "node": 5.07,
+        "rust": 3.44,
+        "deltaPercent": -32.15,
+        "nodeSamples": [5.04, 5.07, 6.49, 3.37, 5.42],
+        "rustSamples": [3.44, 3.42, 3.47, 3.44, 3.77]
+      },
+      "heartbeat4P95Ms": {
+        "node": 7.17,
+        "rust": 5.45,
+        "deltaPercent": -23.99,
+        "nodeSamples": [6.52, 7.17, 12.87, 5.71, 7.38],
+        "rustSamples": [6.63, 5.07, 5.53, 5.45, 5]
+      },
+      "viewers4Ms": {
+        "node": 275,
+        "rust": 231,
+        "deltaPercent": -16,
+        "nodeSamples": [267, 275, 309, 225, 289],
+        "rustSamples": [231, 218, 231, 213, 240]
+      },
+      "viewers4CpuMs": {
+        "node": 104,
+        "rust": 49,
+        "deltaPercent": -52.88,
+        "nodeSamples": [104, 104, 108, 99, 106],
+        "rustSamples": [48, 48, 49, 50, 53]
+      },
+      "viewers4PeakKiB": {
+        "node": 272220,
+        "rust": 53832,
+        "deltaPercent": -80.22,
+        "nodeSamples": [272220, 272940, 253104, 273724, 259992],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "search8P95Ms": {
+        "node": 6.13,
+        "rust": 3.82,
+        "deltaPercent": -37.68,
+        "nodeSamples": [6.13, 5.97, 7.74, 4.39, 6.28],
+        "rustSamples": [3.84, 3.23, 3.32, 4.3, 3.82]
+      },
+      "heartbeat8P95Ms": {
+        "node": 7.19,
+        "rust": 5.08,
+        "deltaPercent": -29.35,
+        "nodeSamples": [7.43, 6.71, 7.19, 5.86, 9.36],
+        "rustSamples": [5.08, 4.36, 4.8, 11.72, 5.66]
+      },
+      "viewers8Ms": {
+        "node": 325,
+        "rust": 231,
+        "deltaPercent": -28.92,
+        "nodeSamples": [325, 317, 345, 278, 344],
+        "rustSamples": [231, 207, 209, 234, 237]
+      },
+      "viewers8CpuMs": {
+        "node": 178,
+        "rust": 81,
+        "deltaPercent": -54.49,
+        "nodeSamples": [183, 176, 179, 175, 178],
+        "rustSamples": [81, 77, 79, 81, 83]
+      },
+      "viewers8PeakKiB": {
+        "node": 277052,
+        "rust": 53832,
+        "deltaPercent": -80.57,
+        "nodeSamples": [277052, 278336, 253732, 278548, 260656],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "search16P95Ms": {
+        "node": 10.37,
+        "rust": 6.16,
+        "deltaPercent": -40.6,
+        "nodeSamples": [10.37, 10.65, 12.49, 6.96, 10.17],
+        "rustSamples": [6.26, 5.75, 6.24, 5.97, 6.16]
+      },
+      "heartbeat16P95Ms": {
+        "node": 10.93,
+        "rust": 9.48,
+        "deltaPercent": -13.27,
+        "nodeSamples": [10.64, 11.18, 11.9, 10.8, 10.93],
+        "rustSamples": [15.56, 9.48, 11.94, 8.62, 9.43]
+      },
+      "viewers16Ms": {
+        "node": 575,
+        "rust": 425,
+        "deltaPercent": -26.09,
+        "nodeSamples": [575, 576, 628, 503, 572],
+        "rustSamples": [488, 426, 425, 414, 418]
+      },
+      "viewers16CpuMs": {
+        "node": 244,
+        "rust": 159,
+        "deltaPercent": -34.84,
+        "nodeSamples": [248, 244, 251, 237, 240],
+        "rustSamples": [155, 152, 161, 159, 162]
+      },
+      "viewers16PeakKiB": {
+        "node": 278780,
+        "rust": 53832,
+        "deltaPercent": -80.69,
+        "nodeSamples": [278780, 279716, 254544, 280084, 260880],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "guideMs": {
+        "node": 31034,
+        "rust": 30373,
+        "deltaPercent": -2.13,
+        "nodeSamples": [30821, 31034, 31243, 32231, 30181],
+        "rustSamples": [30055, 30373, 30463, 30951, 30134]
+      },
+      "guideCpuMs": {
+        "node": 4320,
+        "rust": 1401,
+        "deltaPercent": -67.57,
+        "nodeSamples": [4388, 4320, 4271, 4340, 4194],
+        "rustSamples": [1407, 1401, 1392, 1450, 1374]
+      },
+      "guidePeakKiB": {
+        "node": 282488,
+        "rust": 53832,
+        "deltaPercent": -80.94,
+        "nodeSamples": [282488, 284472, 258008, 284004, 263904],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "guideP95Ms": {
+        "node": 2.92,
+        "rust": 3.32,
+        "deltaPercent": 13.7,
+        "nodeSamples": [2.66, 2.92, 2.93, 3.32, 2.74],
+        "rustSamples": [3.15, 3.24, 3.4, 3.75, 3.32]
+      },
+      "previewMs": {
+        "node": 1855,
+        "rust": 760,
+        "deltaPercent": -59.03,
+        "nodeSamples": [1859, 1758, 1855, 1886, 1768],
+        "rustSamples": [712, 760, 719, 761, 769]
+      },
+      "previewCpuMs": {
+        "node": 2180,
+        "rust": 753,
+        "deltaPercent": -65.46,
+        "nodeSamples": [2280, 2016, 2245, 2180, 2043],
+        "rustSamples": [711, 758, 718, 753, 764]
+      },
+      "previewPeakKiB": {
+        "node": 361248,
+        "rust": 53832,
+        "deltaPercent": -85.1,
+        "nodeSamples": [381752, 361248, 356348, 368684, 346728],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "restoreMs": {
+        "node": 6577,
+        "rust": 7062,
+        "deltaPercent": 7.37,
+        "nodeSamples": [6687, 6442, 6854, 6577, 6360],
+        "rustSamples": [8082, 6995, 7247, 7062, 6723]
+      },
+      "restoreCpuMs": {
+        "node": 3432,
+        "rust": 1057,
+        "deltaPercent": -69.2,
+        "nodeSamples": [3598, 3341, 3510, 3432, 3325],
+        "rustSamples": [1046, 1062, 1057, 1133, 1032]
+      },
+      "restorePeakKiB": {
+        "node": 375516,
+        "rust": 53832,
+        "deltaPercent": -85.66,
+        "nodeSamples": [380020, 361248, 375516, 378244, 346728],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "syncMs": {
+        "node": 33857,
+        "rust": 21863,
+        "deltaPercent": -35.43,
+        "nodeSamples": [33857, 33610, 34078, 35248, 32845],
+        "rustSamples": [21671, 21863, 22129, 23318, 20223]
+      },
+      "syncCpuMs": {
+        "node": 8046,
+        "rust": 4823,
+        "deltaPercent": -40.06,
+        "nodeSamples": [8046, 8127, 8013, 8612, 7833],
+        "rustSamples": [4814, 4857, 4823, 4963, 4395]
+      },
+      "syncPeakKiB": {
+        "node": 375516,
+        "rust": 53832,
+        "deltaPercent": -85.66,
+        "nodeSamples": [380020, 361276, 375516, 382896, 362416],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "syncP95Ms": {
+        "node": 19.98,
+        "rust": 13.07,
+        "deltaPercent": -34.58,
+        "nodeSamples": [19.98, 19.9, 20.59, 22.78, 19.97],
+        "rustSamples": [12.41, 13.1, 13.07, 15.82, 12.22]
+      },
+      "databaseBytes": {
+        "node": 1241847487,
+        "rust": 1309811215,
+        "deltaPercent": 5.47,
+        "nodeSamples": [1241888447, 1241847487, 1241413311, 1241216703, 1242011327],
+        "rustSamples": [1309712911, 1326948879, 1309811215, 1308975631, 1326850575]
+      },
+      "idleKiB": {
+        "node": 131484,
+        "rust": 21904,
+        "deltaPercent": -83.34,
+        "nodeSamples": [131476, 131496, 131484, 131624, 131260],
+        "rustSamples": [22128, 21980, 21720, 21904, 21680]
+      },
+      "peakKiB": {
+        "node": 270696,
+        "rust": 53832,
+        "deltaPercent": -80.11,
+        "nodeSamples": [270696, 271328, 252264, 272180, 258572],
+        "rustSamples": [54176, 53808, 53832, 54032, 53592]
+      },
+      "importMs": {
+        "node": 6536,
+        "rust": 5597,
+        "deltaPercent": -14.37,
+        "nodeSamples": [6587, 6399, 6437, 6536, 6552],
+        "rustSamples": [5290, 5843, 5369, 5624, 5597]
+      },
+      "cpuMs": {
+        "node": 1704,
+        "rust": 588,
+        "deltaPercent": -65.49,
+        "nodeSamples": [1704, 1676, 1745, 1718, 1610],
+        "rustSamples": [582, 588, 578, 609, 595]
+      },
+      "searchP95Ms": {
+        "node": 4.1,
+        "rust": 2.23,
+        "deltaPercent": -45.61,
+        "nodeSamples": [4.28, 4.1, 4.94, 2.81, 3.76],
+        "rustSamples": [2.14, 2.48, 2.19, 2.38, 2.23]
+      },
+      "broadSearchP95Ms": {
+        "node": 2.91,
+        "rust": 2.21,
+        "deltaPercent": -24.05,
+        "nodeSamples": [3.05, 2.91, 3.27, 2.88, 2.88],
+        "rustSamples": [2.29, 2.16, 2.23, 2.21, 2.14]
+      }
+    },
+    "failures": []
+  },
+  "soak": {
+    "startedUtc": "2027-01-01T22:44:18Z",
+    "build": "65",
+    "soakSeconds": 28800,
+    "rounds": 1904,
+    "firstKiB": 28716,
+    "lastKiB": 11824,
+    "maxKiB": 28752,
+    "viewers": [1, 4, 8, 16],
+    "playbacks": 13804,
+    "initialImportPeakKiB": 53928,
+    "libraryRows": 100000
+  }
+}

@@ -41,15 +41,26 @@ type RecordedMetric = {
 };
 
 test("the recorded beta 5 cutover results reproduce the measured medians and pass both gates", async () => {
-  const file = new URL("../docs/rust-benchmarks.json", import.meta.url);
+  await verifyReport(new URL("../docs/rust-benchmarks.json", import.meta.url), [
+    ["mixed", 2600000, 7],
+    ["extended", 100000, 41],
+  ]);
+});
+
+test("the schema 65 audit reproduces all three comparisons and the endurance workload", async () => {
+  await verifyReport(new URL("../docs/rust-benchmarks-65.json", import.meta.url), [
+    ["channels", 100000, 7],
+    ["mixed", 2600000, 7],
+    ["extended", 100000, 41],
+  ]);
+});
+
+async function verifyReport(file: URL, workloads: [string, number, number][]) {
   const report = JSON.parse(await readFile(file, "utf8"));
   assert.equal(report.cpuLimit, 2);
   assert.equal(report.memoryLimitBytes, 1024 ** 3);
   assert.equal(report.postgres, 18);
-  for (const [workload, count, metrics] of [
-    ["mixed", 2600000, 7],
-    ["extended", 100000, 41],
-  ] as const) {
+  for (const [workload, count, metrics] of workloads) {
     const run = report[workload];
     assert.equal(run.count, count);
     assert.equal(run.batch, 100000);
@@ -79,4 +90,4 @@ test("the recorded beta 5 cutover results reproduce the measured medians and pas
   let playbacks = 0;
   for (let round = 0; round < soak.rounds; round++) playbacks += soak.viewers[round % 4];
   assert.equal(soak.playbacks, playbacks);
-});
+}
