@@ -2202,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-core"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "chrono-tz",
  "jsonschema",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-database"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "anyhow",
  "sqlx",
@@ -2220,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-iptv"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-providers"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-server"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",

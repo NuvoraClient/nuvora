@@ -1,6 +1,6 @@
 // One server deployment includes the browser bundle. Protocol numbers describe
 // Connect compatibility, independently of the schema and sync versions.
-export const serverVersion = "0.2.0-beta.5";
+export const serverVersion = "0.2.0-beta.6";
 export const compatibility = {
   serverVersion,
   apiVersion: 4,
