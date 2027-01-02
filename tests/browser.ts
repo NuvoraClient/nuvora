@@ -247,6 +247,16 @@ try {
   await admin.getByRole("button", { name: "Settings templates", exact: true }).click();
   await custom.getByText("No saved templates yet.").waitFor();
   await admin.keyboard.press("Escape");
+  // Automatic follows the browser region. Exercise both explicit clocks
+  // without depending on the runner's time zone or hour cycle.
+  const appearance = admin
+    .locator("aside[aria-label=Dashboard]")
+    .getByRole("button", { name: "Appearance", exact: true });
+  const dashboardClock = admin.getByRole("combobox", { name: "Time format", exact: true });
+  await appearance.click();
+  assert.equal(await dashboardClock.inputValue(), "Automatic");
+  await dashboardClock.selectOption("24-hour");
+  await admin.keyboard.press("Escape");
   await admin.getByRole("button", { name: "Backups", exact: true }).click();
   const backups = admin.getByRole("region", { name: "Backups" });
   await backups.getByText("No backups yet").waitFor();
@@ -598,9 +608,6 @@ try {
   const defaultSaved = admin.waitForResponse(
     (r) => r.url().endsWith("/defaults/appearance") && r.ok(),
   );
-  const appearance = admin
-    .locator("aside[aria-label=Dashboard]")
-    .getByRole("button", { name: "Appearance", exact: true });
   await appearance.click();
   await admin.getByLabel("Server default theme").selectOption("oled");
   await defaultSaved;
@@ -1094,8 +1101,7 @@ try {
   await family.getByRole("button", { name: "Close", exact: true }).click();
   await admin.getByRole("button", { name: "Connections", exact: true }).click();
   await appearance.click();
-  const dashboardClock = admin.getByRole("combobox", { name: "Time format", exact: true });
-  assert.equal(await dashboardClock.inputValue(), "Automatic");
+  assert.equal(await dashboardClock.inputValue(), "24-hour");
   await dashboardClock.selectOption("AM/PM");
   await capture(admin, "dashboard-appearance");
   await admin.keyboard.press("Escape");
